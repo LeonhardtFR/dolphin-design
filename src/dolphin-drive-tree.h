@@ -5,7 +5,7 @@ public:
         : QTreeWidget(parent), places(places), navigate(std::move(open)), openTab(std::move(newTab)), refresh(this)
     {
         setObjectName(QStringLiteral("DolphinDriveTree"));
-        setAccessibleName(label("Lecteurs de Ce PC"));
+        setAccessibleName(label("Drives on this PC"));
         setHeaderHidden(true);
         setFrameShape(QFrame::NoFrame);
         setIndentation(16);
@@ -53,7 +53,7 @@ public:
             } else if (openTab) {
                 auto *menu = new QMenu(this);
                 menu->setAttribute(Qt::WA_DeleteOnClose);
-                menu->addAction(label("Ouvrir dans un nouvel onglet"), this, [this, url = node.url] { openTab(url); });
+                menu->addAction(label("Open in new tab"), this, [this, url = node.url] { openTab(url); });
                 menu->popup(global);
             }
         });
@@ -75,9 +75,8 @@ public:
             connect(places, &QAbstractItemModel::rowsMoved, this, schedule);
             connect(places, &QAbstractItemModel::modelReset, this, schedule);
             connect(places, &QAbstractItemModel::layoutChanged, this, schedule);
-            const auto *meta = places->metaObject();
-            if (const auto reloaded = meta->indexOfSignal("reloaded()"); reloaded >= 0)
-                QMetaObject::connect(places, meta->method(reloaded), this, schedule);
+            if (auto *source = qobject_cast<KFilePlacesModel *>(places))
+                connect(source, &KFilePlacesModel::reloaded, this, schedule);
         }
     }
 
@@ -351,9 +350,9 @@ private:
             if (group)
                 group->setExpanded(true);
         };
-        appendGroup("Disques internes", DolphinDrive::Local);
-        appendGroup("Lecteurs réseau", DolphinDrive::Network);
-        appendGroup("Clés USB", DolphinDrive::Removable);
+        appendGroup("Internal drives", DolphinDrive::Local);
+        appendGroup("Network drives", DolphinDrive::Network);
+        appendGroup("USB drives", DolphinDrive::Removable);
         if (mounting.isValid()) {
             for (const auto &drive : shown) {
                 if (drive.index == mounting && !drive.needsMount) {
@@ -434,10 +433,10 @@ private:
             watcher.addPath(node.url.toLocalFile());
         if (item->childCount() > 0)
             delete item->takeChild(0);
-        auto *placeholder = new QTreeWidgetItem(item, {label("Chargement…")});
+        auto *placeholder = new QTreeWidgetItem(item, {label("Loading…")});
         placeholder->setFlags(Qt::NoItemFlags);
         placeholder->setSizeHint(0, QSize(0, rowHeight));
-        auto *job = KIO::listDir(node.url, KIO::HideProgressInfo, KIO::ListJob::ListFlag::ExcludeHidden);
+        auto *job = KIO::listDir(node.url, KIO::HideProgressInfo, KIO::ListJob::ListFlags{});
         lists.insert(item, job);
         auto folders = std::make_shared<QSet<QString>>();
         connect(job, &KIO::ListJob::entries, this, [folders](KIO::Job *, const KIO::UDSEntryList &entries) {
@@ -451,7 +450,7 @@ private:
         connect(job, &KJob::result, this, [this, item, placeholder, job, folders] {
             lists.remove(item);
             if (job->error()) {
-                placeholder->setText(0, label("Dossier inaccessible"));
+                placeholder->setText(0, label("Folder unavailable"));
                 fit();
                 return;
             }

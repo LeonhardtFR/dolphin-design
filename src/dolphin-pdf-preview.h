@@ -5,10 +5,10 @@ public:
         : QWidget(parent), document(new QPdfDocument(this)), viewer(new QPdfView(this)),
           layout(new QGridLayout(this)), filename(new DolphinElidedLabel(Qt::ElideMiddle, this)), message(new QLabel(this)),
           controls(new QWidget(this)), pageLabel(new QLabel(controls)), zoomLabel(new QToolButton(controls)),
-          previous(button(controls, "go-previous-symbolic", "Page précédente")),
-          next(button(controls, "go-next-symbolic", "Page suivante")),
-          minus(button(controls, "zoom-out-symbolic", "Réduire le zoom")),
-          plus(button(controls, "zoom-in-symbolic", "Agrandir le zoom"))
+          previous(button(controls, "go-previous-symbolic", "Previous page")),
+          next(button(controls, "go-next-symbolic", "Next page")),
+          minus(button(controls, "zoom-out-symbolic", "Zoom out")),
+          plus(button(controls, "zoom-in-symbolic", "Zoom in"))
     {
         setObjectName(QStringLiteral("DolphinPdfPreview"));
         viewer->setObjectName(QStringLiteral("DolphinPdfView"));
@@ -20,7 +20,7 @@ public:
         viewer->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         viewer->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         viewer->setFocusPolicy(Qt::StrongFocus);
-        viewer->setAccessibleName(label("Page du PDF"));
+        viewer->setAccessibleName(label("PDF page"));
         viewer->viewport()->installEventFilter(this);
         filename->setObjectName(QStringLiteral("DolphinPdfFilename"));
         message->setWordWrap(true);
@@ -33,7 +33,7 @@ public:
         pageLabel->setAlignment(Qt::AlignCenter);
         pageLabel->setMinimumWidth(35);
         zoomLabel->setFixedSize(48, 26);
-        zoomLabel->setToolTip(label("Revenir à la taille ajustée"));
+        zoomLabel->setToolTip(label("Fit to window"));
         zoomLabel->setAccessibleName(zoomLabel->toolTip());
         for (auto *part : QList<QWidget *>{previous, pageLabel, next})
             row->addWidget(part);
@@ -107,7 +107,7 @@ public:
         const auto result = document->load(path);
         const bool ready = result == QPdfDocument::Error::None;
         message->setText(label(result == QPdfDocument::Error::IncorrectPassword ?
-            "PDF protégé. Ouvrir dans le lecteur." : "Impossible d’afficher ce PDF."));
+            "Protected PDF. Open in a PDF reader." : "Could not display this PDF."));
         message->setVisible(!ready);
         viewer->setVisible(ready);
         controls->setVisible(ready);
@@ -213,7 +213,7 @@ private:
         const int pages = document->pageCount();
         const int page = viewer->pageNavigator()->currentPage();
         pageLabel->setText(QStringLiteral("%1 / %2").arg(pages > 0 ? page + 1 : 0).arg(pages));
-        pageLabel->setAccessibleName(label("Page %1 sur %2").arg(page + 1).arg(pages));
+        pageLabel->setAccessibleName(label("Page %1 of %2").arg(page + 1).arg(pages));
         zoomLabel->setText(QStringLiteral("%1 %").arg(zoomPercent));
         previous->setEnabled(page > 0);
         next->setEnabled(page + 1 < pages);

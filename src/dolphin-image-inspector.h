@@ -85,7 +85,7 @@ private:
                 target->reading = false;
                 if (revision == target->generation && target->path == source) {
                     if (frame.isNull())
-                        target->setText(label("Aperçu indisponible"));
+                        target->setText(label("Preview unavailable"));
                     else {
                         target->setPixmap(QPixmap::fromImage(frame));
                         target->showMetadata(dimensions);

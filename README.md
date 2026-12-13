@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="sauvegarde/DolphinColorIcons/scalable/places/folder-home.svg" width="72" alt="">
+  <img src="resources/DolphinColorIcons/scalable/places/folder-home.svg" width="72" alt="">
 </p>
 <h1 align="center">Dolphin Design</h1>
 <p align="center">
   A new look for KDE’s file manager, with integrated tabs, colorful icons and three themes.
 </p>
 <p align="center">
-  <a href="#install"><strong>Install v1.0.0</strong></a> &nbsp; · &nbsp;
+  <a href="#install"><strong>Install v1.1.0</strong></a> &nbsp; · &nbsp;
   <a href="#themes">Themes</a> &nbsp; · &nbsp;
   <a href="#build-from-source">Build from source</a> &nbsp; · &nbsp;
   <a href="#français">Français</a>
@@ -18,21 +18,21 @@
 
 ## Themes
 
-Open **Affichage → Thème** to switch palettes. Select a screenshot to see it at full size.
+Open **View → Theme** to switch palettes. Select a screenshot to see it at full size.
 
-| [**Ardoise**](docs/ardoise.png) · Slate blue | [**Porcelaine**](docs/porcelaine.png) · Warm white |
+| [**Slate**](docs/slate.png) · Slate blue | [**Porcelain**](docs/porcelain.png) · Warm white |
 | :--- | :--- |
-| [![Ardoise in list view with file sizes and modification times](docs/ardoise.png)](docs/ardoise.png) | [![Porcelaine in grid view with colorful file types](docs/porcelaine.png)](docs/porcelaine.png) |
+| [![Slate in list view with file sizes and modification times](docs/slate.png)](docs/slate.png) | [![Porcelain in grid view with colorful file types](docs/porcelain.png)](docs/porcelain.png) |
 
 ## Working with files
 
 - **Make the sidebar yours.** Drag sections into place and collapse the ones you rarely use. Dolphin remembers the arrangement.
-- **Choose where a drive opens.** Expand **Ce PC** to browse internal drives, network locations and removable devices. Right-click a drive to set its starting folder.
-- **Preview documents.** Select an image or PDF and open **Aperçu** to inspect it alongside the file list.
+- **Choose where a drive opens.** Expand **This PC** to browse internal drives, network locations and removable devices. Right-click a drive to set its starting folder.
+- **Preview documents.** Select an image or PDF and open **Preview** to inspect it alongside the file list.
 - **Move through your history.** Swipe horizontally on a supported touchpad to see the destination before navigating.
 
 <details>
-<summary><strong>See the 580 px layout</strong> · Compact sidebar and list view</summary>
+<summary><strong>See the 580 px layout</strong> · Compact sidebar and list view in French</summary>
 
 The sidebar folds into an icon rail. Extra tabs move into the tab menu so the active folder stays visible.
 
@@ -42,75 +42,93 @@ The sidebar folds into an icon rail. Extra tabs move into the tab menu so the ac
 
 ## Install
 
-**v1.0.0** was tested on Fedora Kinoite 45 x86_64 with KDE Plasma on Wayland, Dolphin 26.12.0, Qt 6.12.1 and KIO 6.33.0. Custom controls and installer messages are currently in French.
+Dolphin Design 1.1.0 supports English and French. The custom controls follow your session language, with English as the fallback. Native Dolphin text uses KDE’s own language packs.
 
-1. Open **Releases → v1.0.0 → Assets** and download **`dolphin-design-v1.0.0-linux-x86_64.tar.gz`**. Extract the entire folder.
-2. Close Dolphin, then open **Installer le design de Dolphin** from the extracted folder. KDE may ask you to trust the launcher.
-3. Start Dolphin again. New sessions open in your home folder with tab restoration disabled.
+1. In **Releases → v1.1.0 → Assets**, download `dolphin-design-v1.1.0-linux-x86_64.tar.gz` for the tested Fedora setup below. For other native KDE installations, [build locally](#build-from-source).
+2. Extract the entire folder, close Dolphin and open **Install Dolphin Design** (`install.desktop`). KDE may ask you to trust the launcher. You can also run `python3 installer.py install` as your regular user.
+3. Start Dolphin again. A new installation opens your home folder with tab restoration disabled.
 
-Prefer the terminal? Run `python3 gerer.py install` from the extracted folder as your regular user. The installer checks the hashes of Dolphin and its libraries. If your build differs, see [Build from source](#build-from-source).
+**Upgrading from 1.0.0?** Install over your existing version. The installer keeps your original backup, active theme, sidebar order and collapsed sections. It copies favorite folders and drive settings to their new filenames if those files do not exist yet.
+
+### Compatibility
+
+| Environment | Verified for v1.1.0 |
+| :--- | :--- |
+| Fedora Kinoite 45 · x86_64 · Plasma Wayland | Dolphin 26.12.0, Qt 6.12.1, KIO 6.33.0. Installation, upgrade, removal, three themes, seven tabs at 580 px, search cancellation and multi-page PDF preview. |
+| Debian 13 development packages · x86_64 | Compiled and linked against Qt 6.8.2 and KF6 6.13. The resulting modules passed the test suite on the Fedora host. A Debian desktop session remains untested. |
+| Other Linux desktops with native Dolphin and Qt 6 | Build and test locally. Distribution packages and private Dolphin interfaces can differ. |
+
+The launcher expects a native Linux installation of Dolphin, Python 3.11+, `ldd`, `kreadconfig6` and `kwriteconfig6`. Flatpak and Snap are outside the tested setup. KDialog provides optional desktop notifications. FFprobe enables media duration detection.
+
+### After a system update
+
+Dolphin Design loads two native modules with `LD_PRELOAD` for the Dolphin process. The launcher checks local file metadata on startup. When a monitored binary changes, it verifies the modules, Dolphin release series and libraries. It runs a separate, offscreen startup test for changed binaries within the same series. A successful check is cached.
+
+> [!IMPORTANT]
+> The modules use private Dolphin interfaces. A startup check cannot guarantee every interaction after an update. A different release series or a failed check starts Dolphin without the modules. Installed color and icon settings can still apply.
+
+Run `python3 installer.py check` to test the installed modules again. If needed, rebuild with `./build.sh` and reinstall. You can open the system executable directly with `/usr/bin/dolphin`.
 
 ### Uninstall
 
-Close Dolphin and run **Désinstaller le design de Dolphin** from KDE’s application menu, or run `python3 gerer.py uninstall` from the extracted folder. The installer restores managed settings, reports files edited since installation and keeps those edits. Favorites, per-drive preferences and both menu shortcuts stay available for reinstallation.
+Close Dolphin and open **Uninstall Dolphin Design** from the KDE application menu or run `python3 installer.py uninstall`. The installer restores the original managed settings and reports edited files it keeps. Favorites, drive preferences, the local kit and both menu shortcuts stay available for reinstallation.
 
 ## Build from source
 
-Use a Fedora development environment matching the target system. You’ll need Dolphin, Python 3.11+, Bash, GNU coreutils, KDE’s `kreadconfig6` and `kwriteconfig6`, plus the following build dependencies.
+Use a C11 and C++20 compiler, CMake 3.20+, a build tool such as Make, Bash and the development packages for Qt 6.8+ (Core, Gui, Widgets, Xml, Pdf and PdfWidgets) and KDE Frameworks 6 KIO. Build in an environment matching the desktop where you will run Dolphin.
 
-```sh
-sudo dnf install gcc gcc-c++ binutils qt6-qtbase-devel qt6-qtpdf-devel kf6-kio-devel kf6-kcoreaddons-devel
-```
+| Distribution | Development package names |
+| :--- | :--- |
+| Fedora | `cmake make gcc gcc-c++ binutils qt6-qtbase-devel qt6-qtpdf-devel kf6-kio-devel kf6-kcoreaddons-devel kf6-kbookmarks-devel kf6-solid-devel` |
+| Debian 13 | `build-essential cmake qt6-base-dev qt6-pdf-dev libkf6kio-dev libkf6coreaddons-dev libkf6bookmarks-dev libkf6solid-dev` |
 
-From the repository root, build the modules and install as your regular user.
+From the repository root, as your regular user, run
 
 ```sh
 ./build.sh
-python3 gerer.py install
+python3 installer.py install
+python3 installer.py check
 ```
 
-On an immutable desktop, build in an environment with the same Dolphin and KDE binaries as the host. Run the installer on the host. KDialog provides desktop notifications and ffprobe enables media duration detection.
+The build script configures CMake, builds both modules, runs CTest, then stages the modules and a compatibility manifest in `resources/`. Packaging environments with extracted development files can pass `-DDOLPHIN_SDK_ROOT=/path/to/sdk/usr`. Native builds use Qt and KDE CMake packages.
 
-> [!IMPORTANT]
-> The launcher loads two native modules into Dolphin using `LD_PRELOAD`. They rely on private interfaces. After a system update, the launcher falls back to Dolphin without the modules if the binaries change. Test a new build in a separate profile before reinstalling.
+### Tests
+
+Run `ctest --test-dir build --output-on-failure` to repeat the local tests. The suite covers translation keys, update decisions and fallback arguments. It opens Dolphin offscreen and checks installation and removal under a temporary home directory. The profile test requires an unprivileged user. No account, external test service or network access is required.
 
 ### Make a fork
 
 | To change | Start here |
 | :--- | :--- |
-| Tabs and window controls | [Tab layout](sources/dolphin-header.h) · [Window controls](sources/dolphin-window-chrome.h) |
-| Sidebar and drives | [Sidebar](sources/dolphin-sidebar.h) · [Drive tree](sources/dolphin-drive-tree.h) |
-| Colors, spacing and icons | [Themes](sources/dolphin-theme.h) · [Stylesheet](sauvegarde/module/maquettes.qss) · [Icons](sauvegarde/DolphinColorIcons/) |
-| Setup and restoration | [Installer](gerer.py) · [Build script](build.sh) |
-
-Rebuild after editing C or C++ code. Check narrow windows, closing the last tab and restoring existing settings. Use sample folders for screenshots.
-
----
+| Tabs and window controls | [Tab layout](src/dolphin-header.h) · [Window controls](src/dolphin-window-chrome.h) |
+| Sidebar and drives | [Sidebar](src/dolphin-sidebar.h) · [Drive tree](src/dolphin-drive-tree.h) |
+| Colors, spacing and icons | [Themes](src/dolphin-theme.h) · [Stylesheet](resources/module/style.qss) · [Icons](resources/DolphinColorIcons/) |
+| Language | [French catalog](resources/i18n/fr.json) · Set `DOLPHIN_DESIGN_LANGUAGE=en` or `fr` to override the custom controls |
+| Updates and installation | [Launcher checks](resources/module/runtime.py) · [Installer](installer.py) · [CMake](CMakeLists.txt) · [Tests](tests/) |
 
 ## Français
 
-Dolphin Design personnalise le gestionnaire de fichiers de KDE. Les onglets partagent la barre de titre avec les commandes de fenêtre. Le chemin et la recherche disposent de leur propre ligne, au-dessus des actions sur les fichiers.
+Dolphin Design réunit les onglets et les commandes de fenêtre sur une ligne. Choisissez **Graphite sombre**, **Ardoise** ou **Porcelaine** dans **Affichage → Thème**. Déplacez les sections de la barre latérale, ouvrez **Ce PC** pour choisir le dossier de départ de chaque lecteur et utilisez **Aperçu** pour parcourir un PDF.
 
-- Choisissez **Graphite**, **Ardoise** ou **Porcelaine** dans **Affichage → Thème**. Les [captures des thèmes](#themes) montrent les vues Grille et Liste.
-- Déplacez les sections de la barre latérale à la souris. Dolphin mémorise leur ordre et leur état replié.
-- Dépliez **Ce PC** pour accéder aux disques internes, aux emplacements réseau et aux périphériques amovibles. Un clic droit sur un lecteur permet de choisir son dossier de départ.
-- Ouvrez **Aperçu** pour consulter une image ou un PDF. Sur un pavé tactile compatible, balayez horizontalement pour parcourir l’historique.
+### Installation et mise à niveau
 
-### Installation
+1. Sur la configuration Fedora testée, téléchargez `dolphin-design-v1.1.0-linux-x86_64.tar.gz` dans **Releases → v1.1.0 → Assets** et extrayez le dossier complet.
+2. Fermez Dolphin. Ouvrez **Installer le design de Dolphin** (`install.desktop`) ou exécutez `python3 installer.py install` sans sudo. Si la 1.0.0 est déjà installée, installez la nouvelle version directement par-dessus.
+3. Relancez Dolphin. La première installation ouvre le dossier personnel. Une mise à niveau conserve notamment le thème, les favoris, l’ordre des sections et les préférences des lecteurs.
 
-La version 1.0.0 a été testée sur **Fedora Kinoite 45 x86_64**, avec KDE Plasma sous Wayland, Dolphin 26.12.0, Qt 6.12.1 et KIO 6.33.0.
+Les commandes ajoutées et les messages de l’installateur suivent la langue de votre session. Utilisez `DOLPHIN_DESIGN_LANGUAGE=fr` ou `en` pour forcer la langue de ces éléments. Les menus natifs dépendent des traductions KDE.
 
-1. Dans **Releases → v1.0.0 → Assets**, téléchargez **`dolphin-design-v1.0.0-linux-x86_64.tar.gz`** et extrayez le dossier complet.
-2. Fermez Dolphin et ouvrez **Installer le design de Dolphin** dans le dossier extrait. KDE peut demander de confirmer l’exécution du lanceur.
-3. Relancez Dolphin. Il s’ouvre sur le dossier personnel, avec la restauration des anciens onglets désactivée.
+### Compilation et vérifications
 
-La commande équivalente est `python3 gerer.py install`, à lancer sans sudo depuis le dossier extrait. L’installateur vérifie les empreintes des fichiers système. Si elles diffèrent, consultez les [dépendances de compilation](#build-from-source). Après installation des dépendances, lancez `./build.sh` puis `python3 gerer.py install`.
+La version 1.1.0 a été testée sur **Fedora Kinoite 45 x86_64** sous Wayland avec Dolphin 26.12.0, Qt 6.12.1 et KIO 6.33.0. Les modules compilés avec les bibliothèques de Debian 13 ont également passé les tests sur Fedora. L’exécution dans une session Debian reste à vérifier.
 
-Le lanceur charge deux modules avec `LD_PRELOAD`. Ils utilisent des interfaces internes de Dolphin. Après une mise à jour qui modifie les binaires, le lanceur démarre Dolphin sans ces modules. Vérifiez la compatibilité dans un profil de test avant de réinstaller.
+Pour une autre distribution KDE, installez les [dépendances de compilation](#build-from-source) et lancez `./build.sh`, puis `python3 installer.py install`. CMake et CTest vérifient les modules localement, y compris le démarrage de Dolphin hors écran et la restauration dans un profil temporaire.
+
+Après une mise à jour de la même série de Dolphin, le lanceur teste les nouveaux binaires avant de réactiver les modules. Si le test échoue ou que la série change, Dolphin démarre sans les modules. Les couleurs et les icônes peuvent rester actives. Les interfaces internes de Dolphin évoluent et le test de démarrage ne couvre pas toutes les interactions. Lancez `python3 installer.py check` pour refaire le contrôle. Si nécessaire, recompilez et réinstallez.
 
 ### Désinstallation
 
-Fermez Dolphin et lancez **Désinstaller le design de Dolphin** depuis le menu KDE ou exécutez `python3 gerer.py uninstall`. Le programme restaure les réglages gérés et signale les fichiers modifiés qu’il conserve. Les favoris, les préférences des lecteurs et les deux raccourcis restent disponibles pour une réinstallation.
+Fermez Dolphin et lancez **Désinstaller le design de Dolphin** depuis le menu KDE ou exécutez `python3 installer.py uninstall`. Le programme restaure les réglages gérés et signale les fichiers modifiés qu’il conserve. Les favoris, les préférences des lecteurs, le kit local et les deux raccourcis restent disponibles pour une réinstallation.
 
 ---
 

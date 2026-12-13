@@ -1,0 +1,6 @@
+#!/bin/sh
+module=${XDG_DATA_HOME:-"$HOME/.local/share"}/dolphin/appearance/design-installe
+if [ -r "$module/runtime.py" ] && command -v python3 >/dev/null; then
+    exec python3 -I "$module/runtime.py" --launch "$@"
+fi
+exec /usr/bin/dolphin "$@"

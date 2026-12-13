@@ -1,0 +1,153 @@
+{
+  "settings": [
+    {
+      "groups": [
+        "UiSettings"
+      ],
+      "key": "ColorScheme",
+      "value": "DolphinGraphiteV3"
+    },
+    {
+      "groups": [
+        "Icons"
+      ],
+      "key": "Theme",
+      "value": "DolphinColorIcons"
+    },
+    {
+      "groups": [
+        "IconsMode"
+      ],
+      "key": "IconSize",
+      "value": "48"
+    },
+    {
+      "groups": [
+        "IconsMode"
+      ],
+      "key": "MaximumTextLines",
+      "value": "2"
+    },
+    {
+      "groups": [
+        "IconsMode"
+      ],
+      "key": "PreviewSize",
+      "value": "48"
+    },
+    {
+      "groups": [
+        "IconsMode"
+      ],
+      "key": "TextWidthIndex",
+      "value": "1"
+    },
+    {
+      "groups": [
+        "CompactMode"
+      ],
+      "key": "IconSize",
+      "value": "32"
+    },
+    {
+      "groups": [
+        "CompactMode"
+      ],
+      "key": "PreviewSize",
+      "value": "32"
+    },
+    {
+      "groups": [
+        "DetailsMode"
+      ],
+      "key": "IconSize",
+      "value": "32"
+    },
+    {
+      "groups": [
+        "DetailsMode"
+      ],
+      "key": "LeftPadding",
+      "value": "0"
+    },
+    {
+      "groups": [
+        "DetailsMode"
+      ],
+      "key": "PreviewSize",
+      "value": "32"
+    },
+    {
+      "groups": [
+        "DetailsMode"
+      ],
+      "key": "RightPadding",
+      "value": "0"
+    },
+    {
+      "groups": [
+        "PlacesPanel"
+      ],
+      "key": "IconSize",
+      "value": "22"
+    },
+    {
+      "groups": [
+        "MainWindow"
+      ],
+      "key": "MenuBar",
+      "value": "Disabled"
+    },
+    {
+      "groups": [
+        "MainWindow",
+        "Toolbar mainToolBar"
+      ],
+      "key": "IconSize",
+      "value": "16"
+    },
+    {
+      "groups": [
+        "MainWindow",
+        "Toolbar mainToolBar"
+      ],
+      "key": "ToolButtonStyle",
+      "value": "IconOnly"
+    },
+    {
+      "groups": [
+        "PreviewSettings"
+      ],
+      "key": "Plugins",
+      "value": "audiothumbnail,blenderthumbnail,comicbookthumbnail,cursorthumbnail,directorythumbnail,djvuthumbnail,ebookthumbnail,exrthumbnail,ffmpegthumbs,fontthumbnail,imagethumbnail,jpegthumbnail,kraorathumbnail,mobithumbnail,opendocumentthumbnail,rawthumbnail,svgthumbnail,windowsexethumbnail,windowsimagethumbnail"
+    },
+    {
+      "groups": [
+        "General"
+      ],
+      "key": "HomeUrl",
+      "value": "{home}"
+    },
+    {
+      "groups": [
+        "General"
+      ],
+      "key": "ModifiedStartupSettings",
+      "value": "true"
+    },
+    {
+      "groups": [
+        "General"
+      ],
+      "key": "RememberOpenedTabs",
+      "value": "false"
+    },
+    {
+      "groups": [
+        "General"
+      ],
+      "key": "ConfirmClosingMultipleTabs",
+      "value": "false"
+    }
+  ]
+}

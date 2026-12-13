@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Installer ou retirer la personnalisation Dolphin dans le profil courant."""
+"""Install, check or remove Dolphin Design for the current user."""
 
 import argparse
 from contextlib import contextmanager
 from errno import ENODATA
 import fcntl
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -15,8 +14,11 @@ import subprocess
 import sys
 import tempfile
 
+sys.dont_write_bytecode = True
+from resources.module import runtime
+
 ROOT = Path(__file__).resolve().parent
-PAYLOAD = ROOT / "sauvegarde"
+PAYLOAD = ROOT / "resources"
 HOME = Path.home()
 DATA = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share")
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
@@ -28,17 +30,18 @@ VIEW = DATA / "dolphin/view_properties/global"
 VIEW_ATTR = "user.kde.fm.viewproperties#1"
 LAUNCHER = HOME / ".local/bin/dolphin"
 APPLICATIONS = DATA / "applications"
+# Keep the original backup keys, theme IDs and menu entry IDs for in-place upgrades.
 CONTROLS = {
-    "installer": ("Installer le design de Dolphin", "preferences-desktop-theme", "install"),
-    "desinstaller": ("Désinstaller le design de Dolphin", "edit-undo", "uninstall"),
+    "installer": ("Install Dolphin Design", "preferences-desktop-theme", "install"),
+    "desinstaller": ("Uninstall Dolphin Design", "edit-undo", "uninstall"),
 }
 ASSETS = {
     "lanceur": (LAUNCHER, PAYLOAD / "dolphin"),
     "module": (DATA / "dolphin/appearance/design-installe", PAYLOAD / "module"),
     "icones": (DATA / "icons/DolphinColorIcons", PAYLOAD / "DolphinColorIcons"),
     "graphite": (DATA / "color-schemes/DolphinGraphiteV3.colors", PAYLOAD / "DolphinGraphiteV3.colors"),
-    "ardoise": (DATA / "color-schemes/DolphinArdoise.colors", PAYLOAD / "DolphinArdoise.colors"),
-    "porcelaine": (DATA / "color-schemes/DolphinPorcelaine.colors", PAYLOAD / "DolphinPorcelaine.colors"),
+    "ardoise": (DATA / "color-schemes/DolphinArdoise.colors", PAYLOAD / "DolphinSlate.colors"),
+    "porcelaine": (DATA / "color-schemes/DolphinPorcelaine.colors", PAYLOAD / "DolphinPorcelain.colors"),
 }
 TARGETS = {name: destination for name, (destination, _) in ASSETS.items()}
 TARGETS.update(
@@ -46,6 +49,9 @@ TARGETS.update(
     application=APPLICATIONS / "org.kde.dolphin.desktop", kit=KIT,
 )
 TARGETS.update({name: APPLICATIONS / f"dolphin-design-{name}.desktop" for name in CONTROLS})
+LEGACY_TARGETS = TARGETS.copy()
+PREFERENCES = {"favorites": "favoris", "drives": "lecteurs"}
+TARGETS.update({name: CONFIG / f"dolphin-{name}.ini" for name in PREFERENCES})
 MISSING = "__DOLPHIN_DESIGN_ABSENT_a4f9665d__"
 SCHEMES = {"DolphinGraphite", "DolphinGraphiteV3", "DolphinArdoise", "DolphinPorcelaine"}
 
@@ -56,6 +62,13 @@ def exists(path):
 
 def read_json(path):
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+FRENCH = read_json(PAYLOAD / "i18n/fr.json")
+
+
+def tr(text):
+    return FRENCH.get(text, text) if runtime.language() == "fr" else text
 
 
 def write_json(path, data):
@@ -76,21 +89,16 @@ def replace(destination, source=None):
     with tempfile.TemporaryDirectory(prefix=".dolphin-design-", dir=destination.parent) as temp:
         stage = Path(temp)
         if source is not None:
-            copy(source, stage / "nouveau")
+            copy(source, stage / "new")
         if exists(destination):
-            destination.rename(stage / "ancien")
+            destination.rename(stage / "old")
         if source is not None:
             try:
-                (stage / "nouveau").rename(destination)
+                (stage / "new").rename(destination)
             except BaseException:
-                if exists(stage / "ancien"):
-                    (stage / "ancien").rename(destination)
+                if exists(stage / "old"):
+                    (stage / "old").rename(destination)
                 raise
-
-
-def digest(path):
-    with path.open("rb") as file:
-        return hashlib.file_digest(file, "sha256").hexdigest()
 
 
 def signature(path):
@@ -99,7 +107,7 @@ def signature(path):
     if path.is_symlink():
         return {"lien": os.readlink(path)}
     if path.is_file():
-        return {"sha256": digest(path), "mode": stat.S_IMODE(path.stat().st_mode)}
+        return {"sha256": runtime.digest(path), "mode": stat.S_IMODE(path.stat().st_mode)}
     return {str(child.relative_to(path)): signature(child)
             for child in sorted(path.rglob("*")) if child.is_symlink() or child.is_file()}
 
@@ -129,9 +137,12 @@ def recover():
     marker = JOURNAL / "pret.json"
     if marker.is_file():
         previous = read_json(marker)
-        if previous["destinations"] != {key: str(path) for key, path in TARGETS.items()}:
-            raise RuntimeError("Il faut réutiliser le même profil KDE pour terminer l’opération précédente.")
+        if previous["destinations"] not in (
+                {key: str(path) for key, path in targets.items()} for targets in (TARGETS, LEGACY_TARGETS)):
+            raise RuntimeError(tr("The same KDE profile is required to recover a previous transaction."))
         for name, target in reversed(list(TARGETS.items())):
+            if name not in previous["destinations"]:
+                continue
             snapshot = JOURNAL / name
             replace(target, snapshot if exists(snapshot) else None)
         set_view(previous["vue"])
@@ -159,7 +170,7 @@ def transaction():
 
 
 def config_args(command, file, groups, key):
-    return [f"/usr/bin/{command}", "--file", str(file),
+    return [command, "--file", str(file),
             *(argument for group in groups for argument in ("--group", group)), "--key", key]
 
 
@@ -180,8 +191,8 @@ def write_setting(file, groups, key, value):
 def edit_config(entries, restore=False):
     target = TARGETS["config"]
     if target.is_symlink():
-        raise RuntimeError(f"Le fichier de réglages est un lien symbolique. Profil préservé. {target}")
-    with tempfile.TemporaryDirectory(prefix="reglages-", dir=STATE) as folder:
+        raise RuntimeError(tr("Settings file is a symlink. Profile unchanged.") + " " + str(target))
+    with tempfile.TemporaryDirectory(prefix="settings-", dir=STATE) as folder:
         staged = Path(folder) / "dolphinrc"
         if target.is_file():
             shutil.copy2(target, staged)
@@ -198,28 +209,25 @@ def edit_config(entries, restore=False):
 
 
 def validate_runtime():
-    if not (PAYLOAD / "compatibilite.json").is_file():
-        raise RuntimeError("Compilez les modules avec ./build.sh — Build the modules with ./build.sh.")
-    manifest = read_json(PAYLOAD / "compatibilite.json")
-    for library, expected in manifest.items():
-        path = Path(library)
-        if not path.is_file() or digest(path) != expected:
-            raise RuntimeError("Cette version de Dolphin ou de ses bibliothèques diffère de la version sauvegardée. "
-                               "Il faut recompiler le module avant de l’installer.")
-    for tool in ("kreadconfig6", "kwriteconfig6"):
-        if not Path(f"/usr/bin/{tool}").is_file():
-            raise RuntimeError(f"L’installation KDE ne fournit pas {tool}.")
+    manifest = PAYLOAD / "compatibility.json"
+    if not manifest.is_file():
+        raise RuntimeError(tr("Build the modules with ./build.sh first."))
+    for tool in ("kreadconfig6", "kwriteconfig6", "ldd"):
+        if not shutil.which(tool):
+            raise RuntimeError(tr("Missing command") + " — " + tool)
+    try:
+        binary = runtime.executable()
+        return binary, runtime.validate(binary, PAYLOAD / "module", read_json(manifest), force=True)
+    except runtime.ERRORS as error:
+        raise RuntimeError(tr("Compatibility check failed. Rebuild with ./build.sh.") + " " + str(error)) from error
 
 
-def fingerprints(module):
-    paths = list(read_json(PAYLOAD / "compatibilite.json"))
-    for name, files in (
-        ("layout.abi", paths),
-        ("folder-icons.abi", [paths[0], "/usr/lib64/libKF6KIOCore.so.6", "/usr/lib64/libQt6Core.so.6"]),
-    ):
-        (module / name).write_bytes(subprocess.check_output(
-            ["/usr/bin/stat", "-Lc", "%d:%i:%s:%Y", *files]
-        ))
+def system_desktop():
+    for folder in (os.getenv("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":"):
+        file = Path(folder) / "applications/org.kde.dolphin.desktop"
+        if file.is_absolute() and file.is_file():
+            return file
+    raise RuntimeError(tr("Dolphin desktop entry not found."))
 
 
 def desktop_argument(path):
@@ -231,7 +239,7 @@ def desktop_argument(path):
 
 def set_desktop_launcher(stage):
     destination = TARGETS["application"]
-    source = destination if destination.is_file() else Path("/usr/share/applications/org.kde.dolphin.desktop")
+    source = destination if destination.is_file() else system_desktop()
     lines = source.read_text(encoding="utf-8").splitlines()
     start = lines.index("[Desktop Entry]") + 1
     end = next((i for i in range(start, len(lines)) if lines[i].startswith("[")), len(lines))
@@ -245,42 +253,40 @@ def register_controls():
     if ROOT != KIT.resolve():
         with tempfile.TemporaryDirectory(prefix="kit-", dir=STATE) as folder:
             stage = Path(folder)
-            copy(ROOT / "gerer.py", stage / "gerer.py")
-            copy(PAYLOAD, stage / "sauvegarde")
+            copy(ROOT / "installer.py", stage / "installer.py")
+            copy(PAYLOAD, stage / "resources")
             replace(KIT, stage)
 
-    script = desktop_argument(KIT / "gerer.py")
-    with tempfile.TemporaryDirectory(prefix="lanceurs-", dir=STATE) as temp:
+    script = desktop_argument(KIT / "installer.py")
+    with tempfile.TemporaryDirectory(prefix="launchers-", dir=STATE) as temp:
         for name, (title, icon, command) in CONTROLS.items():
             destination = TARGETS[name]
             path = Path(temp) / destination.name
             path.write_text("[Desktop Entry]\nType=Application\n"
-                            f"Name={title}\nIcon={icon}\nExec=/usr/bin/python3 {script} {command}\n"
+                            f"Name={title}\nName[fr]={FRENCH[title]}\nIcon={icon}\nExec=python3 {script} {command}\n"
                             "Terminal=false\nCategories=Settings;DesktopSettings;\n", encoding="utf-8")
             path.chmod(0o755)
             replace(destination, path)
 
 
 def install():
-    validate_runtime()
-    profile = read_json(PAYLOAD / "profil.json")
+    binary, paths = validate_runtime()
     current_state = RECORD / "etat.json"
-    original_keys = []
-    config = TARGETS["config"]
-    for entry in profile["reglages"]:
-        groups, key = entry["groupes"], entry["cle"]
-        original = read_setting(config, groups, key)
-        value = str(HOME) if entry["valeur"] == "{dossier personnel}" else entry["valeur"]
-        original_keys.append([groups, key, original, value])
-    view = (PAYLOAD / "vue-globale").read_text(encoding="utf-8")
+    view = (PAYLOAD / "global-view").read_text(encoding="utf-8")
     with transaction(), tempfile.TemporaryDirectory(prefix="installation-", dir=STATE) as temp:
         stage = Path(temp)
         saved = stage / "installation"
         if current_state.is_file():
             copy(RECORD, saved)
             previous = read_json(saved / "etat.json")
-            original_keys = previous["reglages"]
         else:
+            original_keys = []
+            config = TARGETS["config"]
+            for entry in read_json(PAYLOAD / "profile.json")["settings"]:
+                groups, key = entry["groups"], entry["key"]
+                original = read_setting(config, groups, key)
+                value = str(HOME) if entry["value"] == "{home}" else entry["value"]
+                original_keys.append([groups, key, original, value])
             saved.mkdir(mode=0o700)
             originals = saved / "originaux"
             originals.mkdir(mode=0o700)
@@ -291,13 +297,19 @@ def install():
                 copy(TARGETS["application"], originals / "application")
             previous = {"reglages": original_keys, "vue": get_view()}
         copy(ASSETS["module"][1], stage / "module")
-        fingerprints(stage / "module")
-        previous["vue_installee"] = view
+        copy(PAYLOAD / "compatibility.json", stage / "module/compatibility.json")
+        copy(PAYLOAD / "i18n/fr.json", stage / "module/fr.json")
+        for name, old in PREFERENCES.items():
+            source = CONFIG / f"dolphin-{old}.ini"
+            if not exists(TARGETS[name]) and source.is_file() and not source.is_symlink():
+                replace(TARGETS[name], source)
         for name, (destination, source) in ASSETS.items():
             if name != "lanceur":
                 replace(destination, stage / "module" if name == "module" else source)
-        edit_config(original_keys)
-        set_view(view)
+        if not current_state.is_file():
+            edit_config(original_keys)
+            set_view(view)
+            previous["vue_installee"] = view
         if not exists(TARGETS["sections"]):
             replace(TARGETS["sections"], PAYLOAD / "dolphin-sections.ini")
         replace(LAUNCHER, ASSETS["lanceur"][1])
@@ -306,12 +318,13 @@ def install():
         write_json(saved / "etat.json", previous)
         replace(RECORD, saved)
         register_controls()
-    return "Design installé. Il sera chargé au prochain lancement de Dolphin."
+    runtime.remember(binary, TARGETS["module"], paths)
+    return tr("Design installed. Restart Dolphin to apply it.")
 
 
 def uninstall():
     if not (RECORD / "etat.json").is_file():
-        return "Le design n’est pas actif dans ce profil."
+        return tr("Dolphin Design is inactive in this profile.")
     previous = read_json(RECORD / "etat.json")
     kept = []
     with transaction():
@@ -328,9 +341,9 @@ def uninstall():
         if view == previous["vue_installee"]:
             set_view(previous["vue"])
         replace(RECORD)
-    message = "Design désinstallé. Dolphin utilisera sa configuration précédente au prochain lancement."
+    message = tr("Design removed. Restart Dolphin to use your previous settings.")
     if kept:
-        message += "\nFichiers modifiés depuis l’installation et conservés dans le profil : " + ", ".join(kept)
+        message += "\n" + tr("Edited files kept") + " — " + ", ".join(kept)
     return message
 
 
@@ -342,23 +355,27 @@ def notify(message, error=False):
     if dialog:
         args = ["--error", message] if error else ["--passivepopup", message, "7"]
         with open(os.devnull, "wb") as silent:
-            subprocess.run([dialog, "--title", "Design de Dolphin", *args], stdout=silent, stderr=silent)
+            subprocess.run([dialog, "--title", tr("Dolphin Design"), *args], stdout=silent, stderr=silent)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("install", "uninstall"))
+    parser.add_argument("action", choices=("install", "uninstall", "check"))
     args = parser.parse_args()
     if os.geteuid() == 0:
-        notify("Le design s’installe depuis la session de l’utilisateur, sans sudo.", error=True)
+        notify(tr("Run the installer as your regular user, without sudo."), error=True)
         return 1
     try:
+        if args.action == "check":
+            runtime.compatible(runtime.executable(), TARGETS["module"], force=True)
+            notify(tr("Dolphin startup check passed."))
+            return 0
         STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
         with (STATE / "verrou").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             recover()
             message = install() if args.action == "install" else uninstall()
-    except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as error:
+    except runtime.ERRORS as error:
         notify(str(error), error=True)
         return 1
     notify(message)

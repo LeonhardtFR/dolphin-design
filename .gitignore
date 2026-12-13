@@ -2,7 +2,7 @@ __pycache__/
 *.pyc
 *.so
 *.abi
-/sauvegarde/compatibilite.json
+/resources/compatibility.json
 /build/
 *.tar.gz
 *.zip

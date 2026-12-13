@@ -71,8 +71,8 @@ QList<DolphinDrive> dolphinDriveEntries(const QAbstractItemModel *model)
         }
     }
     const auto systemUrl = QUrl::fromLocalFile(QDir::homePath());
-    entries.append({DolphinDrive::System, label("Disque système"), QIcon::fromTheme(QStringLiteral("drive-harddisk")),
-                    systemUrl, {}, label("Espace libre indisponible"), systemStorage, false});
+    entries.append({DolphinDrive::System, label("System drive"), QIcon::fromTheme(QStringLiteral("drive-harddisk")),
+                    systemUrl, {}, label("Free space unavailable"), systemStorage, false});
     QSet<QUrl> listedUrls{rootUrl, systemUrl};
     QSet<QByteArray> listedVolumes;
     if (const auto volume = physicalVolume(systemStorage); !volume.isEmpty())
@@ -105,7 +105,7 @@ QList<DolphinDrive> dolphinDriveEntries(const QAbstractItemModel *model)
             if (name.isEmpty())
                 name = storage.name().trimmed();
             if (name.isEmpty())
-                name = label(removable ? "Lecteur amovible" : "Lecteur local");
+                name = label(removable ? "Removable drive" : "Local drive");
             const auto fallback = QIcon::fromTheme(QStringLiteral("drive-harddisk"));
             auto icon = item.data(Qt::DecorationRole).value<QIcon>();
             if (removable)
@@ -119,7 +119,7 @@ QList<DolphinDrive> dolphinDriveEntries(const QAbstractItemModel *model)
                 icon = QIcon::fromTheme(QStringLiteral("network-server"), fallback);
             const auto kind = networkMount ? DolphinDrive::Network : removable ? DolphinDrive::Removable : DolphinDrive::Local;
             entries.append({kind, name, icon, url, item,
-                            label(needsMount ? "Non monté" : "Espace libre indisponible"), storage, needsMount});
+                            label(needsMount ? "Not mounted" : "Free space unavailable"), storage, needsMount});
         }
         QSet<QUrl> URLs;
         for (const auto &item : remote) {
@@ -133,7 +133,7 @@ QList<DolphinDrive> dolphinDriveEntries(const QAbstractItemModel *model)
             const auto name = item.data(Qt::DisplayRole).toString().trimmed();
             entries.append({DolphinDrive::Network,
                             name.isEmpty() ? url.toDisplayString(QUrl::RemoveUserInfo | QUrl::RemoveQuery) : name,
-                            icon, url.adjusted(QUrl::StripTrailingSlash), item, label("Partage %1").arg(scheme), {}, false});
+                            icon, url.adjusted(QUrl::StripTrailingSlash), item, label("%1 share").arg(scheme), {}, false});
         }
     }
     return entries;
@@ -176,7 +176,7 @@ QString dolphinDriveKey(const DolphinDrive &drive)
 
 QString dolphinDriveSettingsPath()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + QStringLiteral("/dolphin-lecteurs.ini");
+    return QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + QStringLiteral("/dolphin-drives.ini");
 }
 
 QUrl dolphinDriveChild(const QUrl &root, const QString &path)
@@ -282,30 +282,26 @@ void withDolphinDrive(const DolphinDrive &drive, QWidget *owner, std::function<v
     }
     if (owner->findChild<QObject *>(QStringLiteral("DolphinDriveMount"), Qt::FindDirectChildrenOnly))
         return;
-    const auto *meta = model->metaObject();
-    const int signal = meta->indexOfSignal("setupDone(QModelIndex,bool)");
-    if (signal < 0)
+    auto *places = qobject_cast<KFilePlacesModel *>(const_cast<QAbstractItemModel *>(model));
+    if (!places)
         return;
     auto *pending = new QObject(owner);
     pending->setObjectName(QStringLiteral("DolphinDriveMount"));
-    QMetaObject::connect(model, meta->method(signal), pending, [pending, owner, index = drive.index, mounted](const QModelIndex &item, bool ok) {
+    QObject::connect(places, &KFilePlacesModel::setupDone, pending, [pending, owner, index = drive.index, mounted](const QModelIndex &item, bool ok) {
         if (item != index)
             return;
         pending->deleteLater();
         if (ok)
             mounted();
         else
-            QToolTip::showText(owner->mapToGlobal(owner->rect().center()), label("Impossible de monter ce périphérique."), owner);
+            QToolTip::showText(owner->mapToGlobal(owner->rect().center()), label("Could not mount this device."), owner);
     });
     QObject::connect(model, &QAbstractItemModel::rowsRemoved, pending, [pending, index = drive.index] {
         if (!index.isValid())
             pending->deleteLater();
     });
     QObject::connect(model, &QAbstractItemModel::modelReset, pending, &QObject::deleteLater);
-    if (!QMetaObject::invokeMethod(const_cast<QAbstractItemModel *>(model), "requestSetup", Q_ARG(QModelIndex, QModelIndex(drive.index)))) {
-        pending->deleteLater();
-        QToolTip::showText(owner->mapToGlobal(owner->rect().center()), label("Impossible de monter ce périphérique."), owner);
-    }
+    places->requestSetup(drive.index);
 }
 
 void openDolphinDrive(const DolphinDrive &drive, QWidget *owner, const DolphinDriveAction &open)
@@ -321,7 +317,7 @@ void openDolphinDrive(const DolphinDrive &drive, QWidget *owner, const DolphinDr
         const auto fallback = [owner, current, open] {
             open(current.root);
             QToolTip::showText(owner->mapToGlobal(owner->rect().center()),
-                               label("Dossier d’ouverture indisponible. Ouverture de l’emplacement par défaut."), owner);
+                               label("Start folder unavailable. Opening the default location."), owner);
         };
         if (current.root.isLocalFile()) {
             if (dolphinDriveStoredPath(current, preferred))
@@ -348,7 +344,7 @@ void editDolphinDrive(const DolphinDrive &drive, QWidget *parent)
     auto *dialog = new QDialog(parent);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setObjectName(QStringLiteral("DolphinDriveSettings"));
-    dialog->setWindowTitle(label("Dossier d’ouverture"));
+    dialog->setWindowTitle(label("Start folder"));
     dialog->setWindowModality(Qt::WindowModal);
     auto *layout = new QVBoxLayout(dialog);
     layout->setContentsMargins(17, 15, 17, 13);
@@ -361,14 +357,14 @@ void editDolphinDrive(const DolphinDrive &drive, QWidget *parent)
     heading->setFont(font);
     layout->addWidget(heading);
     const auto defaultPath = drive.root.toDisplayString(QUrl::PreferLocalFile | QUrl::RemoveUserInfo);
-    const auto defaultName = drive.kind == DolphinDrive::System ? label("Dossier personnel") :
-        drive.kind == DolphinDrive::Network ? label("Racine du partage") : label("Racine du lecteur");
-    auto *standard = new QLabel(label("Par défaut : %1").arg(defaultName), dialog);
+    const auto defaultName = drive.kind == DolphinDrive::System ? label("Home") :
+        drive.kind == DolphinDrive::Network ? label("Share root") : label("Drive root");
+    auto *standard = new QLabel(label("Default: %1").arg(defaultName), dialog);
     standard->setObjectName(QStringLiteral("DolphinDriveDefault"));
     standard->setTextFormat(Qt::PlainText);
     standard->setToolTip(defaultPath);
     layout->addWidget(standard);
-    auto *prompt = new QLabel(label("Dossier personnalisé"), dialog);
+    auto *prompt = new QLabel(label("Custom folder"), dialog);
     layout->addWidget(prompt);
     auto *row = new QHBoxLayout;
     auto *path = new QLineEdit(dialog);
@@ -380,7 +376,7 @@ void editDolphinDrive(const DolphinDrive &drive, QWidget *parent)
     path->setCursorPosition(0);
     prompt->setBuddy(path);
     row->addWidget(path, 1);
-    auto *browse = new QPushButton(label("Choisir…"), dialog);
+    auto *browse = new QPushButton(label("Choose…"), dialog);
     browse->setAutoDefault(false);
     row->addWidget(browse);
     layout->addLayout(row);
@@ -390,8 +386,8 @@ void editDolphinDrive(const DolphinDrive &drive, QWidget *parent)
     error->hide();
     layout->addWidget(error);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, dialog);
-    auto *reset = buttons->addButton(label("Rétablir par défaut"), QDialogButtonBox::ResetRole);
-    auto *apply = buttons->addButton(label("Appliquer"), QDialogButtonBox::AcceptRole);
+    auto *reset = buttons->addButton(label("Restore defaults"), QDialogButtonBox::ResetRole);
+    auto *apply = buttons->addButton(label("Apply"), QDialogButtonBox::AcceptRole);
     apply->setDefault(true);
     layout->addWidget(buttons);
     const auto destination = [path, drive, display] {
@@ -413,7 +409,7 @@ void editDolphinDrive(const DolphinDrive &drive, QWidget *parent)
         if (settings.status() == QSettings::NoError) {
             dialog->accept();
         } else {
-            error->setText(label("Impossible d’enregistrer le dossier d’ouverture."));
+            error->setText(label("Could not save the start folder."));
             error->show();
         }
     };
@@ -421,7 +417,7 @@ void editDolphinDrive(const DolphinDrive &drive, QWidget *parent)
         auto initial = destination();
         if (initial.isLocalFile() && !QFileInfo(initial.toLocalFile()).isDir())
             initial = drive.root;
-        const auto chosen = QFileDialog::getExistingDirectoryUrl(dialog, label("Choisir un dossier"), initial,
+        const auto chosen = QFileDialog::getExistingDirectoryUrl(dialog, label("Choose a folder"), initial,
             QFileDialog::ShowDirsOnly, {drive.root.scheme()});
         if (!chosen.isEmpty())
             path->setText(chosen.toDisplayString(display));
@@ -432,7 +428,7 @@ void editDolphinDrive(const DolphinDrive &drive, QWidget *parent)
         const auto folder = destination();
         const auto relative = dolphinDriveStoredPath(drive, folder);
         if (!relative) {
-            error->setText(label("Choisis un dossier accessible sur ce lecteur."));
+            error->setText(label("Choose an accessible folder on this drive."));
             error->show();
             return;
         }
@@ -441,7 +437,7 @@ void editDolphinDrive(const DolphinDrive &drive, QWidget *parent)
             return;
         }
         apply->setEnabled(false);
-        error->setText(label("Vérification du dossier…"));
+        error->setText(label("Checking folder…"));
         error->show();
         auto *job = KIO::stat(folder, KIO::HideProgressInfo);
         QObject::connect(dialog, &QObject::destroyed, job, [job] { job->kill(); });
@@ -450,7 +446,7 @@ void editDolphinDrive(const DolphinDrive &drive, QWidget *parent)
             if (!job->error() && job->statResult().isDir() && destination() == folder)
                 save(*relative);
             else
-                error->setText(label("Choisis un dossier accessible sur ce lecteur."));
+                error->setText(label("Choose an accessible folder on this drive."));
         });
     });
     dialog->resize(480, dialog->sizeHint().height());
@@ -463,11 +459,11 @@ void dolphinDriveMenu(QWidget *owner, const QPoint &global, const DolphinDrive &
     auto *menu = new QMenu(owner);
     menu->setObjectName(QStringLiteral("DolphinDriveMenu"));
     menu->setAttribute(Qt::WA_DeleteOnClose);
-    menu->addAction(label("Ouvrir"), owner, [owner, drive, open] { openDolphinDrive(drive, owner, open); });
+    menu->addAction(label("Open"), owner, [owner, drive, open] { openDolphinDrive(drive, owner, open); });
     if (newTab)
-        menu->addAction(label("Ouvrir dans un nouvel onglet"), owner, [owner, drive, newTab] { openDolphinDrive(drive, owner, newTab); });
+        menu->addAction(label("Open in new tab"), owner, [owner, drive, newTab] { openDolphinDrive(drive, owner, newTab); });
     menu->addSeparator();
-    menu->addAction(QIcon::fromTheme(QStringLiteral("folder")), label("Dossier d’ouverture…"), owner, [owner, drive] {
+    menu->addAction(QIcon::fromTheme(QStringLiteral("folder")), label("Start folder…"), owner, [owner, drive] {
         withDolphinDrive(drive, owner, [owner](const DolphinDrive &current) { editDolphinDrive(current, owner->window()); });
     });
     if (drive.index.isValid() && (drive.kind != DolphinDrive::Network || drive.root.isLocalFile())) {

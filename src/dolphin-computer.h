@@ -91,7 +91,7 @@ public:
         : QScrollArea(parent), model(places), navigate(std::move(open)), openTab(std::move(newTab)), refresh(this)
     {
         setObjectName(QStringLiteral("DolphinComputerView"));
-        setAccessibleName(label("Ce PC"));
+        setAccessibleName(label("This PC"));
         setWidgetResizable(true);
         setFrameShape(QFrame::NoFrame);
         setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -100,9 +100,9 @@ public:
         auto *body = new QVBoxLayout(page);
         body->setContentsMargins(20, 19, 20, 18);
         body->setSpacing(21);
-        drives = addSection(body, "Disques internes");
-        networks = addSection(body, "Lecteurs réseau");
-        removable = addSection(body, "Clés USB");
+        drives = addSection(body, "Internal drives");
+        networks = addSection(body, "Network drives");
+        removable = addSection(body, "USB drives");
         body->addStretch();
         setWidget(page);
 
@@ -116,10 +116,8 @@ public:
             connect(model, &QAbstractItemModel::rowsRemoved, this, update);
             connect(model, &QAbstractItemModel::rowsMoved, this, update);
             connect(model, &QAbstractItemModel::modelReset, this, update);
-            const auto *meta = model->metaObject();
-            const auto reloaded = meta->indexOfSignal("reloaded()");
-            if (reloaded >= 0)
-                QMetaObject::connect(model, meta->method(reloaded), this, update);
+            if (auto *source = qobject_cast<KFilePlacesModel *>(model))
+                connect(source, &KFilePlacesModel::reloaded, this, update);
         }
     }
 
@@ -249,13 +247,13 @@ private:
             meter->setValue(qRound(1000. * (total - available) / total));
             meter->setTextVisible(false);
             meter->setFixedHeight(6);
-            meter->setAccessibleName(label("Espace utilisé"));
+            meter->setAccessibleName(label("Used space"));
             meter->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
             information->addWidget(meter);
             const auto locale = QLocale();
             const auto freeText = locale.formattedDataSize(available, 2);
             const auto totalText = locale.formattedDataSize(total, 2);
-            details = label("%1 libres sur %2").arg(freeText, totalText);
+            details = label("%1 free of %2").arg(freeText, totalText);
             auto *capacity = new DolphinElidedLabel(Qt::ElideRight, summary);
             capacity->setObjectName(QStringLiteral("DolphinComputerFree"));
             capacity->setText(details);
@@ -278,7 +276,7 @@ private:
         options->setFocusPolicy(Qt::StrongFocus);
         options->setAutoRaise(true);
         menuLayout->addWidget(options, 0, Qt::AlignCenter);
-        options->setAccessibleName(label("Options de %1").arg(name));
+        options->setAccessibleName(label("Options for %1").arg(name));
         options->setToolTip(options->accessibleName());
         button->setAccessibleDescription(details);
         section.cards.append({button, layout, heading, summary, menuCell, options});
@@ -311,7 +309,7 @@ private:
         }
         removable.group->setVisible(!removable.cards.isEmpty());
         if (networks.cards.isEmpty()) {
-            auto *empty = new QLabel(label("Aucun lecteur réseau enregistré"), networks.group);
+            auto *empty = new QLabel(label("No saved network drives"), networks.group);
             empty->setObjectName(QStringLiteral("DolphinComputerEmpty"));
             empty->setWordWrap(true);
             networks.grid->addWidget(empty, 0, 0);

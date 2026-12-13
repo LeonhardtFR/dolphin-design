@@ -4,7 +4,7 @@ public:
     DolphinHeaderTabs(QWidget *parent, QTabWidget *pages) : QTabBar(parent), native(pages), activateOnDrop(this)
     {
         setObjectName(QStringLiteral("DolphinHeaderTabs"));
-        setAccessibleName(label("Onglets"));
+        setAccessibleName(label("Tabs"));
         setMovable(true);
         setExpanding(false);
         setUsesScrollButtons(false);
@@ -52,7 +52,7 @@ public:
                 if (tabText(i) != name)
                     setTabText(i, name);
             }
-            const auto tooltip = isComputerTab(i) ? label("Ce PC") : native->tabToolTip(i);
+            const auto tooltip = isComputerTab(i) ? label("This PC") : native->tabToolTip(i);
             if (tabToolTip(i) != tooltip)
                 setTabToolTip(i, tooltip);
             if (!tabButton(i, QTabBar::RightSide))
@@ -287,15 +287,15 @@ protected:
         if (index < 0 || !native)
             return;
         QMenu menu(this);
-        auto *add = menu.addAction(label("Nouvel onglet"));
-        auto *detach = menu.addAction(label("Détacher l’onglet"));
+        auto *add = menu.addAction(label("New tab"));
+        auto *detach = menu.addAction(label("Detach tab"));
         menu.addSeparator();
-        auto *rename = menu.addAction(label("Renommer l’onglet…"));
+        auto *rename = menu.addAction(label("Rename tab…"));
         menu.addSeparator();
-        auto *close = menu.addAction(label("Fermer l’onglet"));
-        auto *others = menu.addAction(label("Fermer les autres onglets"));
-        auto *left = menu.addAction(label("Fermer les onglets à gauche"));
-        auto *right = menu.addAction(label("Fermer les onglets à droite"));
+        auto *close = menu.addAction(label("Close tab"));
+        auto *others = menu.addAction(label("Close other tabs"));
+        auto *left = menu.addAction(label("Close tabs to the left"));
+        auto *right = menu.addAction(label("Close tabs to the right"));
         others->setEnabled(count() > 1);
         left->setEnabled(index > 0);
         right->setEnabled(index < count() - 1);
@@ -306,7 +306,7 @@ protected:
             signalNative("tabDetachRequested", index);
         } else if (chosen == rename) {
             bool ok = false;
-            const auto name = QInputDialog::getText(this, label("Renommer l’onglet"), label("Nom de l’onglet"),
+            const auto name = QInputDialog::getText(this, label("Rename tab"), label("Tab name"),
                                                     QLineEdit::Normal, tabText(index), &ok);
             if (ok && native)
                 QMetaObject::invokeMethod(native->tabBar(), "tabRenamed", Qt::DirectConnection,
@@ -433,7 +433,7 @@ private:
         close->setObjectName(QStringLiteral("DolphinTabClose"));
         close->setIcon(QIcon::fromTheme(QStringLiteral("window-close-symbolic")));
         close->setIconSize(QSize(14, 14));
-        close->setAccessibleName(label("Fermer l’onglet"));
+        close->setAccessibleName(label("Close tab"));
         close->setToolTip(close->accessibleName());
         close->setAutoRaise(true);
         close->setFocusPolicy(Qt::TabFocus);
@@ -459,14 +459,14 @@ private:
         const auto url = QUrl(native->tabToolTip(index));
         auto title = name;
         if (url.scheme() != QLatin1String("filenamesearch") ||
-            !title.remove(QLatin1Char('&')).startsWith(label("Recherche")))
+            !title.remove(QLatin1Char('&')).startsWith(label("Search")))
             return name;
         const auto base = native->widget(index)->property("dolphinSearchBase").toUrl();
         if (!base.isLocalFile())
             return name;
         const auto folder = QDir::cleanPath(base.toLocalFile());
         if (folder == QDir::homePath())
-            return label("Dossier personnel");
+            return label("Home");
         return QFileInfo(folder).fileName().replace(QLatin1Char('&'), QStringLiteral("&&"));
     }
 

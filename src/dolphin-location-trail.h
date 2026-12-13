@@ -137,12 +137,12 @@ private:
     QList<Crumb> crumbs() const
     {
         if (path == dolphinComputerUrl())
-            return {{label("Ce PC"), path}};
+            return {{label("This PC"), path}};
         const QString home = QDir::cleanPath(QDir::homePath());
         const QString local = QDir::cleanPath(path.toLocalFile());
         const bool insideHome = local == home || local.startsWith(home + QLatin1Char('/'));
         QString root = insideHome ? home : QStringLiteral("/");
-        QList<Crumb> result{{insideHome ? label("Dossier personnel") : root, QUrl::fromLocalFile(root)}};
+        QList<Crumb> result{{insideHome ? label("Home") : root, QUrl::fromLocalFile(root)}};
         for (const auto &part : local.mid(root.size()).split(QLatin1Char('/'), Qt::SkipEmptyParts)) {
             root = QDir(root).filePath(part);
             result.append({part, QUrl::fromLocalFile(root)});
@@ -192,7 +192,7 @@ private:
     {
         auto *button = new QToolButton(this);
         button->setObjectName(QStringLiteral("DolphinPathParents"));
-        button->setAccessibleName(label("Dossiers parents"));
+        button->setAccessibleName(label("Parent folders"));
         button->setToolTip(button->accessibleName());
         button->setIcon(QIcon::fromTheme(QStringLiteral("view-more-horizontal-symbolic")));
         button->setIconSize(QSize(16, 16));

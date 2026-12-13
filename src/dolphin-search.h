@@ -195,16 +195,16 @@ public:
         filters->setSpacing(4);
         filters->setColumnStretch(5, 1);
         column->addLayout(filters);
-        scope = combo("Zone de recherche", {"Ce dossier", "Personnel"});
-        type = combo("Type", {"Type", "Dossiers", "Images", "Vidéos", "Audio", "PDF", "Autres"});
-        date = combo("Date de modification", {"Date", "7 jours", "30 jours"});
-        size = combo("Taille", {"Taille", "< 1 Mo", "≥ 1 Mo", "≥ 100 Mo"});
+        scope = combo("Search scope", {"This folder", "Home folder"});
+        type = combo("Type", {"Type", "Folders", "Pictures", "Videos", "Audio", "PDF", "Other"});
+        date = combo("Date modified", {"Date", "7 days", "30 days"});
+        size = combo("Size", {"Size", "< 1 MB", "≥ 1 MB", "≥ 100 MB"});
         clear = new QToolButton(this);
         clear->setObjectName(QStringLiteral("DolphinSearchClearFilters"));
         clear->setAutoRaise(true);
         clear->setFocusPolicy(Qt::StrongFocus);
         clear->setIcon(QIcon::fromTheme(QStringLiteral("edit-clear-symbolic")));
-        clear->setToolTip(label("Effacer les filtres"));
+        clear->setToolTip(label("Clear filters"));
         clear->setAccessibleName(clear->toolTip());
         arrangeFilters(false);
         connect(clear, &QToolButton::clicked, this, [this] { clearFilters(); });
@@ -231,7 +231,7 @@ public:
         count->setObjectName(QStringLiteral("DolphinSearchCount"));
         column->addWidget(count);
         list = new QListView(this);
-        list->setAccessibleName(label("Résultats de la recherche"));
+        list->setAccessibleName(label("Search results"));
         list->setObjectName(QStringLiteral("DolphinSearchResults"));
         list->setUniformItemSizes(true);
         list->setMouseTracking(true);
@@ -284,13 +284,13 @@ public:
         const int rows = model.rowCount();
         const int total = model.allItems().size();
         if (!finished && total == 0) {
-            count->setText(label("Recherche en cours…"));
+            count->setText(label("Searching…"));
         } else if (rows == 0) {
-            count->setText(label("Aucun résultat"));
+            count->setText(label("No results"));
         } else if (rows < total) {
-            count->setText(label("%1 sur %2 résultats").arg(rows).arg(total));
+            count->setText(label("%1 of %2 results").arg(rows).arg(total));
         } else {
-            count->setText(rows == 1 ? label("1 résultat") : label("%1 résultats").arg(rows));
+            count->setText(rows == 1 ? label("1 result") : label("%1 results").arg(rows));
         }
     }
 
@@ -329,7 +329,7 @@ private:
             chip->setVisible(active);
             if (active) {
                 chip->setText(label("%1  ×").arg(box->currentText()));
-                chip->setAccessibleName(label("Retirer le filtre %1").arg(box->currentText()));
+                chip->setAccessibleName(label("Remove %1 filter").arg(box->currentText()));
                 chip->setToolTip(chip->accessibleName());
                 anyFilter = true;
             }

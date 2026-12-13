@@ -1,6 +1,8 @@
 [Icon Theme]
-Name=Dolphin Couleurs
-Comment=Icônes de dossiers et de fichiers pour Dolphin
+Name=Dolphin Colors
+Name[fr]=Dolphin Couleurs
+Comment=Colorful folder and file icons for Dolphin
+Comment[fr]=Icônes de dossiers et de fichiers pour Dolphin
 Inherits=breeze
 FollowsColorScheme=true
 Directories=scalable/places,scalable/mimetypes

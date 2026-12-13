@@ -118,12 +118,12 @@ void addDolphinThemeMenu(QMenu *appearance)
 
     static const auto *watcher = new DolphinPaletteWatcher;
     Q_UNUSED(watcher)
-    auto *menu = appearance->addMenu(QIcon::fromTheme(QStringLiteral("preferences-desktop-color")), label("Thème"));
+    auto *menu = appearance->addMenu(QIcon::fromTheme(QStringLiteral("preferences-desktop-color")), label("Theme"));
     menu->setObjectName(QStringLiteral("DolphinThemeMenu"));
     auto *group = new QActionGroup(menu);
     for (const auto &[id, title] : std::array<std::pair<const char *, const char *>, 4>{
-             {{graphiteScheme, "Graphite sombre"}, {"DolphinArdoise", "Ardoise"},
-              {"DolphinPorcelaine", "Porcelaine"}, {"", "Système"}}}) {
+             {{graphiteScheme, "Graphite dark"}, {"DolphinArdoise", "Slate"},
+              {"DolphinPorcelaine", "Porcelain"}, {"", "System"}}}) {
         const auto scheme = QString::fromLatin1(id);
         const auto entry = find(manager, scheme);
         if (!entry.isValid())

@@ -22,6 +22,9 @@
 #include <QDesktopServices>
 #include <QEvent>
 #include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <cstdio>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
@@ -40,7 +43,7 @@
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QMessageBox>
-#include <QMetaMethod>
+#include <KFilePlacesModel>
 #include <QLocale>
 #include <QMainWindow>
 #include <QMimeDatabase>
@@ -116,7 +119,14 @@ template<class Function> Function symbol(const char *name, void *scope = RTLD_DE
 
 QString label(const char *text)
 {
-    return QString::fromUtf8(text);
+    static const auto catalog = [] {
+        QFile file(qEnvironmentVariable("DOLPHIN_DESIGN_TRANSLATIONS"));
+        if (file.fileName().isEmpty() || !file.open(QIODevice::ReadOnly))
+            return QJsonObject{};
+        return QJsonDocument::fromJson(file.readAll()).object();
+    }();
+    const auto key = QString::fromUtf8(text);
+    return catalog.value(key).toString(key);
 }
 
 QColor dolphinMixColor(const QColor &base, const QColor &accent, qreal weight)
@@ -506,8 +516,9 @@ private:
 
     QIcon windowIcon(const char *shape, const char *fallback) const
     {
-        const QString file = QStringLiteral("/usr/share/icons/Adwaita/symbolic/ui/window-") +
-            QString::fromLatin1(shape) + QStringLiteral("-symbolic.svg");
+        const QString file = QStandardPaths::locate(QStandardPaths::GenericDataLocation,
+            QStringLiteral("icons/Adwaita/symbolic/ui/window-") +
+            QString::fromLatin1(shape) + QStringLiteral("-symbolic.svg"));
         const QIcon original(file);
         auto pixmap = original.pixmap(QSize(17, 17), window->devicePixelRatioF());
         if (pixmap.isNull())
@@ -524,7 +535,7 @@ private:
         if (!maximizeButton)
             return;
         const bool maximized = window->isMaximized() || window->isFullScreen();
-        const auto title = label(maximized ? "Restaurer la fenêtre" : "Agrandir la fenêtre");
+        const auto title = label(maximized ? "Restore window" : "Maximize window");
         if (maximizeButton->accessibleName() != title) {
             maximizeButton->setToolTip(title);
             maximizeButton->setAccessibleName(title);
@@ -567,9 +578,9 @@ private:
         window->setWindowFlag(Qt::FramelessWindowHint, true);
         auto *drag = new DolphinTitleDragArea(header, window, [this] { toggleWindowSize(); });
         row->addWidget(drag, 1);
-        minimizeButton = iconButton(header, "DolphinWindowMinimize", "window-minimize", "Réduire la fenêtre");
-        maximizeButton = iconButton(header, "DolphinWindowMaximize", "window-maximize", "Agrandir la fenêtre");
-        closeWindowButton = iconButton(header, "DolphinWindowClose", "window-close", "Fermer la fenêtre");
+        minimizeButton = iconButton(header, "DolphinWindowMinimize", "window-minimize", "Minimize window");
+        maximizeButton = iconButton(header, "DolphinWindowMaximize", "window-maximize", "Maximize window");
+        closeWindowButton = iconButton(header, "DolphinWindowClose", "window-close", "Close window");
         for (auto *button : {minimizeButton.data(), maximizeButton.data(), closeWindowButton.data()}) {
             button->setProperty("dolphinWindowControl", true);
             button->setFixedSize(30, 32);
@@ -696,10 +707,10 @@ private:
         headerTabs->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
         headerTabs->setFixedHeight(34);
         row->addWidget(headerTabs);
-        auto *addTab = iconButton(header, "DolphinAddTab", "list-add-symbolic", "Nouvel onglet (Ctrl+T)");
+        auto *addTab = iconButton(header, "DolphinAddTab", "list-add-symbolic", "New tab (Ctrl+T)");
         addTab->setFixedSize(32, 32);
         row->addWidget(addTab);
-        allTabsButton = iconButton(header, "DolphinAllTabs", "view-list-details-symbolic", "Tous les onglets");
+        allTabsButton = iconButton(header, "DolphinAllTabs", "view-list-details-symbolic", "All tabs");
         allTabsButton->setFixedSize(34, 32);
         row->addWidget(allTabsButton);
         allTabsMenu = new QMenu(allTabsButton);
@@ -737,7 +748,7 @@ private:
         auto *menu = allTabsMenu.data();
         auto *button = allTabsButton.data();
         menu->clear();
-        menu->addSection(label("Onglets ouverts"));
+        menu->addSection(label("Open tabs"));
         QAction *current = nullptr;
         for (int index = 0; index < tabs->count(); ++index) {
             const QPointer<QWidget> page = tabs->widget(index);
@@ -811,7 +822,7 @@ private:
             if (auto *button = qobject_cast<QToolButton *>(toolbar->widgetForAction(reload))) {
                 button->setObjectName(QStringLiteral("DolphinRefresh"));
                 button->setIcon(QIcon::fromTheme(QStringLiteral("view-refresh-symbolic"), reload->icon()));
-                button->setAccessibleName(label("Actualiser (F5)"));
+                button->setAccessibleName(label("Refresh (F5)"));
                 button->setToolTip(button->accessibleName());
             }
         }
@@ -825,12 +836,12 @@ private:
         }
 
         if (auto *create = nativeAction("new_menu")) {
-            create->setIconText(label("Nouveau"));
+            create->setIconText(label("New"));
             commands->addAction(create);
             createButton = qobject_cast<QToolButton *>(commands->widgetForAction(create));
             if (createButton) {
                 createButton->setObjectName(QStringLiteral("DolphinNew"));
-                createButton->setAccessibleName(label("Nouveau"));
+                createButton->setAccessibleName(label("New"));
                 createButton->setPopupMode(QToolButton::InstantPopup);
             }
         }
@@ -845,9 +856,9 @@ private:
         middle->addWidget(line, 0, Qt::AlignCenter);
         clipboardPlacements.append(commands->addWidget(separator));
         for (const auto &[id, icon, caption] : std::array<std::array<const char *, 3>, 3>{{
-                 {{"edit_cut", "edit-cut-symbolic", "Couper"}},
-                 {{"edit_copy", "edit-copy-symbolic", "Copier"}},
-                 {{"edit_paste", "edit-paste-symbolic", "Coller"}},
+                 {{"edit_cut", "edit-cut-symbolic", "Cut"}},
+                 {{"edit_copy", "edit-copy-symbolic", "Copy"}},
+                 {{"edit_paste", "edit-paste-symbolic", "Paste"}},
              }}) {
             if (auto *action = nativeAction(id)) {
                 auto *button = iconButton(commands, "DolphinClipboard", icon, caption);
@@ -862,7 +873,7 @@ private:
         clipboardGap->setFixedWidth(7);
         clipboardPlacements.append(commands->addWidget(clipboardGap));
         if (auto *sort = nativeAction("sort")) {
-            sortButton = iconButton(commands, "DolphinSort", "view-sort-ascending-symbolic", "Trier");
+            sortButton = iconButton(commands, "DolphinSort", "view-sort-ascending-symbolic", "Sort");
             sortButton->setMenu(sort->menu());
             sortButton->setPopupMode(QToolButton::InstantPopup);
             commands->addWidget(sortButton);
@@ -879,20 +890,20 @@ private:
         toolbar->addWidget(searchGap);
         searchInput = new QLineEdit(toolbar);
         searchInput->setObjectName(QStringLiteral("DolphinSearchInput"));
-        searchInput->setPlaceholderText(label("Rechercher"));
-        searchInput->setAccessibleName(label("Rechercher des fichiers"));
+        searchInput->setPlaceholderText(label("Find"));
+        searchInput->setAccessibleName(label("Search files"));
         searchInput->setMaxLength(2048);
         searchInput->setFixedHeight(navigationFieldHeight);
         searchInput->addAction(QIcon::fromTheme(QStringLiteral("system-search-symbolic")), QLineEdit::LeadingPosition);
         searchClose = searchInput->addAction(QIcon::fromTheme(QStringLiteral("window-close-symbolic")), QLineEdit::TrailingPosition);
         searchClose->setObjectName(QStringLiteral("DolphinCloseSearch"));
-        searchClose->setText(label("Fermer la recherche (Échap)"));
+        searchClose->setText(label("Close search (Esc)"));
         searchClose->setToolTip(searchClose->text());
         connect(searchClose, &QAction::triggered, this, [this] { leaveSearch(); });
         searchInput->installEventFilter(this);
         searchEditPlacement = toolbar->addWidget(searchInput);
-        searchShortcut = iconButton(toolbar, "DolphinCompactSearch", "system-search-symbolic", "Rechercher (Ctrl+F)");
-        searchShortcut->setText(label("Rechercher"));
+        searchShortcut = iconButton(toolbar, "DolphinCompactSearch", "system-search-symbolic", "Find (Ctrl+F)");
+        searchShortcut->setText(label("Find"));
         searchShortcut->setFixedSize(navigationFieldHeight, navigationFieldHeight);
         searchButtonPlacement = toolbar->addWidget(searchShortcut);
         connect(searchShortcut, &QToolButton::clicked, this, [this] { focusSearch(); });
@@ -909,7 +920,7 @@ private:
 
     void setupOverflowMenu()
     {
-        auto *button = iconButton(commands, "DolphinOverflow", "view-more-horizontal-symbolic", "Plus de commandes");
+        auto *button = iconButton(commands, "DolphinOverflow", "view-more-horizontal-symbolic", "More commands");
         auto *menu = new QMenu(button);
         menu->setObjectName(QStringLiteral("DolphinOverflowMenu"));
         const auto addActions = [this](QMenu *target, std::initializer_list<const char *> actions) {
@@ -920,7 +931,7 @@ private:
         };
         if (auto *paste = nativeAction("edit_paste")) {
             // The native action can carry the clipboard contents in its label.
-            auto *shortcut = menu->addAction(paste->icon(), label("Coller"));
+            auto *shortcut = menu->addAction(paste->icon(), label("Paste"));
             const auto updatePaste = [paste, shortcut] { shortcut->setEnabled(paste->isEnabled()); };
             connect(shortcut, &QAction::triggered, paste, &QAction::trigger);
             connect(paste, &QAction::changed, shortcut, updatePaste);
@@ -929,16 +940,16 @@ private:
         addActions(menu, {"show_filter_bar", "show_hidden_files"});
         menu->addSeparator();
         addActions(menu, {"panels"});
-        auto *editing = menu->addMenu(QIcon::fromTheme(QStringLiteral("document-edit")), label("Édition"));
+        auto *editing = menu->addMenu(QIcon::fromTheme(QStringLiteral("document-edit")), label("Edit"));
         addActions(editing, {"edit_undo", "edit_redo", "edit_cut", "edit_copy", "toggle_selection_mode",
                              "basic_actions"});
-        auto *tools = menu->addMenu(QIcon::fromTheme(QStringLiteral("applications-utilities")), label("Outils"));
+        auto *tools = menu->addMenu(QIcon::fromTheme(QStringLiteral("applications-utilities")), label("Tools"));
         addActions(tools, {"file_new", "closed_tabs", "open_terminal", "open_terminal_here", "manage_disk_space",
                            "compare_files", "additional_info", "zoom"});
-        auto *settings = menu->addMenu(QIcon::fromTheme(QStringLiteral("configure")), label("Configurer"));
+        auto *settings = menu->addMenu(QIcon::fromTheme(QStringLiteral("configure")), label("Configure"));
         addActions(settings, {"options_configure", "options_configure_keybinding", "options_configure_toolbars",
                               "window_color_sheme", "switch_application_language", "options_show_menubar"});
-        auto *help = menu->addMenu(QIcon::fromTheme(QStringLiteral("help-contents")), label("Aide"));
+        auto *help = menu->addMenu(QIcon::fromTheme(QStringLiteral("help-contents")), label("Help"));
         addActions(help, {"help_contents", "help_report_bug", "help_about_app", "help_about_kde"});
         button->setMenu(menu);
         button->setPopupMode(QToolButton::InstantPopup);
@@ -961,18 +972,18 @@ private:
 
     void setupAppearanceMenu()
     {
-        appearanceButton = iconButton(commands, "DolphinAppearance", "view-grid-symbolic", "Affichage");
+        appearanceButton = iconButton(commands, "DolphinAppearance", "view-grid-symbolic", "View");
         auto *menu = new QMenu(appearanceButton);
         menu->setObjectName(QStringLiteral("DolphinAppearanceMenu"));
-        menu->addSection(label("Vue"));
+        menu->addSection(label("Layout"));
         auto *switchAction = new QWidgetAction(menu);
         auto *group = new QWidget(menu);
         group->setObjectName(QStringLiteral("DolphinViewSwitch"));
         auto *row = new QHBoxLayout(group);
         row->setContentsMargins(6, 3, 6, 3);
         row->setSpacing(4);
-        gridButton = iconButton(group, "DolphinGridMode", "view-grid-symbolic", "Grille");
-        listButton = iconButton(group, "DolphinListMode", "view-list-details-symbolic", "Liste");
+        gridButton = iconButton(group, "DolphinGridMode", "view-grid-symbolic", "Grid");
+        listButton = iconButton(group, "DolphinListMode", "view-list-details-symbolic", "List");
         for (auto *button : {gridButton.data(), listButton.data()}) {
             button->setCheckable(true);
             button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -992,10 +1003,10 @@ private:
         auto *galleryLayout = new QVBoxLayout(gallery);
         galleryLayout->setContentsMargins(12, 7, 12, 7);
         galleryLayout->setSpacing(3);
-        galleryLayout->addWidget(new QLabel(label("Taille des miniatures"), gallery));
+        galleryLayout->addWidget(new QLabel(label("Thumbnail size"), gallery));
         zoom = new QSlider(Qt::Horizontal, gallery);
         zoom->setObjectName(QStringLiteral("DolphinGalleryDensity"));
-        zoom->setAccessibleName(label("Taille des icônes et des miniatures"));
+        zoom->setAccessibleName(label("Icon and thumbnail size"));
         zoom->setToolTip(zoom->accessibleName());
         zoom->setTracking(false);
         zoom->setPageStep(2);
@@ -1007,22 +1018,22 @@ private:
         galleryLayout->addWidget(zoom);
         galleryOptions->setDefaultWidget(gallery);
 
-        auto *density = menu->addMenu(label("Densité de la liste"));
+        auto *density = menu->addMenu(label("List density"));
         detailDensity = density->menuAction();
         const auto chooseDensity = [this](int pixels) {
             static const auto levelOf = symbol<int (*)(const QSize &)>("_ZN13ZoomLevelInfo20zoomLevelForIconSizeERK5QSize");
             if (levelOf)
                 changeZoom(levelOf(QSize(pixels, pixels)));
         };
-        connect(density->addAction(label("Compacte")), &QAction::triggered, this, [chooseDensity] { chooseDensity(24); });
-        connect(density->addAction(label("Confortable")), &QAction::triggered, this, [chooseDensity] { chooseDensity(32); });
+        connect(density->addAction(label("Compact")), &QAction::triggered, this, [chooseDensity] { chooseDensity(24); });
+        connect(density->addAction(label("Comfortable")), &QAction::triggered, this, [chooseDensity] { chooseDensity(32); });
 
         menu->addSeparator();
         splitAction = nativeAction("split_view");
         if (splitAction)
             menu->addAction(splitAction);
         if (auto *settings = nativeAction("view_settings"); settings && settings->menu())
-            menu->addAction(label("Options de la vue"))->setMenu(settings->menu());
+            menu->addAction(label("View options"))->setMenu(settings->menu());
         addDolphinThemeMenu(menu);
         connect(menu, &QMenu::aboutToShow, this, [this, menu] { updateAppearanceMenu(menu); });
         appearanceButton->setMenu(menu);
@@ -1069,9 +1080,9 @@ private:
         if (!commands)
             return;
         if (previewAction && !previewButton) {
-            previewButton = iconButton(commands, "DolphinPreviewShortcut", "document-preview-symbolic", "Aperçu");
+            previewButton = iconButton(commands, "DolphinPreviewShortcut", "document-preview-symbolic", "Preview");
             previewButton->setDefaultAction(previewAction);
-            previewButton->setAccessibleName(label("Aperçu (F11)"));
+            previewButton->setAccessibleName(label("Preview (F11)"));
             previewButton->setToolTip(previewButton->accessibleName());
             commands->insertWidget(commandTail, previewButton);
         }
@@ -1146,7 +1157,7 @@ private:
                 return title;
         }
         if (url.isLocalFile() && url.toLocalFile() == QDir::homePath())
-            return label("Dossier personnel");
+            return label("Home");
         const auto name = url.fileName(QUrl::FullyDecoded);
         return name.isEmpty() ? url.toDisplayString(QUrl::PreferLocalFile | QUrl::RemoveUserInfo | QUrl::RemoveQuery) : name;
     }
@@ -1159,7 +1170,7 @@ private:
     void openUrl(const QUrl &url)
     {
         if (url == dolphinComputerUrl() && !QDir().mkpath(url.toLocalFile())) {
-            QMessageBox::warning(window, label("Ce PC"), label("Impossible d’ouvrir l’emplacement Ce PC."));
+            QMessageBox::warning(window, label("This PC"), label("Could not open This PC."));
             return;
         }
         static const auto setLocation = symbol<void (*)(void *, const QUrl &)>("_ZN13KUrlNavigator14setLocationUrlERK4QUrl");
@@ -1170,7 +1181,7 @@ private:
 
     static QString favoritesFile()
     {
-        return QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + QStringLiteral("/dolphin-favoris.ini");
+        return QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + QStringLiteral("/dolphin-favorites.ini");
     }
 
     static QStringList favoritePaths()
@@ -1204,7 +1215,7 @@ private:
         favoriteHeader = sidebar->addFavorites();
         favoriteHeader->setObjectName(QStringLiteral("DolphinFavoriteHeader"));
         auto *row = sidebar->favoritesHeading();
-        auto *pin = iconButton(row->parentWidget(), "DolphinPinFavorite", "bookmark-new-symbolic", "Épingler le dossier courant");
+        auto *pin = iconButton(row->parentWidget(), "DolphinPinFavorite", "bookmark-new-symbolic", "Pin current folder");
         pin->setFixedSize(25, 25);
         row->insertWidget(row->count() - 1, pin);
         sidebar->revealOnInteraction(row->parentWidget(), pin);
@@ -1247,7 +1258,7 @@ private:
             favorite->setObjectName(QStringLiteral("DolphinFavorite"));
             favorite->setIcon(QIcon::fromTheme(QStringLiteral("folder")));
             favorite->setIconSize(QSize(18, 18));
-            const auto name = path == QDir::homePath() ? label("Dossier personnel") : entry.fileName();
+            const auto name = path == QDir::homePath() ? label("Home") : entry.fileName();
             favorite->setText(name);
             favorite->setToolTip(path);
             favorite->setAccessibleName(name);
@@ -1261,7 +1272,7 @@ private:
             });
             connect(favorite, &QWidget::customContextMenuRequested, this, [this, favorite, path](const QPoint &point) {
                 QMenu menu;
-                auto *remove = menu.addAction(label("Retirer des favoris"));
+                auto *remove = menu.addAction(label("Remove from favorites"));
                 if (menu.exec(favorite->mapToGlobal(point)) == remove) {
                     auto paths = favoritePaths();
                     paths.removeAll(path);
@@ -1283,11 +1294,11 @@ private:
         titleBar->setObjectName(QStringLiteral("DolphinPreviewTitleBar"));
         auto *row = new QHBoxLayout(titleBar);
         row->setContentsMargins(10, 4, 5, 4);
-        previewShow = iconButton(titleBar, "DolphinInspectorTab", "document-preview-symbolic", "Aperçu");
+        previewShow = iconButton(titleBar, "DolphinInspectorTab", "document-preview-symbolic", "Preview");
         previewShow->setCheckable(true);
         previewShow->setChecked(true);
         previewShow->setToolButtonStyle(Qt::ToolButtonTextOnly);
-        previewDetails = iconButton(titleBar, "DolphinInspectorTab", "view-list-details-symbolic", "Détails");
+        previewDetails = iconButton(titleBar, "DolphinInspectorTab", "view-list-details-symbolic", "Details");
         previewDetails->setCheckable(true);
         previewDetails->setToolButtonStyle(Qt::ToolButtonTextOnly);
         row->addWidget(previewShow);
@@ -1305,11 +1316,11 @@ private:
         previewHandle->setObjectName(QStringLiteral("DolphinPreviewHandle"));
         previewHandle->setFixedSize(34, 9);
         previewHandle->setCursor(Qt::SizeVerCursor);
-        previewHandle->setToolTip(label("Ajuster la hauteur de l’aperçu"));
+        previewHandle->setToolTip(label("Adjust preview height"));
         previewHandle->installEventFilter(this);
         previewHandle->hide();
         titleBar->installEventFilter(this);
-        previewOpen = iconButton(titleBar, "DolphinInspectorOpen", "document-open-symbolic", "Ouvrir");
+        previewOpen = iconButton(titleBar, "DolphinInspectorOpen", "document-open-symbolic", "Open");
         previewOpen->setProperty("dolphinInspectorAction", true);
         previewOpen->setToolButtonStyle(Qt::ToolButtonIconOnly);
         previewOpen->setFixedSize(28, 26);
@@ -1324,21 +1335,21 @@ private:
                 QDesktopServices::openUrl(url);
         });
         row->addWidget(previewOpen);
-        previewMore = iconButton(titleBar, "DolphinInspectorMore", "view-more-horizontal-symbolic", "Plus d’actions");
+        previewMore = iconButton(titleBar, "DolphinInspectorMore", "view-more-horizontal-symbolic", "More actions");
         previewMore->setProperty("dolphinInspectorAction", true);
         previewMore->setFixedSize(28, 26);
         previewMore->hide();
         setupSelectionMenu(previewMore, true);
         row->addWidget(previewMore);
-        auto *close = iconButton(titleBar, "DolphinClosePreview", "window-close-symbolic", "Fermer l’aperçu");
+        auto *close = iconButton(titleBar, "DolphinClosePreview", "window-close-symbolic", "Close preview");
         close->setFixedSize(26, 26);
         row->addWidget(close);
         connect(close, &QToolButton::clicked, previewDock, &QWidget::hide);
         previewDock->setTitleBarWidget(titleBar);
-        previewAction = new QAction(QIcon::fromTheme(QStringLiteral("document-preview-symbolic")), label("Aperçu"), this);
+        previewAction = new QAction(QIcon::fromTheme(QStringLiteral("document-preview-symbolic")), label("Preview"), this);
         previewAction->setObjectName(QStringLiteral("DolphinPreviewAction"));
         previewAction->setCheckable(true);
-        previewAction->setToolTip(label("Afficher ou masquer l’aperçu (F11)"));
+        previewAction->setToolTip(label("Show or hide preview (F11)"));
         connect(previewAction, &QAction::triggered, this, [this] { activate("show_information_panel"); });
         connect(previewDock, &QDockWidget::visibilityChanged, previewAction, &QAction::setChecked);
         connect(previewDock, &QDockWidget::visibilityChanged, &refresh, qOverload<>(&QTimer::start));
@@ -1654,7 +1665,7 @@ private:
         QUrlQuery query;
         query.addQueryItem(QStringLiteral("search"), QString::fromLatin1(QUrl::toPercentEncoding(term)));
         query.addQueryItem(QStringLiteral("url"), QString::fromLatin1(QUrl::toPercentEncoding(from.toString())));
-        query.addQueryItem(QStringLiteral("title"), QString::fromLatin1(QUrl::toPercentEncoding(label("Recherche : %1").arg(term))));
+        query.addQueryItem(QStringLiteral("title"), QString::fromLatin1(QUrl::toPercentEncoding(label("Search: %1").arg(term))));
         url.setQuery(query);
         if (url == current)
             return;
@@ -1810,9 +1821,9 @@ private:
             if (!row.isValid())
                 return;
             QMenu menu(list);
-            auto *open = menu.addAction(label("Ouvrir"));
-            auto *parent = menu.addAction(label("Ouvrir le dossier parent"));
-            auto *path = menu.addAction(label("Copier le chemin"));
+            auto *open = menu.addAction(label("Open"));
+            auto *parent = menu.addAction(label("Open parent folder"));
+            auto *path = menu.addAction(label("Copy path"));
             const auto *action = menu.exec(list->viewport()->mapToGlobal(point));
             if (action == open || action == parent)
                 openSearchItem(row, action == parent);
@@ -1853,20 +1864,20 @@ private:
             connect(item, &QAction::triggered, this, [this, action] { activate(action); });
         };
         if (inspector)
-            add("Copier", "edit_copy");
-        add("Couper", "edit_cut");
-        add("Renommer…", "renamefile");
+            add("Copy", "edit_copy");
+        add("Cut", "edit_cut");
+        add("Rename…", "renamefile");
         if (inspector) {
-            auto *path = menu->addAction(label("Copier l’emplacement"));
+            auto *path = menu->addAction(label("Copy location"));
             connect(path, &QAction::triggered, this, [this] {
                 if (lastPreviewedUrl.isValid())
                     QApplication::clipboard()->setText(lastPreviewedUrl.toDisplayString(QUrl::PreferLocalFile));
             });
         } else {
-            add("Copier l’emplacement", "copy_location");
+            add("Copy location", "copy_location");
         }
         nativeActions.append(menu->addSeparator());
-        add("Propriétés", "properties");
+        add("Properties", "properties");
         if (inspector) {
             connect(menu, &QMenu::aboutToShow, this, [this, nativeActions] {
                 for (auto *action : nativeActions)
@@ -1925,9 +1936,9 @@ private:
         selectionName->hide();
         row->addWidget(selectionName, 1);
 
-        auto *open = iconButton(selectionBar, "DolphinSelectionOpen", "document-open-symbolic", "Ouvrir");
-        auto *copy = iconButton(selectionBar, "DolphinSelectionCopy", "edit-copy-symbolic", "Copier");
-        auto *more = iconButton(selectionBar, "DolphinSelectionMore", "view-more-horizontal-symbolic", "Plus d’actions");
+        auto *open = iconButton(selectionBar, "DolphinSelectionOpen", "document-open-symbolic", "Open");
+        auto *copy = iconButton(selectionBar, "DolphinSelectionCopy", "edit-copy-symbolic", "Copy");
+        auto *more = iconButton(selectionBar, "DolphinSelectionMore", "view-more-horizontal-symbolic", "More actions");
         for (auto *button : {open, copy}) {
             button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
             button->setFixedHeight(28);
@@ -1961,10 +1972,10 @@ private:
         emptyIcon->setObjectName(QStringLiteral("DolphinEmptyIcon"));
         emptyIcon->setPixmap(QIcon::fromTheme(QStringLiteral("folder-open")).pixmap(50, 50));
         emptyLayout->addWidget(emptyIcon, 0, Qt::AlignHCenter);
-        auto *emptyTitle = new QLabel(label("Ce dossier est vide"), emptyFolder);
+        auto *emptyTitle = new QLabel(label("This folder is empty"), emptyFolder);
         emptyTitle->setObjectName(QStringLiteral("DolphinEmptyTitle"));
         emptyLayout->addWidget(emptyTitle, 0, Qt::AlignHCenter);
-        emptyCreate = iconButton(emptyFolder, "DolphinEmptyCreate", "folder-new-symbolic", "Nouveau dossier");
+        emptyCreate = iconButton(emptyFolder, "DolphinEmptyCreate", "folder-new-symbolic", "New folder");
         emptyCreate->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         emptyLayout->addWidget(emptyCreate, 0, Qt::AlignHCenter);
         if (auto *create = nativeAction("create_dir")) {
@@ -2338,6 +2349,16 @@ void styled_dolphin_show(QWidget *widget)
         if (auto *window = qobject_cast<QMainWindow *>(widget)) {
             window->setProperty("dolphinLayoutAttached", true);
             new WindowLayout(window);
+            if (qEnvironmentVariableIsSet("DOLPHIN_DESIGN_PROBE")) {
+                QTimer::singleShot(650, window, [window] {
+                    auto *tabs = window->findChild<QTabBar *>(QStringLiteral("DolphinHeaderTabs"));
+                    auto *view = window->findChild<QToolButton *>(QStringLiteral("DolphinAppearance"));
+                    const bool ready = tabs && tabs->count() && view && window->isVisible();
+                    if (ready)
+                        std::puts("DOLPHIN_DESIGN_OK");
+                    QCoreApplication::exit(ready ? 0 : 1);
+                });
+            }
         }
     }
     show(widget);
@@ -2489,7 +2510,7 @@ void dolphin_apply_column_widths(QGraphicsWidget *list)
     briefFormat.replace(QStringLiteral("yyyy"), QStringLiteral("yy"));
     const auto dateSample = QLocale().toString(QDate(2088, 12, 28), briefFormat);
     const int denseDateWidth = qMax(66, metrics.horizontalAdvance(dateSample) + 24);
-    const qreal sizeWidth = size ? qMax(minimumWidth, dense ? metrics.horizontalAdvance(label("99,9 Gio")) + 10. : 74.) : 0;
+    const qreal sizeWidth = size ? qMax(minimumWidth, dense ? metrics.horizontalAdvance(label("99.9 GiB")) + 10. : 74.) : 0;
     const qreal dateWidth = date ? qMax(minimumWidth, qreal(dense ? denseDateWidth : compactDateWidth)) : 0;
     const auto nameWidth = width - left(header) - right(header) - sizeWidth - dateWidth;
     if (nameWidth < minimumWidth) {

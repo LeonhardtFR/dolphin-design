@@ -1,0 +1,186 @@
+"""Local compatibility checks and per-process launcher for Dolphin Design."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+MODULE = Path(__file__).resolve().parent
+MODULES = ("layout.so", "folder-icons.so")
+CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "dolphin-design/runtime.json"
+ERRORS = (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError)
+
+
+def language():
+    for key in ("DOLPHIN_DESIGN_LANGUAGE", "LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"):
+        value = os.getenv(key)
+        if value:
+            return re.split(r"[_:.@-]", value.lower())[0]
+    return "en"
+
+
+def executable():
+    # Ignore the per-user wrapper even when it comes first in PATH.
+    binary = shutil.which("dolphin", path="/usr/bin:/usr/local/bin:/bin")
+    if not binary:
+        raise RuntimeError("Dolphin executable not found.")
+    return Path(binary)
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def clean_environment():
+    env = dict(os.environ, LC_ALL="C", QT_QPA_PLATFORM="offscreen")
+    for key in ("LD_PRELOAD", "DOLPHIN_LAYOUT_PARENT_PRELOAD", "DOLPHIN_INHERITED_PRELOAD",
+                "DOLPHIN_DESIGN_TRANSLATIONS", "DOLPHIN_DESIGN_PROBE"):
+        env.pop(key, None)
+    return env
+
+
+def series(binary):
+    output = subprocess.check_output([binary, "--version"], env=clean_environment(), text=True, timeout=6)
+    match = re.search(r"\b(\d+\.\d+)\.\d+", output)
+    if not match:
+        raise RuntimeError("Unknown Dolphin version.")
+    return match[1]
+
+
+def dependencies(binary, module):
+    paths = {"dolphin": binary}
+    for target in (binary, module / "layout.so", module / "folder-icons.so"):
+        lines = subprocess.check_output(["ldd", target], env=clean_environment(), text=True, timeout=6)
+        if "=> not found" in lines:
+            raise RuntimeError("Missing runtime libraries.")
+        for name, file in re.findall(r"^\s*(\S+) => (/.+?) \(0x", lines, re.M):
+            if name.startswith(("libQt6", "libKF6", "libdolphin", "libstdc++", "libc.so")):
+                paths[name] = Path(file)
+    for name in ("Qt6Core", "Qt6Gui", "Qt6Widgets", "Qt6Pdf", "Qt6PdfWidgets", "KF6KIOCore", "KF6KIOFileWidgets"):
+        if f"lib{name}.so.6" not in paths:
+            raise RuntimeError(f"Missing library: {name}")
+    return paths
+
+
+def overlay(env, module, files):
+    parent = env.get("LD_PRELOAD", "")
+    env.update(DOLPHIN_LAYOUT_PARENT_PRELOAD=parent, DOLPHIN_INHERITED_PRELOAD=parent,
+               LD_PRELOAD=":".join([*files, *([parent] if parent else [])]))
+    env.pop("DOLPHIN_DESIGN_TRANSLATIONS", None)
+    if language() == "fr":
+        env["DOLPHIN_DESIGN_TRANSLATIONS"] = str(module / "fr.json")
+    return env
+
+
+def probe(binary, module, style):
+    # A separate home and disconnected session bus keep the check away from running windows.
+    with tempfile.TemporaryDirectory(prefix="dolphin-check-") as home:
+        env = clean_environment()
+        for key in ("HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR"):
+            env[key] = home if key in ("HOME", "XDG_RUNTIME_DIR") else str(Path(home) / key)
+        env.update(DBUS_SESSION_BUS_ADDRESS=f"unix:path={home}/absent", DOLPHIN_DESIGN_PROBE="1")
+        # Use file descriptors even when the checkout path contains spaces.
+        with (module / MODULES[0]).open("rb") as layout, (module / MODULES[1]).open("rb") as icons:
+            fds = (layout.fileno(), icons.fileno())
+            overlay(env, module, [f"/proc/self/fd/{fd}" for fd in fds])
+            result = subprocess.run([binary, "-stylesheet", style, "--new-window", home],
+                                    env=env, cwd=home, capture_output=True, timeout=10, pass_fds=fds)
+        if result.returncode or b"DOLPHIN_DESIGN_OK" not in result.stdout.splitlines():
+            raise RuntimeError("Dolphin startup check failed.")
+
+
+def manifest(module):
+    binary = executable()
+    return {"series": series(binary), "modules": {name: digest(module / name) for name in MODULES},
+            "libraries": {name: digest(path) for name, path in dependencies(binary, module).items()}}
+
+
+def validate(binary, module, expected, force=False):
+    for name in MODULES:
+        if digest(module / name) != expected["modules"][name]:
+            raise RuntimeError("Module checksum mismatch.")
+    if series(binary) != expected["series"]:
+        raise RuntimeError("Dolphin release series changed.")
+    paths = dependencies(binary, module)
+    if force or expected["libraries"] != {name: digest(path) for name, path in paths.items()}:
+        probe(binary, module, module / "style.qss")
+    return list(paths.values())
+
+
+def stamp(path):
+    info = path.stat()
+    return [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+
+
+def save_cache(paths):
+    data = {str(path): stamp(path) for path in paths}
+    CACHE.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", dir=CACHE.parent, delete=False) as stream:
+        json.dump(data, stream)
+    os.replace(stream.name, CACHE)
+
+
+def watched_files(binary, module):
+    manifest_file = module / "compatibility.json"
+    files = [binary, manifest_file, *(module / name for name in (*MODULES, "style.qss", "runtime.py", "fr.json"))]
+    if Path("/etc/ld.so.cache").exists():
+        files.append(Path("/etc/ld.so.cache"))
+    return files
+
+
+def remember(binary, module, paths):
+    if os.getenv("LD_LIBRARY_PATH"):
+        return
+    try:
+        save_cache(watched_files(binary, module) + paths)
+    except OSError:
+        pass  # A read-only cache only costs an extra check on the next launch.
+
+
+def compatible(binary, module, force=False):
+    files = watched_files(binary, module)
+    manifest_file = module / "compatibility.json"
+    if not force and not os.getenv("LD_LIBRARY_PATH"):
+        try:
+            cache = json.loads(CACHE.read_text())
+            if (isinstance(cache, dict) and all(str(file) in cache for file in files)
+                    and all(stamp(Path(path)) == value for path, value in cache.items())):
+                return
+        except ERRORS:
+            pass
+    paths = validate(binary, module, json.loads(manifest_file.read_text()), force)
+    remember(binary, module, paths)
+
+
+def launch(args):
+    binary = executable()
+    try:
+        compatible(binary, MODULE)
+        files = [str(MODULE / name) for name in MODULES]
+        if re.search(r"[\s:]", str(MODULE)):
+            fds = [os.open(path, os.O_RDONLY) for path in files]
+            for fd in fds:
+                os.set_inheritable(fd, True)
+            files = [f"/proc/self/fd/{fd}" for fd in fds]
+        env = overlay(dict(os.environ), MODULE, files)
+        os.execve(binary, [binary, "-stylesheet", MODULE / "style.qss", *args], env)
+    except ERRORS as error:
+        print(f"Dolphin Design: {error}", file=sys.stderr)
+        os.execv(binary, [binary, *args])
+
+
+if __name__ == "__main__":
+    command, *args = sys.argv[1:]
+    if command == "--launch":
+        launch(args)
+    elif command == "--probe":
+        probe(executable(), Path(args[0]), MODULE / "style.qss")
+    elif command == "--manifest":
+        root = Path(args[0])
+        (root / "compatibility.json").write_text(json.dumps(manifest(root / "module"), indent=2) + "\n")

@@ -64,7 +64,7 @@ private:
             return;
         current = pending.takeFirst();
         timeout.start();
-        process.start(QStringLiteral("/usr/bin/ffprobe"),
+        process.start(QStringLiteral("ffprobe"),
                       {QStringLiteral("-v"), QStringLiteral("error"),
                        QStringLiteral("-protocol_whitelist"), QStringLiteral("file"),
                        QStringLiteral("-show_entries"), QStringLiteral("format=duration"),

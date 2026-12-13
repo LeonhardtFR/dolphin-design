@@ -68,9 +68,9 @@ public:
             });
             return button;
         };
-        auto *computerRail = addLink("computer-symbolic", "Ce PC", dolphinComputerUrl());
+        auto *computerRail = addLink("computer-symbolic", "This PC", dolphinComputerUrl());
         computerRail->setObjectName(QStringLiteral("DolphinComputerRail"));
-        auto *star = railButton(railTools, "starred-symbolic", "Favoris");
+        auto *star = railButton(railTools, "starred-symbolic", "Favorites");
         auto *menu = new QMenu(star);
         connect(menu, &QMenu::aboutToShow, this, [menu, favorites, open] {
             menu->clear();
@@ -80,17 +80,17 @@ public:
                 connect(item, &QAction::triggered, menu, [open, path] { open(QUrl::fromLocalFile(path)); });
             }
             if (menu->isEmpty())
-                menu->addAction(label("Aucun dossier épinglé"))->setEnabled(false);
+                menu->addAction(label("No pinned folders"))->setEnabled(false);
         });
         star->setMenu(menu);
         star->setPopupMode(QToolButton::InstantPopup);
         buttons->addWidget(star, 0, Qt::AlignHCenter);
-        addLink("user-home-symbolic", "Dossier personnel", home);
+        addLink("user-home-symbolic", "Home", home);
         addLink("folder-documents-symbolic", "Documents", documents);
-        addLink("folder-pictures-symbolic", "Images",
+        addLink("folder-pictures-symbolic", "Pictures",
                 QUrl::fromLocalFile(QStandardPaths::writableLocation(QStandardPaths::PicturesLocation)));
-        addLink("folder-download-symbolic", "Téléchargements", downloads);
-        addLink("user-trash-symbolic", "Corbeille", QUrl(QStringLiteral("trash:/")));
+        addLink("folder-download-symbolic", "Downloads", downloads);
+        addLink("user-trash-symbolic", "Trash", QUrl(QStringLiteral("trash:/")));
         buttons->addStretch(1);
         navigationLayout->addWidget(railTools, 1);
         railTools->hide();
@@ -98,7 +98,7 @@ public:
         footer->setObjectName(QStringLiteral("DolphinSidebarFooter"));
         auto *footerLayout = new QHBoxLayout(footer);
         footerLayout->setContentsMargins(7, 3, 7, 4);
-        railToggle = railButton(footer, "sidebar-collapse-symbolic", "Réduire la barre latérale");
+        railToggle = railButton(footer, "sidebar-collapse-symbolic", "Collapse sidebar");
         railToggle->setObjectName(QStringLiteral("DolphinSidebarToggle"));
         railToggle->setFixedHeight(28);
         railToggle->setIconSize(QSize(16, 16));
@@ -158,7 +158,7 @@ public:
 
     QWidget *addFavorites()
     {
-        auto *section = createSection(favoritesId(), label("Favoris"));
+        auto *section = createSection(favoritesId(), label("Favorites"));
         section->frame->show();
         arrange();
         return section->frame;
@@ -318,12 +318,12 @@ private:
 
     void updateRailToggle()
     {
-        const auto title = label(railVisible ? "Développer la barre latérale" : "Réduire la barre latérale");
+        const auto title = label(railVisible ? "Expand sidebar" : "Collapse sidebar");
         railToggle->setIcon(QIcon::fromTheme(QString::fromLatin1(railVisible ?
             "sidebar-expand-symbolic" : "sidebar-collapse-symbolic")));
         railToggle->setAccessibleName(title);
         railToggle->setToolTip(title);
-        railToggle->setText(railVisible ? QString() : label("Réduire"));
+        railToggle->setText(railVisible ? QString() : label("Collapse"));
         railToggle->setToolButtonStyle(railVisible ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
         railToggle->setMinimumWidth(32);
         railToggle->setMaximumWidth(railVisible ? 32 : QWIDGETSIZE_MAX);
@@ -452,8 +452,8 @@ private:
         grip->installEventFilter(this);
         connect(grip, &QWidget::customContextMenuRequested, this, [this, grip, id](const QPoint &point) {
             QMenu menu(grip);
-            auto *up = menu.addAction(label("Monter la section"));
-            auto *down = menu.addAction(label("Descendre la section"));
+            auto *up = menu.addAction(label("Move section up"));
+            auto *down = menu.addAction(label("Move section down"));
             const auto visible = visibleIds();
             up->setEnabled(visible.indexOf(id) > 0);
             down->setEnabled(visible.indexOf(id) < visible.size() - 1);
@@ -479,8 +479,8 @@ private:
         if (id != computerId())
             revealOnInteraction(header, toggle);
         body->addWidget(header);
-        grip->setAccessibleName(label("Déplacer la section %1").arg(text));
-        grip->setToolTip(label("Déplacer la section %1").arg(text));
+        grip->setAccessibleName(label("Move section %1").arg(text));
+        grip->setToolTip(label("Move section %1").arg(text));
         auto *section = new Section{frame, body, heading, title, toggle};
         QSettings settings(settingsPath(), QSettings::IniFormat);
         section->collapsed = settings.value(collapseKey(id), false).toBool();
@@ -547,7 +547,7 @@ private:
 
     void addComputer(DolphinDriveAction open, DolphinDriveAction newTab)
     {
-        auto *section = createSection(computerId(), label("Ce PC"));
+        auto *section = createSection(computerId(), label("This PC"));
         auto *header = section->title->parentWidget();
         auto *heading = section->heading;
         heading->setContentsMargins(2, 0, 3, 0);
@@ -555,9 +555,9 @@ private:
         heading->insertWidget(0, section->toggle);
         section->title->hide();
 
-        computerPlace = railButton(header, "computer-symbolic", "Ce PC");
+        computerPlace = railButton(header, "computer-symbolic", "This PC");
         computerPlace->setObjectName(QStringLiteral("DolphinComputerPlace"));
-        computerPlace->setText(label("Ce PC"));
+        computerPlace->setText(label("This PC"));
         computerPlace->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         computerPlace->setFixedHeight(31);
         computerPlace->setMinimumWidth(0);
@@ -581,7 +581,7 @@ private:
     {
         section->toggle->setIcon(QIcon::fromTheme(QString::fromLatin1(section->collapsed ?
             "arrow-right-symbolic" : "arrow-down-symbolic")));
-        const auto text = label(section->collapsed ? "Déplier %1" : "Replier %1").arg(section->title->text());
+        const auto text = label(section->collapsed ? "Expand %1" : "Collapse %1").arg(section->title->text());
         section->toggle->setToolTip(text);
         section->toggle->setAccessibleName(text);
     }

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Uninstall Dolphin Design
+Name[fr]=Désinstaller le design de Dolphin
+Icon=edit-undo
+Exec=/usr/bin/python3 -c "import os,sys; from pathlib import Path; from urllib.parse import urlparse,unquote; location=sys.argv[1]; path=unquote(urlparse(location).path) if location.startswith('file:') else location; os.execv(sys.executable,[sys.executable,str(Path(path).parent/'installer.py'),sys.argv[2]])" %k uninstall
+Terminal=false
+Categories=Settings;DesktopSettings;

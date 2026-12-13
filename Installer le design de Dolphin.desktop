@@ -1,7 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Installer le design de Dolphin
-Icon=preferences-desktop-theme
-Exec=/usr/bin/python3 -c "import os,sys; from pathlib import Path; from urllib.parse import urlparse,unquote; location=sys.argv[1]; path=unquote(urlparse(location).path) if location.startswith('file:') else location; os.execv(sys.executable,[sys.executable,str(Path(path).parent/'gerer.py'),sys.argv[2]])" %k install
-Terminal=false
-Categories=Settings;DesktopSettings;
