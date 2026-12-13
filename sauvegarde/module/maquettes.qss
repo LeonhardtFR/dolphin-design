@@ -1,0 +1,885 @@
+/* Navigation and command bar */
+KToolBar#mainToolBar {
+    background: palette(window);
+    border: 0;
+    border-bottom: 1px solid palette(mid);
+    padding: 5px 9px;
+    spacing: 4px;
+}
+
+KToolBar#mainToolBar > QToolButton {
+    min-width: 23px;
+    min-height: 24px;
+    padding: 3px 4px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+}
+
+KToolBar#mainToolBar > QToolButton[popupMode="1"] {
+    padding-right: 15px;
+}
+
+KToolBar#mainToolBar > QToolButton::menu-button {
+    subcontrol-origin: border;
+    subcontrol-position: right center;
+    width: 14px;
+    border-left: 1px solid transparent;
+    border-top-right-radius: 7px;
+    border-bottom-right-radius: 7px;
+}
+
+KToolBar#mainToolBar > QToolButton::menu-button:hover {
+    background: palette(button);
+    border-left-color: palette(mid);
+}
+
+KToolBar#mainToolBar > QToolButton::menu-arrow {
+    subcontrol-origin: content;
+    subcontrol-position: center;
+    width: 8px;
+    height: 7px;
+}
+
+KToolBar#mainToolBar > QToolButton::menu-indicator {
+    image: none;
+}
+
+KToolBar#mainToolBar > QToolButton:enabled:hover,
+KToolBar#mainToolBar KUrlNavigatorButton:enabled:hover {
+    background: palette(highlight);
+}
+
+KToolBar#mainToolBar > QToolButton:checked,
+KToolBar#mainToolBar > QToolButton:pressed {
+    background: palette(highlight);
+    color: palette(highlighted-text);
+}
+
+KToolBar#mainToolBar > QToolButton[dolphinKeyboardFocus="true"]:focus,
+KToolBar#mainToolBar KUrlNavigatorButton[dolphinKeyboardFocus="true"]:focus {
+    border-color: palette(link);
+}
+
+KToolBar#mainToolBar KUrlNavigator {
+    background: palette(base);
+    border: 1px solid palette(mid);
+    border-radius: 9px;
+    min-height: 30px;
+    padding: 1px 4px;
+}
+
+KToolBar#mainToolBar KUrlNavigatorButton {
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 2px 4px;
+}
+
+KToolBar#mainToolBar KUrlNavigator QLineEdit,
+DolphinViewContainer QLineEdit {
+    background: palette(base);
+    color: palette(text);
+    selection-background-color: palette(highlight);
+    selection-color: palette(text);
+    placeholder-text-color: palette(text);
+    border: 1px solid palette(mid);
+    border-radius: 8px;
+    padding: 3px 7px;
+    min-height: 22px;
+}
+
+KToolBar#mainToolBar KUrlNavigator QLineEdit:focus,
+DolphinViewContainer QLineEdit:focus {
+    border-color: palette(link);
+}
+
+/* Places and tabs */
+PlacesPanel {
+    background: palette(window);
+    border: 0;
+    padding: 3px 6px;
+}
+
+PlacesPanel::item {
+    border: 1px solid transparent;
+    border-radius: 7px;
+    margin: 1px 0;
+}
+
+PlacesPanel::item:hover,
+DolphinTabBar::tab:hover {
+    background: palette(button);
+}
+
+PlacesPanel::item:selected {
+    background: palette(highlight);
+    color: palette(highlighted-text);
+}
+
+PlacesPanel::item:focus,
+DolphinTabBar::tab:focus {
+    border-color: palette(link);
+}
+
+DolphinTabBar::tab {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    margin: 3px 2px;
+    padding: 4px 7px;
+}
+
+DolphinTabBar::tab:selected {
+    background: palette(alternate-base);
+    color: palette(text);
+    border-color: palette(link);
+}
+QWidget#DolphinFavoriteHeader, QWidget#DolphinPreviewTitleBar {
+    background: palette(window);
+    border-bottom: 1px solid palette(mid);
+}
+
+QLabel#DolphinFavoriteTitle {
+    color: palette(window-text);
+    font-weight: 600;
+}
+
+QScrollArea#DolphinFavoriteScroll, QScrollArea#DolphinFavoriteScroll QWidget#qt_scrollarea_viewport {
+    background: transparent;
+    border: 0;
+}
+
+QToolButton#DolphinAddTab,
+QToolButton#DolphinPinFavorite,
+QToolButton#DolphinPreviewDetails,
+QToolButton#DolphinClosePreview {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 7px;
+}
+
+QToolButton#DolphinAddTab { border-color: palette(mid); }
+
+QToolButton#DolphinAddTab:hover,
+QToolButton#DolphinPinFavorite:hover,
+QToolButton#DolphinPreviewDetails:hover,
+QToolButton#DolphinClosePreview:hover {
+    background: palette(button);
+}
+
+QToolButton#DolphinAddTab[dolphinKeyboardFocus="true"]:focus,
+QToolButton#DolphinPinFavorite[dolphinKeyboardFocus="true"]:focus,
+QToolButton#DolphinPreviewDetails[dolphinKeyboardFocus="true"]:focus,
+QToolButton#DolphinClosePreview[dolphinKeyboardFocus="true"]:focus {
+    border-color: palette(link);
+}
+
+QPushButton#DolphinFavorite {
+    text-align: left;
+    padding: 0 6px 0 10px;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 7px;
+}
+
+QPushButton#DolphinFavorite:hover { background: palette(button); }
+QPushButton#DolphinFavorite:checked {
+    background: palette(highlight);
+    color: palette(highlighted-text);
+}
+QPushButton#DolphinFavorite[dolphinKeyboardFocus="true"]:focus { border-color: palette(link); }
+QScrollArea#DolphinSectionScroll, QScrollArea#DolphinSectionScroll > QWidget {
+    background: palette(window);
+    border: 0;
+}
+
+QWidget#DolphinSectionHeader, KFilePlacesView#DolphinGroupView, PlacesPanel {
+    background: palette(window);
+    border: 0;
+}
+
+KFilePlacesView#DolphinGroupView {
+    padding: 0;
+}
+
+PlacesPanel {
+    padding: 0;
+}
+
+KFilePlacesView#DolphinGroupView::item {
+    border: 1px solid transparent;
+    border-radius: 7px;
+    margin: 1px 0;
+}
+
+KFilePlacesView#DolphinGroupView::item:hover { background: palette(button); }
+KFilePlacesView#DolphinGroupView::item:selected {
+    background: palette(highlight);
+    color: palette(highlighted-text);
+}
+
+QLabel#DolphinSectionTitle {
+    color: palette(window-text);
+    font-weight: 600;
+}
+
+QToolButton#DolphinSectionGrip {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 5px;
+}
+
+QToolButton#DolphinSectionGrip:hover { background: palette(button); }
+QToolButton#DolphinSectionGrip[dolphinKeyboardFocus="true"]:focus { border-color: palette(link); }
+
+QLabel#DolphinSectionGhost {
+    background: palette(window);
+    border: 1px solid palette(link);
+    border-radius: 7px;
+}
+
+QFrame#DolphinSectionInsertion { background: palette(link); }
+
+QWidget#DolphinPreviewHandle {
+    border: 3px solid palette(window);
+    border-radius: 5px;
+    background: palette(midlight);
+}
+
+QWidget#DolphinSelectionBar {
+    background: palette(window);
+    border-top: 1px solid palette(mid);
+}
+
+QWidget#DolphinFileArea { background: palette(base); }
+
+QWidget#DolphinSelectionBar > QToolButton {
+    border: 1px solid palette(mid);
+    border-radius: 6px;
+    padding: 0 8px;
+    background: transparent;
+}
+
+QWidget#DolphinSelectionBar > QToolButton#DolphinSelectionMore { padding: 0; }
+QWidget#DolphinSelectionBar > QToolButton::menu-indicator { image: none; }
+QWidget#DolphinSelectionBar > QToolButton#DolphinSelectionOpen { background: palette(highlight); }
+QWidget#DolphinSelectionBar > QToolButton:hover { background: palette(button); }
+QWidget#DolphinSelectionBar > QToolButton[dolphinKeyboardFocus="true"]:focus { border-color: palette(link); }
+
+QWidget#DolphinViewSwitch {
+    border: 1px solid palette(mid);
+    border-radius: 8px;
+    background: palette(window);
+}
+
+QWidget#DolphinViewSwitch > QToolButton, QToolButton#DolphinSectionToggle, QToolButton#DolphinPreviewOpenPdf,
+QWidget#DolphinPdfControls > QToolButton {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+}
+
+QWidget#DolphinViewSwitch > QToolButton:checked {
+    color: palette(highlighted-text);
+    background: palette(highlight);
+}
+
+QWidget#DolphinViewSwitch > QToolButton:hover, QToolButton#DolphinSectionToggle:hover,
+QToolButton#DolphinPreviewOpenPdf:hover, QWidget#DolphinPdfControls > QToolButton:hover {
+    background: palette(button);
+}
+
+QWidget#DolphinViewSwitch > QToolButton[dolphinKeyboardFocus="true"]:focus, QToolButton#DolphinSectionToggle[dolphinKeyboardFocus="true"]:focus,
+QToolButton#DolphinPreviewOpenPdf[dolphinKeyboardFocus="true"]:focus, QWidget#DolphinPdfControls > QToolButton[dolphinKeyboardFocus="true"]:focus {
+    border-color: palette(link);
+}
+
+QWidget#DolphinPdfPreview, QPdfView#DolphinPdfView {
+    background: palette(window);
+    border: 0;
+}
+
+QLabel#DolphinPdfFilename {
+    font-weight: 600;
+    padding: 2px 3px;
+}
+
+QWidget#DolphinPdfControls {
+    background: palette(window);
+    border-top: 1px solid palette(mid);
+}
+
+/* Tab strip, journey and commands */
+QToolBar#DolphinTabBand, QToolBar#DolphinCommands {
+    border: 0;
+    background: palette(window);
+    spacing: 5px;
+}
+QToolBar#DolphinTabBand {
+    padding: 3px 0 0;
+    background: palette(alternate-base);
+}
+QToolBar#DolphinCommands {
+    padding: 2px 9px 4px;
+    border-bottom: 1px solid palette(mid);
+}
+KToolBar#mainToolBar {
+    border-bottom: 0;
+    padding: 3px 9px;
+}
+KToolBar#mainToolBar KUrlNavigator { min-height: 27px; }
+QTabBar#DolphinHeaderTabs::tab {
+    background: transparent;
+    color: palette(window-text);
+    border: 1px solid transparent;
+    border-top-left-radius: 8px;
+    border-top-right-radius: 8px;
+    padding: 3px 9px 2px;
+    min-width: 67px;
+    max-width: 152px;
+    min-height: 22px;
+    margin-right: 2px;
+}
+QTabBar#DolphinHeaderTabs::tab:hover { background: palette(button); }
+QTabBar#DolphinHeaderTabs::tab:selected {
+    background: palette(window);
+    border-color: palette(mid);
+    border-bottom: 2px solid palette(link);
+}
+QTabBar#DolphinHeaderTabs[dolphinKeyboardFocus="true"]::tab:focus { border-top-color: palette(link); }
+QToolBar#DolphinCommands > QToolButton,
+QToolButton#DolphinRailButton,
+QToolButton#DolphinInspectorTab,
+QToolButton[dolphinInspectorAction="true"] {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    padding: 3px 6px;
+    min-height: 20px;
+}
+QToolBar#DolphinCommands > QToolButton[popupMode="1"] { padding-right: 16px; }
+QToolBar#DolphinCommands > QToolButton::menu-button {
+    width: 15px;
+    subcontrol-origin: border;
+    subcontrol-position: right center;
+    border-left: 1px solid transparent;
+    border-radius: 4px;
+}
+QToolBar#DolphinCommands > QToolButton::menu-button:hover { border-left-color: palette(mid); }
+QToolBar#DolphinCommands > QToolButton:enabled:hover,
+QToolButton#DolphinRailButton:enabled:hover,
+QToolButton#DolphinInspectorTab:enabled:hover,
+QToolButton[dolphinInspectorAction="true"]:enabled:hover { background: palette(midlight); }
+QToolButton#DolphinRailButton::menu-indicator { image: none; }
+QToolBar#DolphinCommands > QToolButton:checked,
+QToolButton#DolphinRailButton:checked,
+QToolButton#DolphinInspectorTab:checked {
+    background: palette(highlight);
+    color: palette(highlighted-text);
+}
+QToolBar#DolphinCommands > QToolButton[dolphinKeyboardFocus="true"]:focus,
+QToolButton#DolphinRailButton[dolphinKeyboardFocus="true"]:focus,
+QToolButton#DolphinInspectorTab[dolphinKeyboardFocus="true"]:focus,
+QToolButton[dolphinInspectorAction="true"][dolphinKeyboardFocus="true"]:focus { border-color: palette(link); }
+QToolButton[dolphinInspectorAction="true"]::menu-indicator { image: none; width: 0; height: 0; }
+QToolButton#DolphinInspectorTab { padding-left: 11px; padding-right: 11px; }
+QToolButton[dolphinInspectorAction="true"] {
+    border-color: palette(mid);
+    padding-left: 4px;
+    padding-right: 4px;
+}
+QLineEdit#DolphinSearchInput {
+    background: palette(base);
+    color: palette(text);
+    placeholder-text-color: palette(placeholder-text);
+    selection-background-color: palette(highlight);
+    selection-color: palette(highlighted-text);
+    border: 1px solid palette(mid);
+    border-radius: 8px;
+    padding: 3px 5px;
+    min-height: 24px;
+}
+QLineEdit#DolphinSearchInput:focus { border-color: palette(link); }
+QSlider#DolphinGalleryDensity::groove:horizontal {
+    background: palette(mid);
+    height: 3px;
+    border-radius: 1px;
+}
+QSlider#DolphinGalleryDensity::sub-page:horizontal { background: palette(link); }
+QSlider#DolphinGalleryDensity::handle:horizontal {
+    width: 10px;
+    margin: -4px 0;
+    border-radius: 5px;
+    background: palette(link);
+}
+QSlider#DolphinGalleryDensity::handle:horizontal:focus { background: palette(window-text); }
+QWidget#DolphinNavigation { background: palette(window); }
+QWidget#DolphinSearchPanel, QListView#DolphinSearchResults {
+    background: palette(base);
+    color: palette(text);
+}
+QLabel#DolphinSearchCount {
+    font-weight: 600;
+    padding: 4px 4px 1px;
+}
+QWidget#DolphinSearchPanel QComboBox {
+    border: 1px solid palette(mid);
+    border-radius: 7px;
+    padding: 5px 21px 5px 7px;
+    background: palette(window);
+    min-height: 19px;
+}
+QWidget#DolphinSearchPanel QComboBox:hover { background: palette(button); }
+QWidget#DolphinSearchPanel QComboBox:focus { border-color: palette(link); }
+QWidget#DolphinSearchPanel QComboBox::drop-down {
+    subcontrol-origin: padding;
+    subcontrol-position: right center;
+    width: 20px;
+    border: 0;
+}
+QWidget#DolphinSearchPanel QComboBox QAbstractItemView {
+    background: palette(window);
+    color: palette(text);
+    selection-background-color: palette(highlight);
+    selection-color: palette(highlighted-text);
+}
+QLabel#DolphinImageInspector {
+    background: palette(base);
+    border: 1px solid palette(mid);
+    border-radius: 10px;
+    margin: 2px 7px;
+}
+QLabel#DolphinImageCaption {
+    padding: 2px 10px 7px;
+    color: palette(window-text);
+}
+QToolButton#DolphinSearchClearFilters {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    padding: 4px;
+}
+QToolButton#DolphinSearchClearFilters:hover { background: palette(button); }
+QToolButton#DolphinSearchClearFilters[dolphinKeyboardFocus="true"]:focus { border-color: palette(link); }
+
+/* Window tabs, location and commands occupy three independent bands. */
+QToolBar#DolphinTabBand {
+    background: palette(alternate-base);
+    border-bottom: 1px solid palette(mid);
+    padding: 1px 0 0;
+}
+QToolBar#DolphinCommands {
+    padding: 1px 8px 2px;
+    spacing: 4px;
+}
+KToolBar#mainToolBar {
+    border-bottom: 1px solid palette(mid);
+    padding: 2px 8px;
+    spacing: 3px;
+}
+KToolBar#mainToolBar > QToolButton {
+    padding: 2px 3px;
+    min-height: 25px;
+}
+KToolBar#mainToolBar KUrlNavigator { min-height: 26px; }
+QToolBar#DolphinCommands > QToolButton {
+    min-height: 23px;
+    padding: 2px 5px;
+}
+QToolBar#DolphinCommands > QToolButton::menu-indicator,
+QToolButton#DolphinCompactSearch::menu-indicator {
+    image: none;
+    width: 0;
+    height: 0;
+}
+QToolButton#DolphinNew { border-color: palette(mid); }
+QToolButton[dolphinWindowControl="true"] {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 5px;
+}
+QToolButton[dolphinWindowControl="true"]:enabled:hover { background: palette(highlight); }
+QToolButton[dolphinWindowControl="true"]:pressed { background: palette(midlight); }
+QToolButton[dolphinWindowControl="true"][dolphinKeyboardFocus="true"]:focus { border-color: palette(link); }
+QWidget#DolphinResizeEdge, QWidget#DolphinTitleDragArea { background: transparent; }
+QMenu#DolphinAppearanceMenu { padding: 4px; }
+QWidget#DolphinSectionHeader, QWidget#DolphinFavoriteHeader { border: 0; }
+QLabel#DolphinSectionTitle { color: palette(placeholder-text); }
+
+/* Slate chrome, aligned focus rings and compact controls. */
+QToolBar#DolphinTabBand, QToolBar#DolphinCommands, KToolBar#mainToolBar {
+    background: palette(button);
+    border-bottom: 1px solid palette(mid);
+}
+QToolBar#DolphinTabBand { padding-top: 3px; }
+QTabBar#DolphinHeaderTabs::tab {
+    margin-right: 3px;
+    padding: 3px 9px 2px;
+    min-height: 22px;
+    border-top-left-radius: 7px;
+    border-top-right-radius: 7px;
+}
+QTabBar#DolphinHeaderTabs::tab:selected {
+    background: palette(alternate-base);
+    border-bottom: 2px solid palette(link);
+    font-weight: 600;
+}
+QWidget#DolphinNavigation, QScrollArea#DolphinSectionScroll, QScrollArea#DolphinSectionScroll > QWidget {
+    background: palette(window);
+}
+QLabel#DolphinSectionTitle { color: palette(placeholder-text); font-weight: 600; }
+QFrame#DolphinSectionInsertion {
+    background: palette(link);
+    border: 0;
+    border-radius: 1px;
+}
+QWidget#DolphinSelectionBar {
+    background: palette(window);
+    border-top: 1px solid palette(mid);
+}
+QToolButton#DolphinSearchChip {
+    border: 1px solid palette(midlight);
+    border-radius: 8px;
+    background: palette(highlight);
+    color: palette(highlighted-text);
+    padding: 3px 7px;
+    font-size: 12px;
+}
+QToolButton#DolphinSearchChip:hover { background: palette(button); }
+QToolButton#DolphinSearchChip[dolphinKeyboardFocus="true"]:focus { border-color: palette(link); }
+QWidget#DolphinEmptyFolder { background: palette(base); }
+QLabel#DolphinEmptyTitle, QLabel#DolphinEmptyIcon {
+    background: transparent;
+}
+QLabel#DolphinEmptyTitle { font-size: 15px; font-weight: 600; }
+QToolButton#DolphinEmptyCreate {
+    background: palette(highlight);
+    color: palette(highlighted-text);
+    border: 1px solid palette(midlight);
+    border-radius: 7px;
+    padding: 5px 10px;
+}
+QToolButton#DolphinEmptyCreate:hover { background: palette(midlight); }
+QToolButton#DolphinEmptyCreate[dolphinKeyboardFocus="true"]:focus { border-color: palette(link); }
+QWidget#DolphinPdfControls > QToolButton {
+    background: palette(button);
+    border: 1px solid palette(mid);
+    border-radius: 6px;
+}
+QWidget#DolphinPdfControls > QToolButton[dolphinKeyboardFocus="true"]:focus { border-color: palette(link); }
+
+/* The tabs and navigation sit above the quieter command row. */
+QToolBar#DolphinTabBand, KToolBar#mainToolBar {
+    background: palette(alternate-base);
+    border: 0;
+}
+QToolBar#DolphinCommands {
+    background: palette(window);
+    border: 0;
+}
+QToolBar#DolphinTabBand { padding: 4px 5px 1px; }
+KToolBar#mainToolBar {
+    padding: 4px 8px;
+    spacing: 2px;
+}
+QToolBar#DolphinCommands {
+    padding: 5px 9px 6px;
+    border-bottom: 1px solid palette(mid);
+    spacing: 5px;
+}
+QTabBar#DolphinHeaderTabs::tab {
+    border: 1px solid transparent;
+    border-radius: 8px;
+    min-height: 25px;
+    padding: 2px 9px;
+}
+QTabBar#DolphinHeaderTabs::tab:selected {
+    background: palette(highlight);
+    border-color: transparent;
+}
+QTabBar#DolphinHeaderTabs[dolphinKeyboardFocus="true"]::tab:focus { border-color: palette(link); }
+QToolButton#DolphinAddTab, QToolButton#DolphinAllTabs {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 7px;
+}
+QToolButton#DolphinAddTab { background: palette(mid); }
+QToolButton#DolphinAddTab:hover, QToolButton#DolphinAllTabs:hover { background: palette(highlight); }
+QToolButton#DolphinAddTab[dolphinKeyboardFocus="true"]:focus, QToolButton#DolphinAllTabs[dolphinKeyboardFocus="true"]:focus { border-color: palette(link); }
+KToolBar#mainToolBar KUrlNavigator {
+    border-color: transparent;
+    min-height: 31px;
+}
+QWidget#DolphinLocationTrail {
+    background: palette(button);
+    border: 0;
+    border-radius: 8px;
+}
+QWidget#DolphinLocationTrail > QToolButton {
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 0;
+    background: transparent;
+    color: palette(window-text);
+}
+QWidget#DolphinLocationTrail > QToolButton:hover { background: palette(midlight); }
+QWidget#DolphinLocationTrail > QToolButton[dolphinKeyboardFocus="true"]:focus { border-color: palette(link); }
+QWidget#DolphinLocationTrail > QToolButton:disabled { color: palette(text); }
+QWidget#DolphinLocationTrail > QToolButton#DolphinPathParents { background: palette(highlight); }
+QToolButton#DolphinPathParents::menu-indicator { image: none; width: 0; height: 0; }
+QLineEdit#DolphinSearchInput, KToolBar#mainToolBar KUrlNavigator,
+KToolBar#mainToolBar KUrlNavigator QLineEdit, QToolButton#DolphinCompactSearch {
+    background: palette(button);
+}
+QLineEdit#DolphinSearchInput { min-height: 27px; padding-left: 6px; padding-right: 6px; }
+KToolBar#mainToolBar > QToolButton#DolphinCompactSearch:enabled:hover {
+    background: palette(midlight);
+}
+QToolBar#DolphinCommands > QToolButton#DolphinNew {
+    background: palette(highlight);
+    border-color: transparent;
+    font-weight: 600;
+    padding-left: 9px;
+    padding-right: 9px;
+}
+QToolBar#DolphinCommands > QToolButton#DolphinNew:disabled { background: transparent; }
+QToolBar#DolphinCommands > QToolButton#DolphinNew:enabled:hover {
+    background: palette(alternate-base);
+}
+QToolBar#DolphinCommands > QToolButton:enabled:pressed { background: palette(midlight); }
+QToolBar#DolphinCommands > QToolButton:enabled:checked:hover {
+    background: palette(alternate-base);
+}
+QWidget#DolphinSidebarFooter {
+    background: palette(window);
+    border-top: 1px solid palette(mid);
+}
+QToolButton#DolphinSidebarToggle {
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: transparent;
+    padding-left: 5px;
+    padding-right: 5px;
+}
+QToolButton#DolphinSidebarToggle:enabled:hover { background: palette(highlight); }
+QToolButton#DolphinSidebarToggle[dolphinKeyboardFocus="true"]:focus { border-color: palette(link); }
+QMenu#DolphinAllTabsMenu, QMenu#DolphinPathParentsMenu { padding: 5px; }
+QMenu#DolphinAllTabsMenu::item, QMenu#DolphinPathParentsMenu::item {
+    padding-top: 5px;
+    padding-bottom: 5px;
+    border-radius: 5px;
+}
+QTabBar#DolphinHeaderTabs::tab { padding-left: 6px; padding-right: 6px; }
+
+QToolButton#DolphinTabClose {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 0;
+}
+QToolButton#DolphinTabClose:hover { background: palette(highlight); }
+QToolButton#DolphinTabClose:pressed { background: palette(midlight); }
+QToolButton#DolphinTabClose[dolphinKeyboardFocus="true"]:focus { border-color: palette(link); }
+QToolButton#DolphinAddTab { background: palette(window); }
+
+QToolBar#DolphinTabBand { padding-left: 8px; padding-right: 8px; }
+QToolBar#DolphinCommands { border-bottom-color: palette(shadow); }
+QFrame#DolphinCommandSeparator { border: 0; background: palette(mid); }
+QWidget#DolphinFileArea { background: palette(window); }
+QFrame#DolphinFileFrame {
+    background: palette(base);
+    border: 1px solid palette(mid);
+    border-radius: 10px;
+}
+QWidget#DolphinFileFrame QWidget#DolphinSelectionBar { background: palette(base); }
+QToolButton#DolphinComputerPlace, QToolButton#DolphinComputerRail {
+    border: 1px solid transparent;
+    background: transparent;
+    border-radius: 7px;
+    color: palette(window-text);
+}
+QToolButton#DolphinComputerPlace { text-align: left; padding-left: 7px; }
+QToolButton#DolphinComputerPlace:hover, QToolButton#DolphinComputerRail:hover { background: palette(button); }
+QToolButton#DolphinComputerPlace:checked, QToolButton#DolphinComputerRail:checked {
+    background: palette(highlight);
+}
+QToolButton#DolphinComputerPlace[dolphinKeyboardFocus="true"]:focus,
+QToolButton#DolphinComputerRail[dolphinKeyboardFocus="true"]:focus { border-color: palette(link); }
+QFrame#DolphinComputerView, QWidget#DolphinComputerPage { background: palette(base); border: 0; }
+QLabel#DolphinComputerHeading {
+    color: palette(text);
+    font-size: 15px;
+    font-weight: 600;
+    padding-left: 1px;
+}
+QLabel#DolphinComputerTitle { color: palette(window-text); font-size: 14px; font-weight: 600; }
+QLabel#DolphinComputerFree { color: palette(window-text); font-size: 12px; font-weight: 500; }
+QLabel#DolphinComputerDescription { color: palette(placeholder-text); font-size: 12px; }
+QLabel#DolphinComputerEmpty {
+    color: palette(placeholder-text);
+    background: transparent;
+    padding: 2px 1px 5px 1px;
+}
+QPushButton#DolphinComputerCard {
+    background: palette(alternate-base);
+    border: 1px solid palette(mid);
+    border-radius: 10px;
+}
+QPushButton#DolphinComputerCard:hover {
+    background: palette(button);
+    border-color: palette(midlight);
+}
+QPushButton#DolphinComputerCard[dolphinKeyboardFocus="true"]:focus { border-color: palette(link); }
+QToolButton#DolphinComputerOptions {
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+}
+QToolButton#DolphinComputerOptions:hover,
+QToolButton#DolphinComputerOptions:pressed { background: palette(highlight); }
+QToolButton#DolphinComputerOptions[dolphinKeyboardFocus="true"]:focus { border-color: palette(link); }
+
+QToolButton#DolphinComputerPlace {
+    padding-left: 1px;
+    font-weight: 600;
+}
+QTreeWidget#DolphinDriveTree {
+    background: transparent;
+    border: 0;
+    outline: none;
+    show-decoration-selected: 0;
+}
+QTreeWidget#DolphinDriveTree::item {
+    height: 29px;
+    padding-left: 2px;
+    border-radius: 6px;
+}
+QTreeWidget#DolphinDriveTree::item:hover,
+QTreeWidget#DolphinDriveTree::item:selected {
+    background: transparent;
+}
+QTreeWidget#DolphinDriveTree::item:selected { color: palette(text); }
+QTreeWidget#DolphinDriveTree[dolphinKeyboardFocus="true"]::item:focus {
+    border: 1px solid palette(link);
+}
+QMenu#DolphinDriveMenu {
+    padding: 5px;
+}
+QMenu#DolphinDriveMenu::item {
+    border-radius: 5px;
+    padding-top: 5px;
+    padding-bottom: 5px;
+}
+
+QWidget#DolphinNavigation,
+QScrollArea#DolphinSectionScroll, QScrollArea#DolphinSectionScroll > QWidget,
+QWidget#DolphinSectionHeader, KFilePlacesView#DolphinGroupView, PlacesPanel,
+QWidget#DolphinSidebarFooter {
+    background: palette(alternate-base);
+}
+QLabel#DolphinDriveName {
+    color: palette(window-text);
+    font-size: 17px;
+    font-weight: 600;
+}
+QLabel#DolphinDriveDefault {
+    color: palette(placeholder-text);
+}
+QLineEdit#DolphinDriveFolder {
+    padding: 5px 7px;
+    border-radius: 6px;
+    border: 1px solid palette(mid);
+    background: palette(base);
+}
+QLineEdit#DolphinDriveFolder:focus {
+    border-color: palette(link);
+}
+
+/* Dimensions shared by the three parts of the window header. */
+QToolBar#DolphinTabBand, KToolBar#mainToolBar, QToolBar#DolphinCommands {
+    background: palette(alternate-base);
+    padding: 0 7px;
+    spacing: 3px;
+}
+KToolBar#mainToolBar {
+    spacing: 2px;
+}
+KToolBar#mainToolBar > QToolButton[dolphinNavigationButton="true"] {
+    min-width: 22px;
+    max-width: 22px;
+    padding-left: 2px;
+    padding-right: 2px;
+}
+QToolBar#DolphinCommands {
+    border-top: 1px solid palette(mid);
+    border-bottom: 1px solid palette(mid);
+}
+QToolBar#DolphinCommands > QToolButton {
+    padding-top: 2px;
+    padding-bottom: 2px;
+    min-height: 23px;
+}
+QToolBar#DolphinCommands > QToolButton#DolphinClipboard {
+    padding: 0;
+}
+QToolBar#DolphinTabBand QToolButton#DolphinAddTab {
+    background: palette(base);
+}
+QToolBar#DolphinTabBand QToolButton#DolphinAddTab:hover {
+    background: palette(button);
+}
+KToolBar#mainToolBar KUrlNavigator,
+KToolBar#mainToolBar QLineEdit#DolphinSearchInput,
+KToolBar#mainToolBar QToolButton#DolphinCompactSearch,
+QWidget#DolphinLocationTrail {
+    background: palette(base);
+    border: 1px solid palette(mid);
+    border-radius: 8px;
+}
+KToolBar#mainToolBar KUrlNavigator,
+KToolBar#mainToolBar QLineEdit#DolphinSearchInput,
+KToolBar#mainToolBar QToolButton#DolphinCompactSearch {
+    min-height: 28px;
+    max-height: 28px;
+    padding-top: 1px;
+    padding-bottom: 1px;
+}
+KToolBar#mainToolBar KUrlNavigator {
+    padding-left: 0;
+    padding-right: 0;
+}
+KToolBar#mainToolBar QLineEdit#DolphinSearchInput:focus {
+    border-color: palette(link);
+}
+QWidget#DolphinLocationTrail > QToolButton#DolphinPathParent {
+    color: palette(placeholder-text);
+}
+
+QScrollBar#DolphinSidebarScrollbar:vertical {
+    width: 12px;
+    border: 0;
+    margin: 3px 0;
+    background: transparent;
+}
+QScrollBar#DolphinSidebarScrollbar::handle:vertical {
+    min-height: 27px;
+    margin: 0 4px;
+    border: 0;
+    border-radius: 2px;
+    background: palette(midlight);
+}
+QScrollBar#DolphinSidebarScrollbar::handle:vertical:hover,
+QScrollBar#DolphinSidebarScrollbar::handle:vertical:pressed {
+    margin: 0 2px;
+    border-radius: 3px;
+    background: palette(placeholder-text);
+}
+QScrollBar#DolphinSidebarScrollbar::add-line:vertical,
+QScrollBar#DolphinSidebarScrollbar::sub-line:vertical {
+    height: 0;
+    border: 0;
+}
+QScrollBar#DolphinSidebarScrollbar::add-page:vertical,
+QScrollBar#DolphinSidebarScrollbar::sub-page:vertical {
+    border: 0;
+    background: transparent;
+}

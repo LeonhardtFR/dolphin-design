@@ -1,0 +1,214 @@
+namespace {
+constexpr auto PreviewReady = "_ZN3KIO10PreviewJob10gotPreviewERK9KFileItemRK7QPixmap";
+constexpr auto DrawPixmap = "_ZN23KStandardItemListWidget10drawPixmapEP8QPainterRK7QPixmap";
+constexpr auto IconPixmap = "_ZNK23KStandardItemListWidget13pixmapForIconERK7QStringRK5QSizeN5QIcon4ModeE";
+
+class VideoDurations : public QObject
+{
+public:
+    explicit VideoDurations(QObject *parent) : QObject(parent), process(this), timeout(this)
+    {
+        timeout.setSingleShot(true);
+        timeout.setInterval(2500);
+        process.setStandardErrorFile(QProcess::nullDevice());
+        connect(&timeout, &QTimer::timeout, &process, &QProcess::kill);
+        connect(&process, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+            const auto output = process.readAllStandardOutput().trimmed();
+            bool valid = false;
+            const double seconds = output.toDouble(&valid);
+            finish(code == 0 && status == QProcess::NormalExit && valid ? seconds : 0);
+        });
+        connect(&process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart)
+                finish(0);
+        });
+    }
+
+    QString get(qint64 thumbnail, const QUrl &url, QGraphicsScene *scene)
+    {
+        if (const auto *found = values.object(thumbnail))
+            return *found;
+        if (!url.isLocalFile() || pending.size() >= 12)
+            return {};
+        const auto found = scenes.constFind(thumbnail);
+        if (found != scenes.cend())
+            return {};
+        const auto path = url.toLocalFile();
+        const QMimeDatabase database;
+        if (!database.mimeTypeForFile(path, QMimeDatabase::MatchExtension).name().startsWith(QLatin1String("video/"))) {
+            values.insert(thumbnail, new QString);
+            return {};
+        }
+        scenes.insert(thumbnail, scene);
+        pending.append({thumbnail, path});
+        start();
+        return {};
+    }
+
+private:
+    struct Request {
+        qint64 thumbnail;
+        QString path;
+    };
+
+    QCache<qint64, QString> values{256};
+    QHash<qint64, QPointer<QGraphicsScene>> scenes;
+    QList<Request> pending;
+    std::optional<Request> current;
+    QProcess process;
+    QTimer timeout;
+
+    void start()
+    {
+        if (current || pending.isEmpty())
+            return;
+        current = pending.takeFirst();
+        timeout.start();
+        process.start(QStringLiteral("/usr/bin/ffprobe"),
+                      {QStringLiteral("-v"), QStringLiteral("error"),
+                       QStringLiteral("-protocol_whitelist"), QStringLiteral("file"),
+                       QStringLiteral("-show_entries"), QStringLiteral("format=duration"),
+                       QStringLiteral("-of"), QStringLiteral("default=noprint_wrappers=1:nokey=1"),
+                       QStringLiteral("-i"), current->path}, QIODevice::ReadOnly);
+    }
+
+    void finish(double seconds)
+    {
+        if (!current)
+            return;
+        timeout.stop();
+        QString badge;
+        if (std::isfinite(seconds) && seconds > 0 && seconds < 36000000) {
+            const int whole = qMax(1, qRound(seconds));
+            const QString minutes = QString::number(whole / 60);
+            const QString tail = QString::number(whole % 60).rightJustified(2, QLatin1Char('0'));
+            badge = minutes + QLatin1Char(':') + tail;
+        }
+        const auto key = current->thumbnail;
+        values.insert(key, new QString(badge));
+        if (const auto scene = scenes.take(key); scene && !badge.isEmpty())
+            scene->update();
+        current.reset();
+        QTimer::singleShot(0, this, [this] { start(); });
+    }
+};
+}
+
+extern "C" __attribute__((visibility("default")))
+void dolphin_media_preview(void *job, const KFileItem &item, const QPixmap &pixmap)
+    asm("_ZN3KIO10PreviewJob10gotPreviewERK9KFileItemRK7QPixmap");
+void dolphin_media_preview(void *job, const KFileItem &item, const QPixmap &pixmap)
+{
+    static const auto original = symbol<decltype(&dolphin_media_preview)>(PreviewReady, RTLD_NEXT);
+    const auto logical = pixmap.deviceIndependentSize();
+    if (!layoutEnabled || logical.width() < 34 || logical.height() < 34) {
+        original(job, item, pixmap);
+        return;
+    }
+    const auto mime = item.currentMimeType();
+    const auto media = mime.isValid() ? mime.name() : QMimeDatabase().mimeTypeForFile(
+        item.name(), QMimeDatabase::MatchExtension).name();
+    if (!media.startsWith(QLatin1String("image/")) && !media.startsWith(QLatin1String("video/"))) {
+        original(job, item, pixmap);
+        return;
+    }
+    QPixmap rounded(pixmap.size());
+    rounded.setDevicePixelRatio(pixmap.devicePixelRatio());
+    rounded.fill(Qt::transparent);
+    QPainter painter(&rounded);
+    painter.setRenderHint(QPainter::Antialiasing);
+    const qreal radius = qMin(9.0, logical.height() * .16);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(Qt::white);
+    painter.drawRoundedRect(QRectF(QPointF(), logical), radius, radius);
+    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+    painter.drawPixmap(QPointF(), pixmap);
+    painter.end();
+    original(job, item, rounded);
+}
+
+extern "C" __attribute__((visibility("default")))
+void dolphin_draw_video_badge(QGraphicsWidget *item, QPainter *painter, const QPixmap &pixmap)
+    asm("_ZN23KStandardItemListWidget10drawPixmapEP8QPainterRK7QPixmap");
+void dolphin_draw_video_badge(QGraphicsWidget *item, QPainter *painter, const QPixmap &pixmap)
+{
+    static const auto original = symbol<decltype(&dolphin_draw_video_badge)>(DrawPixmap, RTLD_NEXT);
+    static const auto value = symbol<QVariant (*)(const void *, const QByteArray &)>(
+        "_ZNK15KItemListWidget5valueERK10QByteArray");
+    const auto size = pixmap.deviceIndependentSize();
+    if (!layoutEnabled || !value || size.width() < 52 || size.height() < 30 ||
+        !item->inherits("KFileItemListWidget") || fileItemLayout(item) != 0) {
+        original(item, painter, pixmap);
+        return;
+    }
+    const auto thumbnail = value(item, QByteArrayLiteral("iconPixmap")).value<QPixmap>();
+    if (thumbnail.isNull()) {
+        original(item, painter, pixmap);
+        return;
+    }
+    static auto *durations = new VideoDurations(qApp);
+    const auto duration = durations->get(thumbnail.cacheKey(), value(item, QByteArrayLiteral("url")).toUrl(), item->scene());
+    if (duration.isEmpty()) {
+        original(item, painter, pixmap);
+        return;
+    }
+    static QCache<qint64, QPixmap> rendered(4 * 1024 * 1024);
+    const auto key = pixmap.cacheKey();
+    auto *composed = rendered.object(key);
+    if (!composed) {
+        composed = new QPixmap(pixmap);
+        QPainter badge(composed);
+        badge.setRenderHint(QPainter::Antialiasing);
+        QFont font = qApp->font();
+        font.setPixelSize(10);
+        font.setWeight(QFont::DemiBold);
+        badge.setFont(font);
+        const int width = badge.fontMetrics().horizontalAdvance(duration) + 10;
+        const QRectF box(size.width() - width - 5, size.height() - 20, width, 15);
+        badge.setPen(Qt::NoPen);
+        badge.setBrush(QColor(8, 14, 22, 225));
+        badge.drawRoundedRect(box, 4, 4);
+        badge.setPen(Qt::white);
+        badge.drawText(box, Qt::AlignCenter, duration);
+        badge.end();
+        if (!rendered.insert(key, composed, pixmap.width() * pixmap.height() * 4)) {
+            original(item, painter, pixmap);
+            return;
+        }
+    }
+    original(item, painter, *composed);
+}
+
+extern "C" __attribute__((visibility("default")))
+QPixmap dolphin_normalize_icon(const void *item, const QString &name, const QSize &size, QIcon::Mode mode)
+    asm("_ZNK23KStandardItemListWidget13pixmapForIconERK7QStringRK5QSizeN5QIcon4ModeE");
+QPixmap dolphin_normalize_icon(const void *item, const QString &name, const QSize &size, QIcon::Mode mode)
+{
+    static const auto original = symbol<decltype(&dolphin_normalize_icon)>(IconPixmap, RTLD_NEXT);
+    QPixmap pixmap = original(item, name, size, mode);
+    if (!layoutEnabled || pixmap.isNull() || size.width() < 22 || size.width() > 192)
+        return pixmap;
+    const bool fileDocument = name == QLatin1String("application-pdf") ||
+        name == QLatin1String("application-zip") || name == QLatin1String("application-x-archive") ||
+        name == QLatin1String("package-x-generic") || name == QLatin1String("text-x-generic") ||
+        name == QLatin1String("text-markdown") || name.startsWith(QLatin1String("x-office-"));
+    if (!fileDocument)
+        return pixmap;
+    static QCache<qint64, QPixmap> icons(2 * 1024 * 1024);
+    const auto key = pixmap.cacheKey();
+    if (const auto *cached = icons.object(key))
+        return *cached;
+    const auto area = pixmap.deviceIndependentSize();
+    const QSizeF larger = area * 1.09;
+    QPixmap normalized(pixmap.size());
+    normalized.setDevicePixelRatio(pixmap.devicePixelRatio());
+    normalized.fill(Qt::transparent);
+    QPainter painter(&normalized);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    painter.drawPixmap(QRectF(QPointF((area.width() - larger.width()) / 2,
+                                      (area.height() - larger.height()) / 2), larger),
+                       pixmap, QRectF(QPointF(), pixmap.size()));
+    painter.end();
+    icons.insert(key, new QPixmap(normalized), normalized.width() * normalized.height() * 4);
+    return normalized;
+}

@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+*.so
+*.abi
+/sauvegarde/compatibilite.json
+/build/
+*.tar.gz
+*.zip
+.env*

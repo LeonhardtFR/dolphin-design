@@ -1,0 +1,20 @@
+[Icon Theme]
+Name=Dolphin Couleurs
+Comment=Icônes de dossiers et de fichiers pour Dolphin
+Inherits=breeze
+FollowsColorScheme=true
+Directories=scalable/places,scalable/mimetypes
+
+[scalable/places]
+Size=64
+Type=Scalable
+MinSize=12
+MaxSize=256
+Context=Places
+
+[scalable/mimetypes]
+Size=64
+Type=Scalable
+MinSize=12
+MaxSize=256
+Context=MimeTypes

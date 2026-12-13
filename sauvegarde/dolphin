@@ -1,0 +1,29 @@
+#!/bin/sh
+# Dolphin — lanceur du design sauvegardé
+module=${XDG_DATA_HOME:-"$HOME/.local/share"}/dolphin/appearance/design-installe
+dolphin=/usr/bin/dolphin
+lib=/usr/lib64
+
+current=$(/usr/bin/stat -Lc '%d:%i:%s:%Y' "$dolphin" \
+    "$lib/libdolphinprivate.so.6" "$lib/libQt6Core.so.6" "$lib/libQt6Gui.so.6" "$lib/libQt6Widgets.so.6" \
+    "$lib/libKF6KIOGui.so.6" "$lib/libKF6KIOFileWidgets.so.6" "$lib/libKF6BalooWidgets.so.6" \
+    "$lib/libQt6Pdf.so.6" "$lib/libQt6PdfWidgets.so.6" "$lib/libKF6KIOCore.so.6" \
+    "$lib/libKF6XmlGui.so.6" "$lib/libKF6ColorScheme.so.6" 2>/dev/null) || exec "$dolphin" "$@"
+
+if [ -r "$module/layout.so" ] && [ -r "$module/folder-icons.so" ] && [ -r "$module/maquettes.qss" ] &&
+   [ -r "$module/layout.abi" ] && [ "$current" = "$(/usr/bin/cat "$module/layout.abi")" ]; then
+    DOLPHIN_INHERITED_PRELOAD=${LD_PRELOAD-}
+    DOLPHIN_LAYOUT_PARENT_PRELOAD=${LD_PRELOAD-}
+    export LD_PRELOAD DOLPHIN_INHERITED_PRELOAD DOLPHIN_LAYOUT_PARENT_PRELOAD
+    case "$module" in
+        *[[:space:]:]*)
+            # The loader splits LD_PRELOAD on spaces and colons, even inside quotes.
+            LD_PRELOAD="/proc/self/fd/8:/proc/self/fd/9${LD_PRELOAD:+:$LD_PRELOAD}" \
+                exec "$dolphin" -stylesheet "$module/maquettes.qss" "$@" \
+                8<"$module/layout.so" 9<"$module/folder-icons.so"
+            ;;
+    esac
+    LD_PRELOAD="$module/layout.so:$module/folder-icons.so${LD_PRELOAD:+:$LD_PRELOAD}"
+    exec "$dolphin" -stylesheet "$module/maquettes.qss" "$@"
+fi
+exec "$dolphin" "$@"
