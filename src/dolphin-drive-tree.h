@@ -9,8 +9,13 @@ public:
         setHeaderHidden(true);
         setFrameShape(QFrame::NoFrame);
         setIndentation(16);
-        setUniformRowHeights(false);
-        setIconSize(QSize(17, 17));
+        setUniformRowHeights(true);
+        // Selection mirrors the open location. Right-click and the disclosure
+        // controls may change focus without changing that location.
+        setSelectionMode(QAbstractItemView::NoSelection);
+        setIconSize(QSize(18, 18));
+        // The disclosure target follows the painted chevron, not Qt's default branch gutter.
+        setItemsExpandable(false);
         setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
@@ -20,7 +25,7 @@ public:
         header()->setSectionResizeMode(QHeaderView::Stretch);
 
         connect(this, &QTreeWidget::itemExpanded, this, [this](QTreeWidgetItem *item) {
-            if (const auto it = nodes.find(item); it != nodes.end()) {
+            if (const auto it = nodes.constFind(item); it != nodes.cend()) {
                 expanded.insert(it->id);
                 load(item);
             }
@@ -28,15 +33,10 @@ public:
             fit();
         });
         connect(this, &QTreeWidget::itemCollapsed, this, [this](QTreeWidgetItem *item) {
-            if (groups.contains(item)) {
-                item->setExpanded(true);
-                return;
-            }
-            if (const auto it = nodes.constFind(item); it != nodes.cend()) {
+            if (const auto it = nodes.constFind(item); it != nodes.cend())
                 expanded.remove(it->id);
-                updateSelection();
-                fit();
-            }
+            updateSelection();
+            fit();
         });
         connect(this, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem *item, int) { activate(item, navigate); });
         connect(this, &QWidget::customContextMenuRequested, this, [this](const QPoint &point) {
@@ -106,18 +106,45 @@ protected:
         rebuild();
     }
 
+    void changeEvent(QEvent *event) override
+    {
+        QTreeWidget::changeEvent(event);
+        if (event->type() != QEvent::FontChange)
+            return;
+        const QSize hint(0, rowHeight());
+        for (auto it = nodes.cbegin(); it != nodes.cend(); ++it)
+            it.key()->setSizeHint(0, hint);
+        fit();
+    }
+
+    bool viewportEvent(QEvent *event) override
+    {
+        if (event->type() == QEvent::MouseMove || event->type() == QEvent::Leave) {
+            const QModelIndex next = event->type() == QEvent::Leave ? QModelIndex()
+                : indexAt(static_cast<QMouseEvent *>(event)->position().toPoint());
+            if (next != hoverIndex) {
+                hoverIndex = next;
+                viewport()->update();
+            }
+        }
+        return QTreeWidget::viewportEvent(event);
+    }
+
     void mousePressEvent(QMouseEvent *event) override
     {
-        if (event->button() == Qt::LeftButton && toggleBranch(event->position().toPoint())) {
-            event->accept();
-            return;
+        if (event->button() == Qt::LeftButton) {
+            branchPressed = toggleBranch(event->position().toPoint());
+            if (branchPressed) {
+                event->accept();
+                return;
+            }
         }
         QTreeWidget::mousePressEvent(event);
     }
 
     void mouseReleaseEvent(QMouseEvent *event) override
     {
-        if (event->button() == Qt::LeftButton && branchItem(event->position().toPoint())) {
+        if (event->button() == Qt::LeftButton && (std::exchange(branchPressed, false) || branchItem(event->position().toPoint()))) {
             event->accept();
             return;
         }
@@ -126,13 +153,26 @@ protected:
 
     void keyPressEvent(QKeyEvent *event) override
     {
-        if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
-            activate(currentItem(), navigate);
+        auto *item = currentItem();
+        const int key = event->key();
+        if (item && (key == Qt::Key_Menu || (key == Qt::Key_F10 && event->modifiers() == Qt::ShiftModifier))) {
+            Q_EMIT customContextMenuRequested(visualItemRect(item).center());
             event->accept();
             return;
         }
-        if (event->key() == Qt::Key_Left && currentItem() && groups.contains(currentItem()->parent()) &&
-            !currentItem()->isExpanded()) {
+        if (key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Space) {
+            activate(item, navigate);
+            event->accept();
+            return;
+        }
+        if (item && event->modifiers() == Qt::NoModifier && (key == Qt::Key_Left || key == Qt::Key_Right)) {
+            const bool expand = (key == Qt::Key_Right) != isRightToLeft();
+            if (expand && item->isExpanded() && item->childCount() && nodes.contains(item->child(0)))
+                setCurrentItem(item->child(0), 0, QItemSelectionModel::NoUpdate);
+            else if (!expand && !item->isExpanded() && item->parent())
+                setCurrentItem(item->parent(), 0, QItemSelectionModel::NoUpdate);
+            else if (canExpand(item))
+                item->setExpanded(expand);
             event->accept();
             return;
         }
@@ -142,42 +182,76 @@ protected:
     void drawRow(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
     {
         auto *item = itemFromIndex(index);
-        const auto node = nodes.constFind(item);
-        if (node == nodes.cend()) {
-            QTreeWidget::drawRow(painter, option, index);
+        if (!item)
             return;
+        const auto node = nodes.constFind(item);
+        const bool current = node != nodes.cend() && item->isSelected();
+        const bool hovered = node != nodes.cend() && hoverIndex == index;
+        const bool focused = item == currentItem() && hasFocus() && property("dolphinKeyboardFocus").toBool();
+        const QRect row(0, option.rect.top(), viewport()->width(), option.rect.height());
+        painter->save();
+        // Union fills item views with Base. Keep the tree on the sidebar surface.
+        const auto base = QApplication::palette().alternateBase().color();
+        painter->fillRect(row, base);
+        painter->setRenderHint(QPainter::Antialiasing);
+        if (current || hovered || focused) {
+            QColor fill = Qt::transparent;
+            if (current) {
+                const auto active = location.adjusted(QUrl::NormalizePathSegments | QUrl::StripTrailingSlash);
+                fill = dolphinMixColor(base, palette().highlight().color(), node->url == active ? 1. : .72);
+            } else if (hovered) {
+                fill = palette().button().color();
+            }
+            painter->setBrush(fill);
+            painter->setPen(focused ? QPen(palette().link(), 1.) : QPen(Qt::NoPen));
+            painter->drawRoundedRect(row.adjusted(1, 1, -1, -1), 7, 7);
         }
-        // A tree can omit the selected state from the row option while the item is selected.
-        const bool current = item->isSelected();
-        const bool hovered = option.state.testFlag(QStyle::State_MouseOver);
-        if (current || hovered) {
-            const auto active = location.adjusted(QUrl::NormalizePathSegments | QUrl::StripTrailingSlash);
-            const auto base = palette().alternateBase().color();
-            const auto highlight = palette().highlight().color();
-            const auto background = current ? dolphinMixColor(base, highlight, node->url == active ? 1. : .72)
-                                            : dolphinMixColor(base, palette().text().color(), .07);
+
+        const int center = branchCenter(item);
+        const int y = row.center().y();
+        if (canExpand(item)) {
             painter->save();
-            painter->setRenderHint(QPainter::Antialiasing);
-            painter->setBrush(background);
-            painter->setPen(Qt::NoPen);
-            painter->drawRoundedRect(option.rect.adjusted(0, 1, -1, -1), 7, 7);
+            painter->translate(center, y);
+            if (item->isExpanded())
+                painter->rotate(90);
+            else if (isRightToLeft())
+                painter->rotate(180);
+            painter->setPen(QPen(palette().placeholderText(), 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            painter->setBrush(Qt::NoBrush);
+            QPainterPath arrow;
+            arrow.moveTo(-1.5, -3.5);
+            arrow.lineTo(2., 0.);
+            arrow.lineTo(-1.5, 3.5);
+            painter->drawPath(arrow);
             painter->restore();
         }
-        QTreeWidget::drawRow(painter, option, index);
-    }
-
-    void drawBranches(QPainter *painter, const QRect &rect, const QModelIndex &index) const override
-    {
-        auto *item = itemFromIndex(index);
-        if (!nodes.contains(item) || !canExpand(item))
-            return;
-        const auto glyph = QIcon::fromTheme(QString::fromLatin1(item->isExpanded() ? "go-down-symbolic" : "go-next-symbolic"));
-        glyph.paint(painter, QRect(rect.right() - 13, rect.center().y() - 6, 12, 12));
+        const int left = (isRightToLeft() ? row.right() - center : center) + 14;
+        const auto visual = [this, &row](const QRect &rect) {
+            return QStyle::visualRect(layoutDirection(), row, rect);
+        };
+        const auto iconRect = visual(QRect(left, y - 9, 18, 18));
+        item->icon(0).paint(painter, iconRect);
+        const int textStart = left + (item->icon(0).isNull() ? 0 : 25);
+        if (row.width() > textStart + 6) {
+            const auto textRect = visual(row.adjusted(textStart, 0, -6, 0));
+            painter->setFont(font());
+            painter->setPen(node == nodes.cend() ? palette().placeholderText().color() : palette().text().color());
+            const auto name = fontMetrics().elidedText(item->text(0), Qt::ElideRight, textRect.width());
+            painter->drawText(textRect, Qt::AlignLeading | Qt::AlignVCenter | Qt::TextSingleLine, name);
+        }
+        painter->restore();
     }
 
 private:
-    static constexpr int rowHeight = 29;
-    static constexpr int headingHeight = 32;
+    int rowHeight() const { return qMax(35, fontMetrics().height() + 14); }
+
+    int branchCenter(const QTreeWidgetItem *item) const
+    {
+        int position = 31;
+        for (auto *parent = item->parent(); parent; parent = parent->parent())
+            position += indentation();
+        return isRightToLeft() ? viewport()->width() - 1 - position : position;
+    }
 
     struct Node {
         QUrl url;
@@ -196,7 +270,8 @@ private:
     QUrl location;
     QList<DolphinDrive> shown;
     QHash<QTreeWidgetItem *, Node> nodes;
-    QSet<QTreeWidgetItem *> groups;
+    QPersistentModelIndex hoverIndex;
+    bool branchPressed = false;
     QSet<QString> expanded;
     QHash<QTreeWidgetItem *, QPointer<KIO::ListJob>> lists;
     QPersistentModelIndex mounting;
@@ -213,8 +288,7 @@ private:
         auto *item = itemAt(point);
         if (!item || !nodes.contains(item) || !canExpand(item))
             return nullptr;
-        const int edge = visualItemRect(item).left();
-        return point.x() >= edge - indentation() && point.x() < edge ? item : nullptr;
+        return qAbs(point.x() - branchCenter(item)) <= 11 ? item : nullptr;
     }
 
     bool toggleBranch(const QPoint &point)
@@ -246,36 +320,12 @@ private:
     {
         auto *item = new QTreeWidgetItem(parent, {name});
         item->setIcon(0, icon);
-        item->setToolTip(0, name);
-        item->setSizeHint(0, QSize(0, rowHeight));
+        const auto path = node.drive ? dolphinDriveLocation(node.url) : QString();
+        item->setToolTip(0, path.isEmpty() ? name : name + QLatin1Char('\n') + path);
+        item->setSizeHint(0, QSize(0, rowHeight()));
         item->setChildIndicatorPolicy(QTreeWidgetItem::ShowIndicator);
         nodes.insert(item, std::move(node));
         return item;
-    }
-
-    QTreeWidgetItem *addGroup(const char *caption)
-    {
-        auto *item = new QTreeWidgetItem(this, {label(caption)});
-        auto font = this->font();
-        font.setWeight(QFont::DemiBold);
-        item->setFont(0, font);
-        item->setSizeHint(0, QSize(0, headingHeight));
-        item->setFlags(Qt::ItemIsEnabled);
-        item->setForeground(0, palette().placeholderText());
-        groups.insert(item);
-        return item;
-    }
-
-    QIcon driveIcon(const DolphinDrive &drive) const
-    {
-        auto image = drive.icon.pixmap(iconSize(), devicePixelRatioF());
-        if (image.isNull())
-            return drive.icon;
-        QPainter painter(&image);
-        painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
-        painter.fillRect(QRectF(QPointF(), image.deviceIndependentSize()), dolphinDriveInk(drive.kind, palette()));
-        painter.end();
-        return QIcon(image);
     }
 
     void cancelLists()
@@ -331,34 +381,23 @@ private:
         if (!watched.isEmpty())
             watcher.removePaths(watched);
         nodes.clear();
-        groups.clear();
         clear();
         shown = available;
-        const auto appendGroup = [this](const char *name, DolphinDrive::Kind kind) {
-            QTreeWidgetItem *group = nullptr;
+        // Keep the Places order within each kind. Legacy group preferences
+        // stay untouched so reverting to a grouped tree remains possible.
+        for (auto kind : {DolphinDrive::System, DolphinDrive::Local, DolphinDrive::Network, DolphinDrive::Removable}) {
             for (const auto &drive : std::as_const(shown)) {
-                if (drive.kind != kind && !(kind == DolphinDrive::Local && drive.kind == DolphinDrive::System))
+                if (drive.kind != kind)
                     continue;
-                if (!group)
-                    group = addGroup(name);
-                auto id = drive.root.isValid() ? dolphinDriveKey(drive)
-                                               : QStringLiteral("unmounted-%1").arg(drive.index.row());
-                auto *item = addNode(group, drive.name, driveIcon(drive), {drive.root, std::move(id), drive});
-                if (!drive.needsMount && (expanded.contains(nodes.value(item).id) || (mounting.isValid() && drive.index == mounting)))
-                    item->setExpanded(true);
-            }
-            if (group)
-                group->setExpanded(true);
-        };
-        appendGroup("Internal drives", DolphinDrive::Local);
-        appendGroup("Network drives", DolphinDrive::Network);
-        appendGroup("USB drives", DolphinDrive::Removable);
-        if (mounting.isValid()) {
-            for (const auto &drive : shown) {
-                if (drive.index == mounting && !drive.needsMount) {
+                const auto id = drive.root.isValid() ? dolphinDriveKey(drive)
+                                                    : QStringLiteral("unmounted-%1").arg(drive.index.row());
+                if (!drive.needsMount && mounting.isValid() && drive.index == mounting) {
+                    expanded.insert(id);
                     mounting = QPersistentModelIndex();
-                    break;
                 }
+                auto *item = addNode(invisibleRootItem(), drive.name, dolphinSidebarDriveIcon(drive), {drive.root, id, drive});
+                if (!drive.needsMount && expanded.contains(id))
+                    item->setExpanded(true);
             }
         }
         rebuilding = false;
@@ -371,7 +410,7 @@ private:
         int height = 0;
         for (int i = 0; i < parent->childCount(); ++i) {
             auto *child = parent->child(i);
-            height += groups.contains(child) ? headingHeight : rowHeight;
+            height += child->sizeHint(0).height();
             if (child->isExpanded())
                 height += visibleHeight(child);
         }
@@ -396,6 +435,10 @@ private:
         QTreeWidgetItem *best = nullptr;
         qsizetype bestDepth = -1;
         for (auto it = nodes.cbegin(); it != nodes.cend(); ++it) {
+            // The system entry opens Home, which is already selected in Places.
+            // It is not the active disk for every directory below Home.
+            if (it->drive && it->drive->kind == DolphinDrive::System)
+                continue;
             if (!it->url.isValid() || (it->url != active && !it->url.isParentOf(active)))
                 continue;
             const auto depth = it->url.path().size();
@@ -435,7 +478,7 @@ private:
             delete item->takeChild(0);
         auto *placeholder = new QTreeWidgetItem(item, {label("Loading…")});
         placeholder->setFlags(Qt::NoItemFlags);
-        placeholder->setSizeHint(0, QSize(0, rowHeight));
+        placeholder->setSizeHint(0, QSize(0, rowHeight()));
         auto *job = KIO::listDir(node.url, KIO::HideProgressInfo, KIO::ListJob::ListFlags{});
         lists.insert(item, job);
         auto folders = std::make_shared<QSet<QString>>();

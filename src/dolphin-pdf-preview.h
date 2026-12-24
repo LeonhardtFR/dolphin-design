@@ -3,7 +3,7 @@ class DolphinPdfPreview : public QWidget
 public:
     explicit DolphinPdfPreview(QWidget *parent)
         : QWidget(parent), document(new QPdfDocument(this)), viewer(new QPdfView(this)),
-          layout(new QGridLayout(this)), filename(new DolphinElidedLabel(Qt::ElideMiddle, this)), message(new QLabel(this)),
+          layout(new QGridLayout(this)), filename(new DolphinSelectionName(this)), message(new QLabel(this)),
           controls(new QWidget(this)), pageLabel(new QLabel(controls)), zoomLabel(new QToolButton(controls)),
           previous(button(controls, "go-previous-symbolic", "Previous page")),
           next(button(controls, "go-next-symbolic", "Next page")),
@@ -12,7 +12,6 @@ public:
     {
         setObjectName(QStringLiteral("DolphinPdfPreview"));
         viewer->setObjectName(QStringLiteral("DolphinPdfView"));
-        viewer->setDocument(document);
         viewer->setPageMode(QPdfView::PageMode::SinglePage);
         viewer->setPageSpacing(0);
         viewer->setDocumentMargins(QMargins(5, 5, 5, 5));
@@ -32,7 +31,9 @@ public:
         row->setSpacing(3);
         pageLabel->setAlignment(Qt::AlignCenter);
         pageLabel->setMinimumWidth(35);
-        zoomLabel->setFixedSize(48, 26);
+        zoomLabel->setObjectName(QStringLiteral("DolphinPdfFit"));
+        zoomLabel->setMinimumSize(56, 26);
+        zoomLabel->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
         zoomLabel->setToolTip(label("Fit to window"));
         zoomLabel->setAccessibleName(zoomLabel->toolTip());
         for (auto *part : QList<QWidget *>{previous, pageLabel, next})
@@ -51,6 +52,17 @@ public:
             scheduleZoom();
         });
         connect(document, &QPdfDocument::statusChanged, this, [this] { updateControls(); });
+        zoomTimer.setSingleShot(true);
+        connect(&zoomTimer, &QTimer::timeout, this, [this] {
+            if (document->status() != QPdfDocument::Status::Ready || !viewer->isVisible())
+                return;
+            if (!viewer->document()) {
+                viewer->setDocument(document);
+                viewer->pageNavigator()->jump(0, QPointF());
+                updateControls();
+            }
+            applyZoom();
+        });
         setCompact(false);
         updateControls();
         hide();
@@ -96,6 +108,7 @@ public:
         if (path == filePath)
             return;
         path = filePath;
+        zoomTimer.stop();
         viewer->setDocument(nullptr);
         document->close();
         setZoom(100);
@@ -111,19 +124,15 @@ public:
         message->setVisible(!ready);
         viewer->setVisible(ready);
         controls->setVisible(ready);
-        if (ready) {
-            viewer->setDocument(document);
-            viewer->pageNavigator()->jump(0, QPointF());
-            applyZoom();
+        if (ready)
             scheduleZoom();
-        }
         updateControls();
     }
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override
     {
-        if (watched == viewer->viewport() && event->type() == QEvent::Resize)
+        if (watched == viewer->viewport() && (event->type() == QEvent::Resize || event->type() == QEvent::Show))
             scheduleZoom();
         return QWidget::eventFilter(watched, event);
     }
@@ -144,7 +153,7 @@ private:
     QString path;
     std::optional<bool> compactMode;
     int zoomPercent = 100;
-    bool zoomPending = false;
+    QTimer zoomTimer;
 
     static QToolButton *button(QWidget *parent, const char *icon, const char *title)
     {
@@ -185,17 +194,18 @@ private:
 
     void scheduleZoom()
     {
-        if (zoomPending)
-            return;
-        zoomPending = true;
-        QTimer::singleShot(24, this, [this] {
-            zoomPending = false;
-            applyZoom();
-        });
+        // A newly docked preview starts at the height of its toolbar. Wait for
+        // the dock to settle before Qt caches a thumbnail at that tiny size.
+        if (!viewer->document())
+            zoomTimer.start(48);
+        else if (!zoomTimer.isActive())
+            zoomTimer.start(24);
     }
 
     void applyZoom()
     {
+        if (!viewer->document())
+            return;
         const auto points = document->pagePointSize(viewer->pageNavigator()->currentPage());
         const auto frame = viewer->size() - QSize(10, 10);
         if (points.isEmpty() || frame.isEmpty())
@@ -214,7 +224,10 @@ private:
         const int page = viewer->pageNavigator()->currentPage();
         pageLabel->setText(QStringLiteral("%1 / %2").arg(pages > 0 ? page + 1 : 0).arg(pages));
         pageLabel->setAccessibleName(label("Page %1 of %2").arg(page + 1).arg(pages));
-        zoomLabel->setText(QStringLiteral("%1 %").arg(zoomPercent));
+        const auto scale = zoomPercent == 100 ? label("Fit") :
+            QStringLiteral("×%1").arg(locale().toString(zoomPercent / 100., 'f', 2));
+        zoomLabel->setText(scale);
+        zoomLabel->setAccessibleName(scale + QStringLiteral(" — ") + label("Fit to window"));
         previous->setEnabled(page > 0);
         next->setEnabled(page + 1 < pages);
         minus->setEnabled(zoomPercent > 50);

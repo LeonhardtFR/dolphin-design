@@ -14,7 +14,6 @@ public:
         if (!index.isValid() || index.row() >= visible.size())
             return {};
         const auto &item = items.at(visible.at(index.row()));
-        const QUrl url = item.url();
         switch (role) {
         case Qt::DisplayRole: return item.name();
         case Query: return query;
@@ -25,26 +24,27 @@ public:
                 it = icons.insert(name, QIcon::fromTheme(name));
             return *it;
         }
-        case Qt::ToolTipRole: return url.toDisplayString(QUrl::PreferLocalFile);
-        case ParentPath: return url.adjusted(QUrl::RemoveFilename | QUrl::StripTrailingSlash)
+        case Qt::ToolTipRole: return item.url().toDisplayString(QUrl::PreferLocalFile);
+        case ParentPath: return item.url().adjusted(QUrl::RemoveFilename | QUrl::StripTrailingSlash)
                                 .toDisplayString(QUrl::PreferLocalFile);
         case DisplayPath: {
-            const auto parent = url.adjusted(QUrl::RemoveFilename | QUrl::StripTrailingSlash);
+            const auto parent = item.url().adjusted(QUrl::RemoveFilename | QUrl::StripTrailingSlash);
             if (!base.isLocalFile() || !parent.isLocalFile())
                 return parent.toDisplayString(QUrl::PreferLocalFile);
             const QDir root(base.toLocalFile());
             const auto relative = root.relativeFilePath(parent.toLocalFile());
+            const auto parentLabel = root.absolutePath() == QDir::homePath() ? label("Home")
+                                     : root.dirName().isEmpty() ? root.path() : root.dirName();
             if (relative == QLatin1String("."))
-                return root.dirName().isEmpty() ? root.path() : root.dirName();
-            if (relative.startsWith(QLatin1String("..")))
+                return parentLabel;
+            if (relative == QLatin1String("..") || relative.startsWith(QLatin1String("../")))
                 return parent.toLocalFile();
-            const auto parentLabel = root.dirName().isEmpty() ? root.path() : root.dirName();
             auto path = relative;
             path.replace(QLatin1Char('/'), label(" › "));
             return parentLabel + label(" › ") + path;
         }
         case Size: return item.isDir() ? QVariant() : QVariant(QLocale().formattedDataSize(item.size()));
-        case Url: return url;
+        case Url: return item.url();
         case Directory: return item.isDir();
         default: return {};
         }
@@ -115,11 +115,15 @@ private:
 class DolphinSearchRow : public QStyledItemDelegate
 {
 public:
-    using QStyledItemDelegate::QStyledItemDelegate;
-
-    QSize sizeHint(const QStyleOptionViewItem &, const QModelIndex &) const override
+    explicit DolphinSearchRow(QListView *view) : QStyledItemDelegate(view), view(view), viewport(view->viewport())
     {
-        return {150, 46};
+        connect(view->model(), &QAbstractItemModel::modelReset, this, &DolphinSearchRow::prepareTitles);
+        viewport->installEventFilter(this);
+    }
+
+    QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &) const override
+    {
+        return {150, qMax(60, 2 * option.fontMetrics.height() + 18)};
     }
 
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
@@ -128,24 +132,28 @@ public:
         painter->setRenderHint(QPainter::Antialiasing);
         const auto rect = option.rect.adjusted(4, 1, -4, -1);
         const bool selected = option.state & QStyle::State_Selected;
-        if (selected || option.state & QStyle::State_MouseOver) {
-            QColor fill = option.palette.color(QPalette::Highlight);
-            fill.setAlpha(selected ? 65 : 25);
-            painter->setPen(selected ? option.palette.color(QPalette::Highlight) : Qt::NoPen);
+        const bool focused = option.state & QStyle::State_HasFocus;
+        const auto base = option.palette.base().color();
+        const auto text = selected ? option.palette.highlightedText().color() : option.palette.text().color();
+        const auto fill = selected ? option.palette.highlight().color() :
+            option.state & QStyle::State_MouseOver ? dolphinMixColor(base, text, .08) : base;
+        const auto secondary = dolphinMixColor(text, fill, selected ? .16 : .26);
+        if (fill != base || focused) {
+            painter->setPen(focused ? QPen(option.palette.link().color()) : QPen(Qt::NoPen));
             painter->setBrush(fill);
             painter->drawRoundedRect(rect.adjusted(0, 0, -1, -1), 7, 7);
         }
         const auto icon = qvariant_cast<QIcon>(index.data(Qt::DecorationRole));
         icon.paint(painter, QRect(rect.left() + 11, rect.center().y() - 13, 26, 26));
-        QRect title = rect.adjusted(47, 3, -12, -rect.height() / 2 + 1);
-        const QFontMetrics fm(option.font);
-        if (rect.width() > 420) {
+        const QRect title = rect.adjusted(textInset, 6, -trailingInset - sizeColumn, -rect.height() / 2);
+        if (sizeColumn) {
             const auto size = index.data(DolphinSearchResults::Size).toString();
-            painter->setPen(option.palette.color(QPalette::PlaceholderText));
-            painter->drawText(rect.adjusted(0, 3, -13, -rect.height() / 2 + 1), Qt::AlignVCenter | Qt::AlignRight, size);
-            title.adjust(0, 0, -fm.horizontalAdvance(size) - (size.isEmpty() ? 0 : 18), 0);
+            painter->setFont(option.font);
+            painter->setPen(secondary);
+            painter->drawText(QRect(title.right() + 12, title.top(), sizeColumn - 12, title.height()),
+                              Qt::AlignVCenter | Qt::AlignRight, size);
         }
-        const QString name = fm.elidedText(index.data().toString(), Qt::ElideMiddle, title.width());
+        const auto name = titles.value(index.row());
         const QString query = index.data(DolphinSearchResults::Query).toString();
         QTextLayout titleLayout(name, option.font, painter->device());
         if (!query.isEmpty()) {
@@ -164,20 +172,115 @@ public:
         if (line.isValid()) {
             painter->save();
             painter->setClipRect(title);
-            painter->setPen(option.palette.color(QPalette::Text));
+            painter->setPen(text);
             titleLayout.draw(painter, QPointF(title.left(), title.center().y() - line.height() / 2));
             painter->restore();
         }
-        const QRect path = rect.adjusted(47, rect.height() / 2, -12, -4);
+        const QRect path = rect.adjusted(textInset, rect.height() / 2, -trailingInset, -6);
         QFont small = option.font;
         if (small.pointSizeF() > 1)
-            small.setPointSizeF(small.pointSizeF() * .88);
+            small.setPointSizeF(small.pointSizeF() * .94);
         painter->setFont(small);
-        painter->setPen(option.palette.color(QPalette::PlaceholderText));
+        painter->setPen(secondary);
         painter->drawText(path, Qt::AlignLeft | Qt::AlignVCenter,
                           QFontMetrics(small).elidedText(index.data(DolphinSearchResults::DisplayPath).toString(),
                                                         Qt::ElideMiddle, path.width()));
         painter->restore();
+    }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (watched != viewport)
+            return QStyledItemDelegate::eventFilter(watched, event);
+        if (event->type() == QEvent::FontChange ||
+            (event->type() == QEvent::Resize && viewport->width() != cachedWidth))
+            prepareTitles();
+        return false;
+    }
+
+private:
+    static constexpr int textInset = 47;
+    static constexpr int trailingInset = 12;
+    QListView *const view;
+    QWidget *const viewport;
+    QStringList titles;
+    int cachedWidth = -1;
+    int sizeColumn = 0;
+
+    static int commonPrefix(const QString &a, const QString &b)
+    {
+        int at = 0;
+        while (at < a.size() && at < b.size() && a.at(at) == b.at(at))
+            ++at;
+        if (at && at < a.size() && a.at(at).isLowSurrogate())
+            --at;
+        return at;
+    }
+
+    static QString distinctTitle(const QString &name, int at, const QFontMetrics &fm, int width)
+    {
+        if (at == 0 || at >= name.size())
+            return fm.elidedText(name, Qt::ElideMiddle, width);
+        // Keep the entire distinguishing word when it is short enough.
+        int start = at;
+        while (start && name.at(start - 1).isLetterOrNumber())
+            --start;
+        if (start && fm.horizontalAdvance(name.mid(start, at - start)) < width / 4)
+            at = start;
+        const auto tail = name.mid(at);
+        const int room = width - fm.horizontalAdvance(tail) - fm.horizontalAdvance(QLatin1Char(' '));
+        if (room >= fm.horizontalAdvance(QChar(0x2026)))
+            return fm.elidedText(name.left(at), Qt::ElideRight, room) + QLatin1Char(' ') + tail;
+        // Even a long suffix needs to retain its first differing characters and extension.
+        return fm.elidedText(QChar(0x2026) + tail, Qt::ElideMiddle, width);
+    }
+
+    // Keep DisplayRole intact for accessibility. Rebuild only on new results,
+    // filter, font or viewport-width changes. Painting is a single row lookup.
+    void prepareTitles()
+    {
+        titles.clear();
+        const auto *model = view->model();
+        if (!model)
+            return;
+        cachedWidth = viewport->width();
+        auto font = view->font();
+        font.setWeight(QFont::DemiBold); // include the highlighted query in the width budget
+        const QFontMetrics fm(font, viewport);
+        const int available = cachedWidth - 8 - textInset - trailingInset;
+        const int sizeWidth = fm.horizontalAdvance(QLocale().formattedDataSize(1023LL * 1024 * 1024)) + 18;
+        sizeColumn = available >= sizeWidth + 18 * fm.averageCharWidth() ? sizeWidth : 0;
+        const int width = qMax(0, available - sizeColumn);
+        QHash<QString, QList<int>> groups;
+        titles.reserve(model->rowCount());
+        for (int row = 0; row < model->rowCount(); ++row) {
+            const auto name = model->index(row, 0).data().toString();
+            const auto title = fm.elidedText(name, Qt::ElideMiddle, width);
+            titles.append(title);
+            if (title != name)
+                groups[title].append(row);
+        }
+        for (const auto &rows : std::as_const(groups)) {
+            if (rows.size() < 2)
+                continue;
+            // In sorted order, only the adjacent distinct names can share the
+            // longest prefix. Identical names in other directories stay alike.
+            QMap<QString, QList<int>> names;
+            for (int row : rows)
+                names[model->index(row, 0).data().toString()].append(row);
+            if (names.size() < 2)
+                continue;
+            int previous = 0;
+            for (auto it = names.cbegin(); it != names.cend(); ++it) {
+                const auto next = std::next(it);
+                const int following = next == names.cend() ? 0 : commonPrefix(it.key(), next.key());
+                const auto title = distinctTitle(it.key(), qMax(previous, following), fm, width);
+                for (int row : it.value())
+                    titles[row] = title;
+                previous = following;
+            }
+        }
     }
 };
 
@@ -283,7 +386,7 @@ public:
         }
         const int rows = model.rowCount();
         const int total = model.allItems().size();
-        if (!finished && total == 0) {
+        if (!finished) {
             count->setText(label("Searching…"));
         } else if (rows == 0) {
             count->setText(label("No results"));
@@ -295,21 +398,26 @@ public:
     }
 
 protected:
-    void resizeEvent(QResizeEvent *event) override
+    bool event(QEvent *event) override
     {
-        QWidget::resizeEvent(event);
-        int space = 40;
-        for (auto *box : {scope, type, date, size})
-            space += box->sizeHint().width() + filters->spacing();
-        const bool wrap = width() < space;
-        if (wrap != wrappedFilters)
-            arrangeFilters(wrap);
+        // A live font or theme change can alter the controls without resizing
+        // the panel. Reserve Clear up front so setting a filter does not move it.
+        if (clear && (event->type() == QEvent::Resize || event->type() == QEvent::LayoutRequest)) {
+            const auto margins = layout()->contentsMargins();
+            int space = margins.left() + margins.right() + clear->sizeHint().width();
+            for (auto *box : {scope, type, date, size})
+                space += box->sizeHint().width() + filters->horizontalSpacing();
+            const bool wrap = width() < space;
+            if (wrap != wrappedFilters)
+                arrangeFilters(wrap);
+        }
+        return QWidget::event(event);
     }
 
 private:
     DolphinSearchResults model;
     QGridLayout *filters;
-    QToolButton *clear;
+    QToolButton *clear = nullptr;
     QWidget *chipRow;
     QList<QToolButton *> chips;
     bool wrappedFilters = false;

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(DolphinDesign VERSION 1.1.0 LANGUAGES C CXX)
+project(DolphinDesign VERSION 1.2.0 LANGUAGES C CXX)
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
     message(FATAL_ERROR "Dolphin Design requires Linux and a native installation of Dolphin.")
@@ -52,6 +52,15 @@ if(BUILD_TESTING)
     add_test(NAME dolphin-smoke COMMAND "${Python3_EXECUTABLE}" -B resources/module/runtime.py
         --probe "$<TARGET_FILE_DIR:layout>" WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
     set_tests_properties(dolphin-smoke PROPERTIES TIMEOUT 25)
+    # Plasma Union is optional. Verify the actual Qt Widgets plugin where installed.
+    find_file(UNION_WIDGETS_PLUGIN UnionWidgetsStyle.so
+        PATHS /usr/lib64 /usr/lib "/usr/lib/${CMAKE_LIBRARY_ARCHITECTURE}"
+        PATH_SUFFIXES qt6/plugins/styles)
+    if(UNION_WIDGETS_PLUGIN)
+        add_test(NAME dolphin-union COMMAND "${Python3_EXECUTABLE}" -B resources/module/runtime.py
+            --probe "$<TARGET_FILE_DIR:layout>" WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+        set_tests_properties(dolphin-union PROPERTIES TIMEOUT 25 ENVIRONMENT "QT_STYLE_OVERRIDE=Union")
+    endif()
     add_test(NAME profile COMMAND "${Python3_EXECUTABLE}" -B tests/profile.py
         "$<TARGET_FILE_DIR:layout>" WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
     set_tests_properties(profile PROPERTIES TIMEOUT 90 SKIP_RETURN_CODE 77)

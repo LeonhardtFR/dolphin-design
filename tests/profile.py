@@ -39,7 +39,7 @@ def main(root, build):
     data = json.loads(manifest.read_text())
     data["libraries"]["dolphin"] = "0" * 64
     manifest.write_text(json.dumps(data))
-    (config / "dolphinrc").write_text("[UiSettings]\nColorScheme=BreezeDark\n")
+    (config / "dolphinrc").write_text("[UiSettings]\nColorScheme=BreezeDark\n[IconsMode]\nMaximumTextLines=4\n")
     (config / "dolphin-favoris.ini").write_text("[General]\npaths=demo\n")
     (config / "dolphin-lecteurs.ini").write_text("[Ouverture]\n")
     sections = config / "dolphin-sections.ini"
@@ -48,6 +48,17 @@ def main(root, build):
     for old, new in (("favoris", "favorites"), ("lecteurs", "drives")):
         assert (config / f"dolphin-{old}.ini").read_bytes() == (config / f"dolphin-{new}.ini").read_bytes()
     assert "favoris=true" in sections.read_text()
+    # An upgrade must not undo changes made in Dolphin between installations.
+    preferences = "[Sidebar]\nexpanded=false\n[Replie]\nfavoris=true\n"
+    sections.write_text(preferences)
+    drives = config / "dolphin-drives.ini"
+    groups = "[CollapsedGroups]\ninternal=true\nnetwork=false\nusb=true\n"
+    drives.write_text(groups)
+    assert "MaximumTextLines=4" in (config / "dolphinrc").read_text()
+    before = (config / "dolphinrc").read_bytes()
+    run(sys.executable, script, "install")
+    assert before == (config / "dolphinrc").read_bytes()
+    assert sections.read_text() == preferences and drives.read_text() == groups
     wrapper = home / ".local/bin/dolphin"
     # Force the launcher to revalidate the simulated update outside the installer.
     (home / "cache/dolphin-design/runtime.json").unlink(missing_ok=True)

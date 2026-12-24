@@ -23,6 +23,8 @@ public:
         connect(this, &QTabBar::currentChanged, native, &QTabWidget::setCurrentIndex);
         connect(this, &QTabBar::tabCloseRequested, native, &QTabWidget::tabCloseRequested);
         connect(this, &QTabBar::tabMoved, this, [this](int from, int to) {
+            if (tabWidths.size() == count())
+                tabWidths.move(from, to);
             if (native)
                 native->tabBar()->moveTab(from, to);
         });
@@ -35,15 +37,15 @@ public:
     {
         if (!native)
             return;
-        bool geometryChanged = widthBudget != budget || compactWidth != compact;
-        widthBudget = budget;
+        bool geometryChanged = compactWidth != compact;
         compactWidth = compact;
         const QSignalBlocker blocker(this);
         while (count() > native->count())
             removeTab(count() - 1);
         for (int i = 0; i < native->count(); ++i) {
-            const auto icon = displayIcon(i);
-            const auto name = displayName(i);
+            const auto location = tabLocation(i);
+            const auto icon = displayIcon(i, location);
+            const auto name = displayName(i, location);
             if (i == count())
                 addTab(icon, name);
             else {
@@ -52,7 +54,8 @@ public:
                 if (tabText(i) != name)
                     setTabText(i, name);
             }
-            const auto tooltip = isComputerTab(i) ? label("This PC") : native->tabToolTip(i);
+            const auto tooltip = location == dolphinComputerUrl() ? label("This PC") :
+                location.toDisplayString(QUrl::PreferLocalFile);
             if (tabToolTip(i) != tooltip)
                 setTabToolTip(i, tooltip);
             if (!tabButton(i, QTabBar::RightSide))
@@ -64,36 +67,57 @@ public:
         setTabVisible(current, true);
         if (currentIndex() != current)
             setCurrentIndex(current);
+        // A very long name should not push all its neighbours out of view.
+        // Measure once, then return any space left over to the clipped titles.
+        QList<int> natural;
+        QList<int> widths;
+        natural.reserve(count());
+        widths.reserve(count());
+        const int readable = qMax(176, textOffset() + closeReserve + 16 * fontMetrics().averageCharWidth());
         int total = 0;
-        for (int i = 0; i < count(); ++i)
-            total += tabSizeHint(i).width();
-        const int available = total > budget ? qMax(0, budget - 38) : budget;
-        int used = tabSizeHint(current).width();
+        for (int i = 0; i < count(); ++i) {
+            const auto metrics = QFontMetrics(titleFont(i));
+            const int title = metrics.horizontalAdvance(visibleTitle(i));
+            natural.append(qMax(minimumTabWidth, textOffset() + title + closeReserve + 2));
+            widths.append(qMin(natural.last(), readable));
+            total += widths.last();
+        }
+        const bool overflow = total > budget && (count() > 2 || (count() == 2 && budget < 2 * minimumTabWidth));
+        const int available = qMax(minimumTabWidth, budget - (overflow ? overflowSpace : 0));
+        if (total > budget) {
+            const int limit = count() == 1 || available < 2 * minimumTabWidth ? available : available / 2;
+            for (int &width : widths)
+                width = qMin(width, limit);
+        }
+        int used = widths.at(current);
         int first = current;
         int last = current;
-        if (total <= budget) {
-            first = 0;
-            last = count() - 1;
-        } else {
-            // Reserve the overflow control once, then fill a contiguous range around the active tab.
-            while (true) {
-                const int before = first > 0 ? tabSizeHint(first - 1).width() : available + 1;
-                const int after = last + 1 < count() ? tabSizeHint(last + 1).width() : available + 1;
-                if (before + used > available && after + used > available)
-                    break;
-                if (before + used <= available && (after + used > available || current - first <= last - current)) {
-                    --first;
-                    used += before;
-                } else {
-                    ++last;
-                    used += after;
-                }
+        // Fill a contiguous range around the active tab.
+        while (true) {
+            const int before = first > 0 ? widths.at(first - 1) : available + 1;
+            const int after = last + 1 < count() ? widths.at(last + 1) : available + 1;
+            if (before + used > available && after + used > available)
+                break;
+            if (before + used <= available && (after + used > available || current - first <= last - current)) {
+                --first;
+                used += before;
+            } else {
+                ++last;
+                used += after;
             }
         }
         hiddenTabs = count() - (last - first + 1);
-        const int occupied = hiddenTabs == 0 ? total : used;
-        if (occupiedWidth != occupied) {
-            occupiedWidth = occupied;
+        const auto expand = [&](int index) {
+            const int extra = qMin(natural.at(index) - widths.at(index), available - used);
+            widths[index] += extra;
+            used += extra;
+        };
+        expand(current);
+        for (int i = first; i <= last && used < available; ++i)
+            expand(i);
+        if (occupiedWidth != used || tabWidths != widths) {
+            occupiedWidth = used;
+            tabWidths = std::move(widths);
             geometryChanged = true;
         }
         for (int i = 0; i < count(); ++i) {
@@ -109,13 +133,15 @@ public:
     }
 
     bool hasOverflow() const { return hiddenTabs > 0; }
+    int extraCount() const { return hiddenTabs; }
+    int preferredHeight() const { return qMax(34, fontMetrics().height() + 16); }
 
     void fitVisibleTabs()
     {
         if (movingTab)
             return;
         for (int index = 0; index < count(); ++index) {
-            if (isTabVisible(index) && !rect().contains(tabRect(index))) {
+            if (isTabVisible(index) && (!rect().contains(tabRect(index)) || tabRect(index).size() != tabSizeHint(index))) {
                 if (auto *layout = parentWidget()->layout())
                     layout->activate();
                 // Reconcile Qt's scroll offset after changing which tabs are visible.
@@ -129,23 +155,19 @@ public:
 
     QSize sizeHint() const override
     {
-        return QSize(occupiedWidth, 34);
+        return QSize(occupiedWidth, preferredHeight());
     }
 
     QSize minimumSizeHint() const override
     {
         // The window must remain free to shrink before the overflow calculation runs.
-        return QSize(0, QTabBar::minimumSizeHint().height());
+        return QSize(0, preferredHeight());
     }
 
 protected:
     QSize tabSizeHint(int index) const override
     {
-        auto hint = QTabBar::tabSizeHint(index);
-        const bool active = index == currentIndex();
-        hint.setWidth(qMin(preferredWidth(index, active), qMax(78, widthBudget - 38)));
-        hint.setHeight(34);
-        return hint;
+        return QSize(tabWidths.value(index, minimumTabWidth), preferredHeight());
     }
 
     QSize minimumTabSizeHint(int index) const override
@@ -164,11 +186,12 @@ protected:
         const auto colors = palette();
         const int hovered = tabAt(mapFromGlobal(QCursor::pos()));
         const bool rtl = layoutDirection() == Qt::RightToLeft;
+        const auto bounds = rect().intersected(parentWidget()->rect().translated(-pos()));
         for (int index = 0; index < count(); ++index) {
             if (!isTabVisible(index))
                 continue;
             const auto tab = tabRect(index);
-            const auto frame = tab.adjusted(rtl ? 4 : 0, 2, rtl ? 0 : -4, -2);
+            const auto frame = tab.intersected(bounds).adjusted(rtl ? 4 : 0, 2, rtl ? 0 : -4, -2);
             if (!event->region().intersects(frame))
                 continue;
             const bool active = index == currentIndex();
@@ -188,16 +211,18 @@ protected:
                 }
                 painter.drawRoundedRect(QRectF(frame).adjusted(.5, .5, -.5, -.5), 9, 9);
             }
-            const bool condensed = isCondensedTab(index);
-            const int iconSize = condensed ? 14 : 16;
-            const QRect icon(frame.left() + (condensed ? 5 : 7),
-                             frame.center().y() - (iconSize - 2) / 2, iconSize, iconSize);
+            const QRect icon(frame.left() + textOffset() - 19, frame.center().y() - 7, 16, 16);
             tabIcon(index).paint(&painter, QStyle::visualRect(layoutDirection(), frame, icon));
+            // Reserve the same trailing area even when the close button is transparent.
+            // Some styles inset the native button farther than the default margin.
             const auto *close = closeButton(index);
-            const int reserved = close ? (rtl ? close->mapTo(this, QPoint(close->width(), 0)).x() - frame.left()
-                                             : frame.right() - close->mapTo(this, QPoint()).x()) : 24;
-            const int tail = condensed ? qMax(20, reserved + 1) : qMax(22, reserved + 3);
-            const QRect textArea = frame.adjusted(condensed ? 21 : 25, 0, -tail, -1);
+            int tail = closeReserve - 4;
+            if (close) {
+                const QRect area(close->mapTo(this, QPoint()), close->size());
+                const auto logical = QStyle::visualRect(layoutDirection(), frame, area);
+                tail = qMax(tail, frame.right() - logical.left() + 4);
+            }
+            const QRect textArea = frame.adjusted(textOffset(), 0, -tail, -1);
             const auto tabFont = titleFont(index);
             painter.setFont(tabFont);
             painter.setPen(colors.color(active || index == hovered ? QPalette::WindowText : QPalette::PlaceholderText));
@@ -368,7 +393,10 @@ private:
     int middleTab = -1;
     int dropTab = -1;
     int hiddenTabs = 0;
-    int widthBudget = 0;
+    static constexpr int overflowSpace = 52 + 4;
+    static constexpr int closeReserve = 32 + 3;
+    static constexpr int minimumTabWidth = 90;
+    QList<int> tabWidths;
     int occupiedWidth = 0;
     bool compactWidth = false;
     QPoint dragStart;
@@ -392,29 +420,17 @@ private:
         return visible;
     }
 
-    bool isCondensedTab(int index) const
+    int textOffset() const
     {
-        return compactWidth && count() > 3 && index != currentIndex();
+        return compactWidth ? 24 : 26;
     }
 
     QFont titleFont(int index) const
     {
         auto result = font();
-        if (index == currentIndex()) {
+        if (index == currentIndex())
             result.setWeight(QFont::DemiBold);
-        } else if (isCondensedTab(index)) {
-            const int pixels = QFontInfo(result).pixelSize();
-            if (pixels > 11)
-                result.setPixelSize(pixels - 1);
-        }
         return result;
-    }
-
-    int preferredWidth(int index, bool active) const
-    {
-        const int titleWidth = QFontMetrics(titleFont(index)).horizontalAdvance(visibleTitle(index));
-        const int chrome = isCondensedTab(index) ? 50 : count() <= 3 ? 62 : 57;
-        return qBound(active ? 91 : 74, titleWidth + chrome, active ? 177 : 127);
     }
 
     QToolButton *closeButton(int index) const
@@ -453,10 +469,45 @@ private:
         });
     }
 
-    QString displayName(int index) const
+    QUrl tabLocation(int index) const
+    {
+        if (!native || index < 0 || index >= native->count())
+            return {};
+        const auto path = native->tabToolTip(index);
+        if (!path.isEmpty())
+            return path.startsWith(QLatin1Char('/')) ? QUrl::fromLocalFile(path) : QUrl(path);
+
+        // Dolphin defers tab tooltips while its own tab bar is hidden. Resolve
+        // the initial URL once per page until the first native URL change.
+        auto *page = native->widget(index);
+        static const auto viewUrl = symbol<QUrl (*)(const void *)>("_ZNK11DolphinView3urlEv");
+        if (!page || !viewUrl)
+            return {};
+        auto location = page->property("dolphinInitialTabUrl").toUrl();
+        if (location.isEmpty()) {
+            QWidget *candidate = nullptr;
+            for (auto *view : page->findChildren<QWidget *>()) {
+                if (!view->inherits("DolphinView"))
+                    continue;
+                candidate = view;
+                if (!view->isHidden())
+                    break;
+            }
+            if (candidate) {
+                location = viewUrl(candidate);
+                if (!location.isEmpty())
+                    page->setProperty("dolphinInitialTabUrl", location);
+            }
+        }
+        return location;
+    }
+
+    QString displayName(int index, const QUrl &url) const
     {
         const auto name = native->tabText(index);
-        const auto url = QUrl(native->tabToolTip(index));
+        if (url.isLocalFile() && url.toLocalFile() == QDir::homePath() &&
+            name.compare(label("Home"), Qt::CaseInsensitive) == 0)
+            return label("Home");
         auto title = name;
         if (url.scheme() != QLatin1String("filenamesearch") ||
             !title.remove(QLatin1Char('&')).startsWith(label("Search")))
@@ -470,31 +521,32 @@ private:
         return QFileInfo(folder).fileName().replace(QLatin1Char('&'), QStringLiteral("&&"));
     }
 
-    QIcon displayIcon(int index)
+    QIcon displayIcon(int index, const QUrl &url)
     {
-        const auto path = native->tabToolTip(index);
-        if (isComputerTab(index))
-            return QIcon::fromTheme(QStringLiteral("computer"));
+        if (url == dolphinComputerUrl())
+            return dolphinSidebarComputerIcon();
+        const auto special = dolphinLocationIcon(url.scheme() == QLatin1String("filenamesearch")
+            ? native->widget(index)->property("dolphinSearchBase").toUrl() : url);
+        if (!special.isNull())
+            return special;
         const auto icon = native->tabIcon(index);
         if (!icon.isNull())
             return icon;
         static const QIcon folder = QIcon::fromTheme(QStringLiteral("folder"));
         static const auto iconFor = symbol<QString (*)(const QUrl &)>("_ZN3KIO14iconNameForUrlERK4QUrl");
-        if (!iconFor || !path.startsWith(QLatin1Char('/')))
+        if (!iconFor || !url.isLocalFile())
             return folder;
+        const auto path = url.toLocalFile();
         if (const auto *stored = locationIcons.object(path))
             return *stored;
-        const auto resolved = QIcon::fromTheme(iconFor(QUrl::fromLocalFile(path)), folder);
+        const auto resolved = QIcon::fromTheme(iconFor(url), folder);
         locationIcons.insert(path, new QIcon(resolved));
         return resolved;
     }
 
     bool isComputerTab(int index) const
     {
-        if (!native || index < 0 || index >= native->count())
-            return false;
-        const auto path = native->tabToolTip(index);
-        return path == dolphinComputerUrl().toLocalFile() || QUrl(path) == dolphinComputerUrl();
+        return tabLocation(index) == dolphinComputerUrl();
     }
 
     void updateCloseButtons()

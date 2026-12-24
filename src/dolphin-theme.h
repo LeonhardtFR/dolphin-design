@@ -15,34 +15,33 @@ QString activeDolphinTheme()
 
 QColor dolphinActiveTabColor(const QPalette &palette)
 {
-    return dolphinMixColor(palette.highlight().color(), palette.link().color(), .18);
+    return dolphinMixColor(palette.highlight().color(), palette.link().color(), .12);
 }
 
 QString dolphinAccentStyle(const QPalette &palette)
 {
     const bool dark = palette.base().color().lightnessF() < .5;
-    const auto accentFill = dolphinMixColor(palette.highlight().color(), palette.link().color(), dark ? .16 : .10);
+    const auto accentFill = dolphinMixColor(palette.highlight().color(), palette.link().color(), dark ? .23 : .12);
     const auto accentHover = dolphinMixColor(accentFill, palette.highlightedText().color(), .105);
     const auto chrome = dolphinMixColor(palette.alternateBase().color(), palette.link().color(), dark ? .025 : .015);
     const auto field = dolphinMixColor(palette.base().color(), palette.button().color(), .16);
-    const auto card = dolphinMixColor(palette.alternateBase().color(), palette.link().color(), dark ? .025 : .018);
+    const auto activeRow = dolphinMixColor(palette.highlight().color(), palette.link().color(), dark ? .07 : .025);
     const auto thumb = dolphinMixColor(palette.alternateBase().color(), palette.text().color(), dark ? .25 : .24);
     const auto tab = dolphinActiveTabColor(palette);
     const auto tabHover = dolphinMixColor(tab, palette.windowText().color(), .11);
     const auto tabPressed = dolphinMixColor(tab, palette.windowText().color(), .20);
     return QStringLiteral(
         "QToolBar#DolphinCommands > QToolButton#DolphinNew:enabled,"
-        "QToolButton#DolphinComputerPlace:checked,"
         "QToolButton#DolphinComputerRail:checked { background: %1; }"
         "QToolBar#DolphinCommands > QToolButton#DolphinNew:enabled:hover { background: %2; }"
         "QToolBar#DolphinTabBand, KToolBar#mainToolBar, QToolBar#DolphinCommands { background: %3; }"
         "KToolBar#mainToolBar KUrlNavigator, KToolBar#mainToolBar QLineEdit#DolphinSearchInput,"
         "KToolBar#mainToolBar QToolButton#DolphinCompactSearch, QWidget#DolphinLocationTrail { background: %4; }"
-        "QPushButton#DolphinComputerCard { background: %5; }"
+        "QWidget#DolphinComputerHeader[active=\"true\"] { background: %5; }"
         "QScrollBar#DolphinSidebarScrollbar::handle:vertical { background: %6; }"
         "QToolButton#DolphinTabClose:hover { background: %7; }"
         "QToolButton#DolphinTabClose:pressed { background: %8; }")
-        .arg(accentFill.name(), accentHover.name(), chrome.name(), field.name(), card.name(), thumb.name(),
+        .arg(accentFill.name(), accentHover.name(), chrome.name(), field.name(), activeRow.name(), thumb.name(),
              tabHover.name(), tabPressed.name());
 }
 
@@ -77,7 +76,8 @@ void refreshDolphinStyle()
         "QToolButton#DolphinRailButton:enabled:checked:hover,"
         "QToolButton#DolphinInspectorTab:enabled:checked:hover { background: %3; }"
         "QToolBar#DolphinCommands > QToolButton:enabled:pressed { background: palette(midlight); }")
-        .arg(tint(QPalette::Window, QPalette::WindowText), tint(QPalette::Button, QPalette::ButtonText),
+        .arg(dolphinMixColor(palette.alternateBase().color(), palette.windowText().color(), .14).name(),
+             tint(QPalette::Button, QPalette::ButtonText),
              tint(QPalette::Highlight, QPalette::HighlightedText));
     paintedPalette = palette;
     qApp->setStyleSheet(base + marker + hover + dolphinAccentStyle(palette));

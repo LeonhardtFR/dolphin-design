@@ -53,7 +53,8 @@ class UpdateTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(prefix="test folder ")
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        self.enterContext(patch.dict(os.environ, {"LD_LIBRARY_PATH": ""}))
+        self.enterContext(patch.dict(os.environ, {"LD_LIBRARY_PATH": "", "XDG_CONFIG_HOME": str(self.root),
+                                                  "QT_STYLE_OVERRIDE": "", "UNION_STYLE_NAME": ""}))
         self.binary = self.root / "dolphin"
         self.lib = self.root / "libQt6Core.so.6"
         for name in (*runtime.MODULES, "style.qss", "runtime.py", "fr.json", self.binary, self.lib):
@@ -82,6 +83,26 @@ class UpdateTests(unittest.TestCase):
         self.check()
         self.libs.assert_called_once()
         self.probe.assert_not_called()
+
+    def test_union_switch_probes_once_per_style(self):
+        with patch.dict(os.environ, {"QT_STYLE_OVERRIDE": "Union"}):
+            self.check()
+            self.check()
+            self.probe.assert_called_once()
+            os.environ["UNION_STYLE_NAME"] = "breeze"
+            self.check()
+            self.assertEqual(self.probe.call_count, 2)
+
+    def test_union_from_kde_settings(self):
+        settings = self.root / "kdeglobals"
+        settings.write_text("[KDE]\nwidgetStyle=Union\n")
+        with patch.object(runtime.shutil, "which", return_value="kreadconfig6"), \
+                patch.object(runtime.subprocess, "check_output", return_value="Union\n"):
+            self.check()
+            self.check()
+            self.probe.assert_called_once()
+            with patch.dict(os.environ, {"QT_STYLE_OVERRIDE": "Breeze"}):
+                self.assertFalse(runtime.union_requested())
 
     def test_patch_update_checked_once(self):
         self.binary.write_bytes(b"version 2")

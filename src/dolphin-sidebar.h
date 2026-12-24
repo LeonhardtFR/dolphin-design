@@ -59,6 +59,9 @@ public:
             if (url.isEmpty())
                 return static_cast<QToolButton *>(nullptr);
             auto *button = railButton(railTools, icon, title);
+            const auto destination = dolphinLocationIcon(url);
+            if (!destination.isNull())
+                button->setIcon(destination);
             buttons->addWidget(button, 0, Qt::AlignHCenter);
             button->setCheckable(true);
             railLinks.append({url, button});
@@ -70,12 +73,15 @@ public:
         };
         auto *computerRail = addLink("computer-symbolic", "This PC", dolphinComputerUrl());
         computerRail->setObjectName(QStringLiteral("DolphinComputerRail"));
+        computerRail->setIcon(dolphinSidebarComputerIcon());
         auto *star = railButton(railTools, "starred-symbolic", "Favorites");
         auto *menu = new QMenu(star);
         connect(menu, &QMenu::aboutToShow, this, [menu, favorites, open] {
             menu->clear();
             for (const auto &path : favorites()) {
-                auto *item = menu->addAction(QIcon::fromTheme(QStringLiteral("folder")), QFileInfo(path).fileName());
+                const auto icon = dolphinLocationIcon(QUrl::fromLocalFile(path));
+                auto *item = menu->addAction(icon.isNull() ? QIcon::fromTheme(QStringLiteral("folder")) : icon,
+                                             path == QDir::homePath() ? label("Home") : QFileInfo(path).fileName());
                 item->setToolTip(path);
                 connect(item, &QAction::triggered, menu, [open, path] { open(QUrl::fromLocalFile(path)); });
             }
@@ -105,12 +111,26 @@ public:
         footerLayout->addWidget(railToggle);
         footerLayout->addStretch(1);
         navigationLayout->addWidget(footer);
+        QSettings prefs(settingsPath(), QSettings::IniFormat);
+        const auto preference = prefs.value(QStringLiteral("Sidebar/expanded"));
+        if (preference.isValid())
+            expandedOverride = preference.toBool();
         updateRailToggle();
         connect(railToggle, &QToolButton::clicked, this, [this, dock, update] {
             if (dock->isHidden())
                 dock->show();
-            else
-                expandedOverride = railVisible;
+            else {
+                // A manual choice survives resize and restart. Return to automatic
+                // sizing when the user selects the mode suggested at this width.
+                QSettings prefs(settingsPath(), QSettings::IniFormat);
+                if (railVisible != automaticRail.value_or(false)) {
+                    expandedOverride.reset();
+                    prefs.remove(QStringLiteral("Sidebar/expanded"));
+                } else {
+                    expandedOverride = railVisible;
+                    prefs.setValue(QStringLiteral("Sidebar/expanded"), railVisible);
+                }
+            }
             update();
         });
         dock->setWidget(navigation);
@@ -131,9 +151,27 @@ public:
         schedule();
     }
 
-    bool useRail(bool narrow)
+    int preferredWidth() const
     {
-        const bool compact = !expandedOverride.value_or(!narrow);
+        // Leave the full label visible even while the header controls are shown.
+        int width = qMax(194, original->fontMetrics().horizontalAdvance(label("Downloads")) + 60);
+        for (auto *section : sections) {
+            if (section->frame->isHidden() || section->title->isHidden())
+                continue;
+            const auto *title = section->title;
+            const int controls = section->heading->count() - 1;
+            const auto caption = title->text().remove(QLatin1Char('&'));
+            width = qMax(width, title->fontMetrics().horizontalAdvance(caption) + 52 + controls * 29);
+        }
+        return qMin(width, 300);
+    }
+
+    bool useRail(int width, int preferred)
+    {
+        const int room = width - preferred;
+        if (!automaticRail || room < 410 || room >= 480)
+            automaticRail = room < 445;
+        const bool compact = !expandedOverride.value_or(!*automaticRail);
         if (compact != railVisible) {
             railVisible = compact;
             scroll->setVisible(!compact);
@@ -184,7 +222,7 @@ public:
             for (const auto &[link, button] : railLinks)
                 button->setChecked(location == link);
             if (computerPlace)
-                computerPlace->setChecked(location == dolphinComputerUrl());
+                syncComputerHeader();
             if (driveTree)
                 driveTree->syncLocation(location);
             for (auto *section : sections) {
@@ -229,9 +267,18 @@ protected:
         }
         const QString id = grip ? grip->property("dolphinSection").toString() : QString();
         if (id.isEmpty()) {
-            if ((event->type() == QEvent::Resize || event->type() == QEvent::Show) &&
-                watched->property("dolphinSectionViewport").toBool())
+            const auto type = event->type();
+            if ((type == QEvent::Resize || type == QEvent::Show || type == QEvent::StyleChange)
+                && watched->property("dolphinSectionViewport").toBool()) {
+                // Union can restore its own opaque base when polishing a list.
+                // Let the Places panel behind it supply the common sidebar color.
+                if (type != QEvent::Resize && watched != scroll->viewport()) {
+                    auto *viewport = static_cast<QWidget *>(watched);
+                    viewport->setAutoFillBackground(false);
+                    viewport->setAttribute(Qt::WA_StyledBackground, false);
+                }
                 schedule();
+            }
             return QObject::eventFilter(watched, event);
         }
 
@@ -309,11 +356,68 @@ protected:
     }
 
 private:
+    // Keep the icon aligned with the tree independently of the QStyle's
+    // icon/text insets. The style still supplies the keyboard focus frame.
+    class ComputerButton final : public QToolButton
+    {
+    public:
+        using QToolButton::QToolButton;
+
+        QSize sizeHint() const override
+        {
+            const auto size = fontMetrics().size(Qt::TextSingleLine | Qt::TextShowMnemonic, text());
+            return QSize(32 + size.width(), qMax(35, size.height() + 14));
+        }
+
+    protected:
+        void paintEvent(QPaintEvent *) override
+        {
+            QStyleOptionToolButton option;
+            initStyleOption(&option);
+            option.text.clear();
+            option.icon = {};
+            QPainter painter(this);
+            style()->drawComplexControl(QStyle::CC_ToolButton, &option, &painter, this);
+            const auto direction = layoutDirection();
+            const auto iconRect = QStyle::visualRect(direction, rect(), QRect(1, (height() - 18) / 2, 18, 18));
+            icon().paint(&painter, iconRect);
+            const auto area = QStyle::visualRect(direction, rect(), rect().adjusted(27, 0, -3, 0));
+            painter.setPen(isChecked() ? palette().highlightedText().color() : palette().windowText().color());
+            // KDE may add a keyboard mnemonic after the button is shown.
+            int flags = QStyle::visualAlignment(direction, Qt::AlignLeading | Qt::AlignVCenter);
+            flags |= Qt::TextSingleLine | Qt::TextShowMnemonic;
+            if (!style()->styleHint(QStyle::SH_UnderlineShortcut, &option, this))
+                flags |= Qt::TextHideMnemonic;
+            painter.drawText(area, flags, fontMetrics().elidedText(text(), Qt::ElideRight, area.width(), flags));
+        }
+    };
+
+    class ComputerGrip final : public QToolButton
+    {
+    public:
+        using QToolButton::QToolButton;
+
+    protected:
+        void paintEvent(QPaintEvent *event) override
+        {
+            QToolButton::paintEvent(event);
+            QPainter painter(this);
+            painter.setRenderHint(QPainter::Antialiasing);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(underMouse() || hasFocus() ? palette().windowText() : palette().placeholderText());
+            painter.translate(QRectF(rect()).center());
+            for (const int x : {-2, 2})
+                for (const int y : {-5, 0, 5})
+                    painter.drawEllipse(QPointF(x, y), 1.15, 1.15);
+        }
+    };
+
     QMultiHash<QWidget *, QToolButton *> headerControls;
     QWidget *railTools = nullptr;
     QToolButton *railToggle = nullptr;
     QList<QPair<QUrl, QToolButton *>> railLinks;
     std::optional<bool> expandedOverride;
+    std::optional<bool> automaticRail;
     bool railVisible = false;
 
     void updateRailToggle()
@@ -347,7 +451,7 @@ private:
         QWidget *frame;
         QVBoxLayout *layout;
         QHBoxLayout *heading;
-        QLabel *title;
+        QPushButton *title;
         QToolButton *toggle;
         KFilePlacesView *view = nullptr;
         QWidget *sectionRows = nullptr;
@@ -361,6 +465,7 @@ private:
     QMap<QString, Section *> sections;
     QPointer<DolphinDriveTree> driveTree;
     QPointer<QToolButton> computerPlace;
+    QFrame *computerSeparator = nullptr;
     QTimer groupTimer;
     QTimer autoScroll;
     QLabel *const ghost;
@@ -439,12 +544,13 @@ private:
         auto *heading = new QHBoxLayout(header);
         heading->setContentsMargins(9, 0, 3, 0);
         heading->setSpacing(3);
-        auto *grip = new QToolButton(header);
+        auto *grip = id == computerId() ? new ComputerGrip(header) : new QToolButton(header);
         grip->setObjectName(QStringLiteral("DolphinSectionGrip"));
         grip->setProperty("dolphinSection", id);
-        grip->setIcon(QIcon::fromTheme(QStringLiteral("drag-handle-symbolic")));
+        if (id != computerId())
+            grip->setIcon(QIcon::fromTheme(QStringLiteral("drag-handle-symbolic")));
         grip->setIconSize(QSize(14, 14));
-        grip->setFixedSize(21, 25);
+        grip->setFixedSize(26, 26);
         grip->setAutoRaise(true);
         grip->setFocusPolicy(Qt::StrongFocus);
         grip->setCursor(Qt::OpenHandCursor);
@@ -461,7 +567,11 @@ private:
             if (selected == up || selected == down)
                 moveStep(id, selected == up ? -1 : 1);
         });
-        auto *title = new QLabel(text, header);
+        auto *title = new QPushButton(text, header);
+        title->setFlat(true);
+        title->setCursor(Qt::PointingHandCursor);
+        title->setFocusPolicy(Qt::StrongFocus);
+        title->setMinimumHeight(26);
         title->setObjectName(QStringLiteral("DolphinSectionTitle"));
         title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         title->setToolTip(text);
@@ -470,9 +580,10 @@ private:
         auto *toggle = new QToolButton(header);
         toggle->setObjectName(QStringLiteral("DolphinSectionToggle"));
         toggle->setIconSize(QSize(12, 12));
-        toggle->setFixedSize(21, 25);
+        toggle->setFixedSize(26, 26);
         toggle->setAutoRaise(true);
-        toggle->setFocusPolicy(Qt::StrongFocus);
+        toggle->setFocusPolicy(id == computerId() ? Qt::StrongFocus : Qt::ClickFocus);
+        connect(title, &QPushButton::clicked, toggle, &QToolButton::click);
         toggle->setCheckable(true);
         heading->addWidget(toggle);
         revealOnInteraction(header, grip);
@@ -494,8 +605,8 @@ private:
             QWidget *focus = QApplication::focusWidget();
             describeToggle(section);
             updateSectionPresentation(section);
-            if (focus == section->toggle)
-                section->toggle->setFocus(Qt::OtherFocusReason);
+            if (focus == section->toggle || focus == section->title)
+                focus->setFocus(Qt::OtherFocusReason);
             schedule();
         });
         sections.insert(id, section);
@@ -545,33 +656,65 @@ private:
         updateSectionPresentation(section);
     }
 
+    void syncComputerHeader()
+    {
+        const bool active = location == dolphinComputerUrl();
+        computerPlace->setChecked(active);
+        auto *header = computerPlace->parentWidget();
+        if (header->property("active").toBool() == active)
+            return;
+        header->setProperty("active", active);
+        header->style()->unpolish(header);
+        header->style()->polish(header);
+        header->update();
+    }
+
     void addComputer(DolphinDriveAction open, DolphinDriveAction newTab)
     {
         auto *section = createSection(computerId(), label("This PC"));
         auto *header = section->title->parentWidget();
+        header->setObjectName(QStringLiteral("DolphinComputerHeader"));
+        header->setProperty("active", false);
+        header->setAttribute(Qt::WA_StyledBackground);
+        header->setAttribute(Qt::WA_Hover);
+        header->setMinimumHeight(35);
         auto *heading = section->heading;
+        // The 26 px toggle centres at x=15. Its neighbour starts at x=28,
+        // one pixel before the icon. The tree keeps the same full-width origin.
         heading->setContentsMargins(2, 0, 3, 0);
+        heading->setSpacing(0);
         heading->removeWidget(section->toggle);
         heading->insertWidget(0, section->toggle);
         section->title->hide();
 
-        computerPlace = railButton(header, "computer-symbolic", "This PC");
+        computerPlace = new ComputerButton(header);
         computerPlace->setObjectName(QStringLiteral("DolphinComputerPlace"));
+        computerPlace->setAutoRaise(true);
+        computerPlace->setIcon(dolphinSidebarComputerIcon());
+        computerPlace->setIconSize(QSize(18, 18));
         computerPlace->setText(label("This PC"));
+        computerPlace->setToolTip(computerPlace->text());
+        computerPlace->setAccessibleName(computerPlace->text());
+        computerPlace->setFocusPolicy(Qt::StrongFocus);
         computerPlace->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-        computerPlace->setFixedHeight(31);
-        computerPlace->setMinimumWidth(0);
-        computerPlace->setMaximumWidth(QWIDGETSIZE_MAX);
-        computerPlace->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        computerPlace->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
         computerPlace->setCheckable(true);
         heading->insertWidget(1, computerPlace, 1);
         connect(computerPlace, &QToolButton::clicked, this, [this, open] {
             open(dolphinComputerUrl());
-            computerPlace->setChecked(location == dolphinComputerUrl());
+            syncComputerHeader();
         });
+        QWidget::setTabOrder(section->toggle, computerPlace);
+        QWidget::setTabOrder(computerPlace, headerControls.value(header));
         driveTree = new DolphinDriveTree(original->model(), std::move(open), std::move(newTab), section->frame);
         section->sectionRows = driveTree;
         section->layout->addWidget(driveTree);
+        section->layout->setContentsMargins(0, 0, 0, 6);
+        section->layout->addSpacing(6);
+        computerSeparator = new QFrame(section->frame);
+        computerSeparator->setObjectName(QStringLiteral("DolphinComputerSeparator"));
+        computerSeparator->setFixedHeight(1);
+        section->layout->addWidget(computerSeparator);
         updateSectionPresentation(section);
         section->frame->show();
         arrange();
@@ -581,7 +724,9 @@ private:
     {
         section->toggle->setIcon(QIcon::fromTheme(QString::fromLatin1(section->collapsed ?
             "arrow-right-symbolic" : "arrow-down-symbolic")));
-        const auto text = label(section->collapsed ? "Expand %1" : "Collapse %1").arg(section->title->text());
+        const auto text = label(section->collapsed ? "Expand %1" : "Collapse %1").arg(section->title->text().remove(QLatin1Char('&')));
+        section->title->setAccessibleName(text);
+        section->title->setToolTip(text);
         section->toggle->setToolTip(text);
         section->toggle->setAccessibleName(text);
     }
@@ -682,6 +827,14 @@ private:
         }
         if (rearrange)
             arrange();
+        else
+            updateComputerSeparator();
+    }
+
+    void updateComputerSeparator()
+    {
+        const auto visible = visibleIds();
+        computerSeparator->setVisible(!visible.isEmpty() && visible.constLast() != computerId());
     }
 
     void arrange()
@@ -693,6 +846,7 @@ private:
                 layout->insertWidget(position++, section->frame);
             }
         }
+        updateComputerSeparator();
     }
 
     QStringList visibleIds() const

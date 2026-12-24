@@ -3,7 +3,6 @@ struct DolphinDrive {
 
     Kind kind;
     QString name;
-    QIcon icon;
     QUrl root;
     QPersistentModelIndex index;
     QString details;
@@ -11,16 +10,67 @@ struct DolphinDrive {
     bool needsMount;
 };
 
-QColor dolphinDriveInk(DolphinDrive::Kind kind, const QPalette &palette)
+// These SVGs are shared by tabs, the compact rail, the tree and the drive list.
+// Load from our own icon directory even if the user chose another icon theme.
+QIcon dolphinDeviceIcon(const char *name, const char *fallback)
 {
-    const bool dark = palette.base().color().lightnessF() < .5;
-    switch (kind) {
-    case DolphinDrive::System: return QColor(dark ? "#95c1ff" : "#2a568e");
-    case DolphinDrive::Local: return QColor(dark ? "#7cdec4" : "#176453");
-    case DolphinDrive::Network: return QColor(dark ? "#cfb3fc" : "#68428b");
-    case DolphinDrive::Removable: return QColor(dark ? "#f0be74" : "#7c4c0a");
+    const auto path = QStandardPaths::locate(QStandardPaths::GenericDataLocation,
+        QStringLiteral("icons/DolphinColorIcons/scalable/places/dolphin-%1.svg").arg(QString::fromLatin1(name)));
+    if (!path.isEmpty()) {
+        QIcon icon(path);
+        if (!icon.pixmap(18, 18).isNull())
+            return icon;
     }
-    return palette.text().color();
+    return QIcon::fromTheme(QString::fromLatin1(fallback), QIcon::fromTheme(QStringLiteral("drive-harddisk")));
+}
+
+QIcon dolphinSidebarComputerIcon()
+{
+    static const auto computer = dolphinDeviceIcon("computer", "computer");
+    return computer;
+}
+
+QIcon dolphinSidebarDriveIcon(const DolphinDrive &drive)
+{
+    static const std::array<QIcon, 4> icons{
+        dolphinDeviceIcon("system", "drive-harddisk"),
+        dolphinDeviceIcon("disk", "drive-harddisk"),
+        dolphinDeviceIcon("network", "network-server"),
+        dolphinDeviceIcon("usb", "drive-removable-media-usb")
+    };
+    return icons[drive.kind];
+}
+
+QString dolphinDriveLocation(const QUrl &url)
+{
+    return url.toDisplayString(QUrl::PreferLocalFile | QUrl::RemoveUserInfo | QUrl::RemoveQuery | QUrl::RemoveFragment);
+}
+
+QString dolphinDriveName(const QModelIndex &item, const QUrl &url, DolphinDrive::Kind kind, const QStorageInfo &storage)
+{
+    const auto usable = [](const QString &name) {
+        return !name.isEmpty() && !QDir::isAbsolutePath(name) && !name.contains(QLatin1String("://")) &&
+               !name.startsWith(QLatin1String("StorageVolume (")) && name != QLatin1String("StorageVolume");
+    };
+    const auto display = item.data(Qt::DisplayRole).toString().trimmed();
+    if (usable(display))
+        return display;
+    const auto volume = storage.name().trimmed();
+    if (usable(volume))
+        return volume;
+    if (!url.path().startsWith(QLatin1String("/dev/")) && (url.isLocalFile() || kind == DolphinDrive::Network)) {
+        auto leaf = url.adjusted(QUrl::StripTrailingSlash).fileName().trimmed();
+        if (usable(leaf)) {
+            if (leaf == QLatin1String("nfs") || leaf == QLatin1String("smb"))
+                return leaf.toUpper();
+            leaf.replace(QLatin1Char('_'), QLatin1Char(' '));
+            leaf[0] = leaf.at(0).toUpper();
+            return leaf;
+        }
+    }
+    if (kind == DolphinDrive::Network)
+        return url.host().isEmpty() ? label("Network share") : url.host();
+    return label(kind == DolphinDrive::Removable ? "USB drive" : "Local drive");
 }
 
 QByteArray physicalVolume(const QStorageInfo &storage)
@@ -71,7 +121,7 @@ QList<DolphinDrive> dolphinDriveEntries(const QAbstractItemModel *model)
         }
     }
     const auto systemUrl = QUrl::fromLocalFile(QDir::homePath());
-    entries.append({DolphinDrive::System, label("System drive"), QIcon::fromTheme(QStringLiteral("drive-harddisk")),
+    entries.append({DolphinDrive::System, label("System drive"),
                     systemUrl, {}, label("Free space unavailable"), systemStorage, false});
     QSet<QUrl> listedUrls{rootUrl, systemUrl};
     QSet<QByteArray> listedVolumes;
@@ -101,24 +151,12 @@ QList<DolphinDrive> dolphinDriveEntries(const QAbstractItemModel *model)
                 listedVolumes.insert(volume);
             if (!needsMount)
                 listedUrls.insert(url);
-            auto name = item.data(Qt::DisplayRole).toString().trimmed();
-            if (name.isEmpty())
-                name = storage.name().trimmed();
-            if (name.isEmpty())
-                name = label(removable ? "Removable drive" : "Local drive");
-            const auto fallback = QIcon::fromTheme(QStringLiteral("drive-harddisk"));
-            auto icon = item.data(Qt::DecorationRole).value<QIcon>();
-            if (removable)
-                icon = QIcon::fromTheme(QStringLiteral("drive-removable-media-usb"), fallback);
-            else if (icon.isNull())
-                icon = fallback;
             const auto fileSystem = storage.fileSystemType();
             const auto networkMount = fileSystem == "cifs" || fileSystem == "smb3" || fileSystem == "nfs" ||
                 fileSystem == "nfs4" || fileSystem == "fuse.sshfs" || fileSystem == "davfs";
-            if (networkMount)
-                icon = QIcon::fromTheme(QStringLiteral("network-server"), fallback);
             const auto kind = networkMount ? DolphinDrive::Network : removable ? DolphinDrive::Removable : DolphinDrive::Local;
-            entries.append({kind, name, icon, url, item,
+            const auto name = dolphinDriveName(item, url, kind, storage);
+            entries.append({kind, name, url, item,
                             label(needsMount ? "Not mounted" : "Free space unavailable"), storage, needsMount});
         }
         QSet<QUrl> URLs;
@@ -128,12 +166,11 @@ QList<DolphinDrive> dolphinDriveEntries(const QAbstractItemModel *model)
                 (url.host().isEmpty() && (url.path().isEmpty() || url.path() == QLatin1String("/"))))
                 continue;
             URLs.insert(url);
-            const auto scheme = url.scheme().toUpper();
-            const auto icon = QIcon::fromTheme(QStringLiteral("network-server"), QIcon::fromTheme(QStringLiteral("folder-remote")));
-            const auto name = item.data(Qt::DisplayRole).toString().trimmed();
-            entries.append({DolphinDrive::Network,
-                            name.isEmpty() ? url.toDisplayString(QUrl::RemoveUserInfo | QUrl::RemoveQuery) : name,
-                            icon, url.adjusted(QUrl::StripTrailingSlash), item, label("%1 share").arg(scheme), {}, false});
+            const auto name = dolphinDriveName(item, url, DolphinDrive::Network, {});
+            auto details = url.isLocalFile() ? label("Network share") : label("%1 share").arg(url.scheme().toUpper());
+            if (!url.host().isEmpty() && url.host() != name)
+                details += QStringLiteral(" · ") + url.host();
+            entries.append({DolphinDrive::Network, name, url.adjusted(QUrl::StripTrailingSlash), item, details, {}, false});
         }
     }
     return entries;
@@ -356,7 +393,7 @@ void editDolphinDrive(const DolphinDrive &drive, QWidget *parent)
     font.setBold(true);
     heading->setFont(font);
     layout->addWidget(heading);
-    const auto defaultPath = drive.root.toDisplayString(QUrl::PreferLocalFile | QUrl::RemoveUserInfo);
+    const auto defaultPath = dolphinDriveLocation(drive.root);
     const auto defaultName = drive.kind == DolphinDrive::System ? label("Home") :
         drive.kind == DolphinDrive::Network ? label("Share root") : label("Drive root");
     auto *standard = new QLabel(label("Default: %1").arg(defaultName), dialog);

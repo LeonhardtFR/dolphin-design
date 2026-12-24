@@ -23,46 +23,26 @@ class DolphinComputerBadge final : public QWidget
 {
 public:
     DolphinComputerBadge(const DolphinDrive &source, QWidget *parent)
-        : QWidget(parent), glyph(source.icon), kind(source.kind)
+        : QWidget(parent), glyph(dolphinSidebarDriveIcon(source))
     {
-        setFixedSize(38, 38);
+        setFixedSize(36, 36);
     }
 
 protected:
     void paintEvent(QPaintEvent *) override
     {
-        const auto ink = dolphinDriveInk(kind, palette());
-        auto tile = ink;
-        tile.setAlpha(49);
-        QPainter background(this);
-        background.setRenderHint(QPainter::Antialiasing);
-        background.setPen(Qt::NoPen);
-        background.setBrush(tile);
-        background.drawRoundedRect(rect(), 9, 9);
-        const QSize iconSize(20, 20);
-        auto pixmap = glyph.pixmap(iconSize, devicePixelRatioF());
-        if (pixmap.isNull())
-            pixmap = QIcon::fromTheme(QStringLiteral("drive-harddisk")).pixmap(iconSize, devicePixelRatioF());
-        if (pixmap.isNull())
-            return;
-        const auto size = pixmap.deviceIndependentSize();
-        {
-            QPainter tint(&pixmap);
-            tint.setCompositionMode(QPainter::CompositionMode_SourceIn);
-            tint.fillRect(QRectF(QPointF(), size), ink);
-        }
-        background.drawPixmap(QPointF((width() - size.width()) / 2., (height() - size.height()) / 2.), pixmap);
+        QPainter painter(this);
+        glyph.paint(&painter, rect());
     }
 
 private:
     const QIcon glyph;
-    const DolphinDrive::Kind kind;
 };
 
 class DolphinComputerMeter final : public QProgressBar
 {
 public:
-    DolphinComputerMeter(DolphinDrive::Kind kind, QWidget *parent) : QProgressBar(parent), kind(kind) {}
+    using QProgressBar::QProgressBar;
 
 protected:
     void paintEvent(QPaintEvent *) override
@@ -70,18 +50,15 @@ protected:
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setPen(Qt::NoPen);
-        painter.setBrush(palette().base());
+        painter.setBrush(dolphinMixColor(palette().base().color(), palette().text().color(), .16));
         painter.drawRoundedRect(rect(), height() / 2., height() / 2.);
         if (value() > 0) {
             const auto used = qBound(3., width() * value() / qreal(maximum()), qreal(qMax(3, width())));
-            painter.setBrush(dolphinDriveInk(kind, palette()));
+            painter.setBrush(palette().link());
             const auto x = isRightToLeft() ? width() - used : 0.;
             painter.drawRoundedRect(QRectF(x, 0, used, height()), height() / 2., height() / 2.);
         }
     }
-
-private:
-    const DolphinDrive::Kind kind;
 };
 
 class DolphinComputerView final : public QScrollArea
@@ -98,8 +75,8 @@ public:
         auto *page = new QWidget;
         page->setObjectName(QStringLiteral("DolphinComputerPage"));
         auto *body = new QVBoxLayout(page);
-        body->setContentsMargins(20, 19, 20, 18);
-        body->setSpacing(21);
+        body->setContentsMargins(16, 16, 16, 12);
+        body->setSpacing(15);
         drives = addSection(body, "Internal drives");
         networks = addSection(body, "Network drives");
         removable = addSection(body, "USB drives");
@@ -146,13 +123,16 @@ protected:
         arrange();
     }
 
+    void changeEvent(QEvent *event) override
+    {
+        QScrollArea::changeEvent(event);
+        if (event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange)
+            QTimer::singleShot(0, this, [this] { arrange(); });
+    }
+
 private:
     struct Card {
         QPushButton *button;
-        QGridLayout *layout;
-        QWidget *heading;
-        QWidget *summary;
-        QWidget *menuCell;
         QToolButton *options;
     };
 
@@ -160,6 +140,7 @@ private:
         QWidget *group = nullptr;
         QGridLayout *grid = nullptr;
         QList<Card> cards;
+        int columns = 0;
     };
 
     const QPointer<QAbstractItemModel> model;
@@ -169,21 +150,20 @@ private:
     Section drives;
     Section networks;
     Section removable;
-    int columns = 0;
-    int tileWidth = 0;
 
     static Section addSection(QVBoxLayout *body, const char *name)
     {
         auto *group = new QWidget(body->parentWidget());
         auto *section = new QVBoxLayout(group);
         section->setContentsMargins(0, 0, 0, 0);
-        section->setSpacing(9);
+        section->setSpacing(4);
         auto *heading = new QLabel(label(name), group);
         heading->setObjectName(QStringLiteral("DolphinComputerHeading"));
         section->addWidget(heading);
         auto *grid = new QGridLayout;
         grid->setContentsMargins(0, 0, 0, 0);
-        grid->setSpacing(10);
+        grid->setHorizontalSpacing(18);
+        grid->setVerticalSpacing(2);
         section->addLayout(grid);
         body->addWidget(group);
         return {group, grid, {}};
@@ -196,6 +176,7 @@ private:
             delete item;
         }
         section.cards.clear();
+        section.columns = 0;
     }
 
     void addCard(Section &section, const DolphinDrive &drive)
@@ -206,80 +187,69 @@ private:
         auto details = drive.details;
         auto *button = new QPushButton(section.group);
         button->setObjectName(QStringLiteral("DolphinComputerCard"));
-        button->setProperty("computerLocation", url.toDisplayString(QUrl::PreferLocalFile | QUrl::RemoveUserInfo));
+        const auto location = dolphinDriveLocation(url);
+        button->setProperty("computerLocation", location);
         button->setAccessibleName(name);
-        button->setToolTip(url.isLocalFile() ? url.toLocalFile() : name);
         button->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
-        auto *layout = new QGridLayout(button);
-        layout->setContentsMargins(12, 11, 10, 11);
-        layout->setHorizontalSpacing(10);
-        layout->setVerticalSpacing(9);
-        auto *heading = new QWidget(button);
-        heading->setMinimumHeight(38);
-        heading->setAttribute(Qt::WA_TransparentForMouseEvents);
-        auto *headingRow = new QHBoxLayout(heading);
-        headingRow->setContentsMargins(0, 0, 0, 0);
-        headingRow->setSpacing(10);
-        headingRow->addWidget(new DolphinComputerBadge(drive, heading));
-
-        auto *headingText = new QVBoxLayout;
-        headingText->setContentsMargins(0, 0, 0, 0);
-        headingText->setSpacing(3);
-        headingText->setAlignment(Qt::AlignVCenter);
-        auto *title = new DolphinElidedLabel(Qt::ElideRight, heading);
+        auto *row = new QHBoxLayout(button);
+        row->setContentsMargins(7, 7, 7, 7);
+        row->setSpacing(12);
+        button->setMinimumHeight(57);
+        auto *icon = new DolphinComputerBadge(drive, button);
+        icon->setAttribute(Qt::WA_TransparentForMouseEvents);
+        row->addWidget(icon);
+        auto *text = new QVBoxLayout;
+        text->setSpacing(4);
+        text->setAlignment(Qt::AlignVCenter);
+        row->addLayout(text, 1);
+        auto *title = new DolphinElidedLabel(Qt::ElideRight, button);
         title->setObjectName(QStringLiteral("DolphinComputerTitle"));
+        title->setAttribute(Qt::WA_TransparentForMouseEvents);
         title->setText(name);
-        headingText->addWidget(title);
-        headingRow->addLayout(headingText, 1);
-
+        text->addWidget(title);
         const auto total = storage.bytesTotal();
         const bool hasCapacity = storage.isReady() && total > 0 && storage.bytesAvailable() >= 0;
-        QWidget *summary = nullptr;
         if (hasCapacity) {
-            summary = new QWidget(button);
-            summary->setAttribute(Qt::WA_TransparentForMouseEvents);
-            auto *information = new QVBoxLayout(summary);
-            information->setContentsMargins(0, 0, 0, 0);
-            information->setSpacing(5);
             const auto available = qBound<qint64>(0, storage.bytesAvailable(), total);
-            auto *meter = new DolphinComputerMeter(drive.kind, summary);
+            auto *meter = new DolphinComputerMeter(button);
+            meter->setAttribute(Qt::WA_TransparentForMouseEvents);
             meter->setRange(0, 1000);
             meter->setValue(qRound(1000. * (total - available) / total));
             meter->setTextVisible(false);
-            meter->setFixedHeight(6);
+            meter->setFixedHeight(4);
             meter->setAccessibleName(label("Used space"));
             meter->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-            information->addWidget(meter);
+            text->addWidget(meter);
             const auto locale = QLocale();
-            const auto freeText = locale.formattedDataSize(available, 2);
-            const auto totalText = locale.formattedDataSize(total, 2);
-            details = label("%1 free of %2").arg(freeText, totalText);
-            auto *capacity = new DolphinElidedLabel(Qt::ElideRight, summary);
-            capacity->setObjectName(QStringLiteral("DolphinComputerFree"));
-            capacity->setText(details);
-            information->addWidget(capacity);
-        } else {
-            auto *description = new DolphinElidedLabel(Qt::ElideRight, heading);
-            description->setObjectName(QStringLiteral("DolphinComputerDescription"));
-            description->setText(details);
-            headingText->addWidget(description);
+            const auto quantity = [&locale](qint64 bytes) {
+                return locale.formattedDataSize(bytes, 2).replace(QLatin1Char(' '), QChar::Nbsp);
+            };
+            details = label("%1 free of %2").arg(quantity(available), quantity(total));
         }
-        auto *menuCell = new QWidget(button);
-        menuCell->setFixedSize(29, 38);
-        auto *menuLayout = new QHBoxLayout(menuCell);
-        menuLayout->setContentsMargins(0, 0, 0, 0);
-        auto *options = new QToolButton(menuCell);
+        // Keep both numbers and units readable when a large font meets a narrow pane.
+        auto *caption = new QLabel(button);
+        caption->setObjectName(hasCapacity ? QStringLiteral("DolphinComputerFree") : QStringLiteral("DolphinComputerDescription"));
+        caption->setAttribute(Qt::WA_TransparentForMouseEvents);
+        caption->setTextFormat(Qt::PlainText);
+        caption->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        caption->setWordWrap(true);
+        caption->setText(details);
+        text->addWidget(caption);
+        auto *options = new QToolButton(button);
         options->setObjectName(QStringLiteral("DolphinComputerOptions"));
         options->setIcon(QIcon::fromTheme(QStringLiteral("view-more-horizontal-symbolic")));
+        if (options->icon().isNull())
+            options->setText(QStringLiteral("…"));
         options->setIconSize(QSize(16, 16));
         options->setFixedSize(29, 29);
         options->setFocusPolicy(Qt::StrongFocus);
         options->setAutoRaise(true);
-        menuLayout->addWidget(options, 0, Qt::AlignCenter);
+        row->addWidget(options, 0, Qt::AlignVCenter);
         options->setAccessibleName(label("Options for %1").arg(name));
         options->setToolTip(options->accessibleName());
         button->setAccessibleDescription(details);
-        section.cards.append({button, layout, heading, summary, menuCell, options});
+        button->setToolTip(location.isEmpty() ? name : name + QLatin1Char('\n') + location);
+        section.cards.append({button, options});
         connect(button, &QPushButton::clicked, this, [this, drive] {
             openDolphinDrive(drive, this, [this](const QUrl &target) {
                 if (isVisible())
@@ -314,7 +284,6 @@ private:
             empty->setWordWrap(true);
             networks.grid->addWidget(empty, 0, 0);
         }
-        columns = 0;
         arrange();
         if (!focusName.isEmpty()) {
             for (const auto &card : drives.cards + networks.cards + removable.cards) {
@@ -328,46 +297,27 @@ private:
 
     void arrange()
     {
-        if (!drives.grid || !networks.grid || !removable.grid)
+        if (!widget() || !drives.grid || !networks.grid || !removable.grid)
             return;
-        constexpr int pageInsets = 40;
-        constexpr int gap = 10;
-        const int room = qMax(1, viewport()->width() - pageInsets);
-        const int next = room >= 890 ? 3 : room >= 566 ? 2 : 1;
-        const int width = next > 1 ? qMin(306, (room - (next - 1) * gap) / next) : room;
-        if (columns == next && tileWidth == width)
-            return;
-        columns = next;
-        tileWidth = width;
+        const auto margins = widget()->layout()->contentsMargins();
+        const int room = qMax(1, viewport()->width() - margins.left() - margins.right());
+        const int gap = drives.grid->horizontalSpacing();
+        const int minimum = qMax(292, fontMetrics().averageCharWidth() * 26 + 108);
+        constexpr int maxColumns = 3;
+        const int columns = qBound(1, (room + gap) / (minimum + gap), maxColumns);
         for (auto *section : {&drives, &networks, &removable}) {
-            const int usedColumns = qMin(columns, qMax(1, static_cast<int>(section->cards.size())));
-            for (int col = 0; col <= 3; ++col) {
-                section->grid->setColumnMinimumWidth(col, col < usedColumns ? tileWidth : 0);
-                section->grid->setColumnStretch(col, col == usedColumns ? 1 : 0);
-            }
-            int position = 0;
-            for (const auto &card : section->cards) {
-                const bool sideBySide = card.summary && columns == 1 && tileWidth >= 430;
-                const int optionColumn = sideBySide ? 2 : 1;
-                card.button->setFixedWidth(tileWidth);
-                card.button->setMinimumHeight(columns > 1 ? 94 : card.summary && !sideBySide ? 94 : 64);
-                section->grid->removeWidget(card.button);
-                section->grid->addWidget(card.button, position / usedColumns, position % usedColumns);
-                card.layout->removeWidget(card.heading);
-                card.layout->removeWidget(card.menuCell);
-                card.layout->setColumnStretch(0, 1);
-                card.layout->setColumnStretch(1, sideBySide ? 1 : 0);
-                card.layout->setColumnStretch(2, 0);
-                card.layout->addWidget(card.heading, 0, 0, Qt::AlignTop);
-                card.layout->addWidget(card.menuCell, 0, optionColumn, Qt::AlignTop);
-                if (card.summary) {
-                    card.layout->removeWidget(card.summary);
-                    if (sideBySide)
-                        card.layout->addWidget(card.summary, 0, 1, Qt::AlignVCenter);
-                    else
-                        card.layout->addWidget(card.summary, 1, 0, 1, 2, Qt::AlignBottom);
+            const int used = qMin(columns, qMax(1, static_cast<int>(section->cards.size())));
+            // Let Qt distribute leftover pixels. Reflow only when a breakpoint changes.
+            if (section->columns != used) {
+                section->columns = used;
+                for (int col = 0; col < maxColumns; ++col)
+                    section->grid->setColumnStretch(col, col < used ? 1 : 0);
+                int position = 0;
+                for (const auto &card : std::as_const(section->cards)) {
+                    section->grid->removeWidget(card.button);
+                    section->grid->addWidget(card.button, position / used, position % used);
+                    ++position;
                 }
-                ++position;
             }
         }
     }

@@ -25,13 +25,6 @@
       "groups": [
         "IconsMode"
       ],
-      "key": "MaximumTextLines",
-      "value": "2"
-    },
-    {
-      "groups": [
-        "IconsMode"
-      ],
       "key": "PreviewSize",
       "value": "48"
     },

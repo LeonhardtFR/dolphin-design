@@ -64,6 +64,7 @@
 #include <QSettings>
 #include <QShortcut>
 #include <QSignalBlocker>
+#include <QSignalMapper>
 #include <QSlider>
 #include <QSplitter>
 #include <QStackedLayout>
@@ -156,6 +157,7 @@ thread_local int compactDateText = 0;
 #include "dolphin-drives.h"
 #include "dolphin-computer.h"
 #include "dolphin-drive-tree.h"
+static QIcon dolphinLocationIcon(const QUrl &url);
 #include "dolphin-sidebar.h"
 #include "dolphin-history-swipe.h"
 #include "dolphin-pdf-preview.h"
@@ -320,6 +322,7 @@ protected:
             } else if (event->type() == QEvent::MouseMove) {
                 const auto *mouse = static_cast<QMouseEvent *>(event);
                 if (mouse->buttons() & Qt::LeftButton) {
+                    enlargePreview->setChecked(false);
                     compactHeight = qMax(122, previewDragHeight + previewDragY - qRound(mouse->globalPosition().y()));
                     window->resizeDocks({previewDock}, {compactPreviewHeight()}, Qt::Vertical);
                     return true;
@@ -330,6 +333,8 @@ protected:
             (event->type() == QEvent::Hide && watched->property("dolphinNavigatorPane").toBool()))
             refresh.start();
         switch (event->type()) {
+        case QEvent::StyleChange:
+        case QEvent::FontChange:
         case QEvent::Resize:
         case QEvent::Show:
         case QEvent::FocusIn:
@@ -347,12 +352,14 @@ private:
     QTimer refresh;
     QTimer revealSelection;
     QTimer searchRefresh;
-    QTimer searchDone;
+    QSignalMapper loadingStarted;
+    QSignalMapper loadingFinished;
     QPointer<QToolBar> toolbar;
     QPointer<QToolBar> commands;
     QPointer<QSplitter> navigatorSplit;
     QPointer<QObject> collection;
     QPointer<QTabWidget> tabs;
+    QPointer<QToolBar> tabBand;
     QPointer<DolphinHeaderTabs> headerTabs;
     QPointer<QToolButton> allTabsButton;
     QPointer<QMenu> allTabsMenu;
@@ -376,7 +383,13 @@ private:
     QPointer<QAction> commandTail;
     QPointer<QWidgetAction> galleryOptions;
     QPointer<QAction> detailDensity;
-    QPointer<QAction> compactMode;
+    QPointer<QToolButton> compactButton;
+    QPointer<QToolButton> pinButton;
+    QPointer<QAction> createPlacement;
+    QPointer<QAction> sortPlacement;
+    QPointer<QAction> previewPlacement;
+    QPointer<QAction> searchGapPlacement;
+    QPointer<QToolButton> enlargePreview;
     bool searchExpanded = false;
     QPointer<QSlider> zoom;
     QPointer<QAction> nativeFind;
@@ -385,7 +398,6 @@ private:
     QPointer<DolphinSearchPanel> searchPanel;
     QStackedLayout *contentStack = nullptr;
     QUrl selectedSearchUrl;
-    QUrl searchLoadedFor;
     QUrl observedSearchUrl;
     QPointer<QWidget> observedSearchView;
     bool inSearch = false;
@@ -636,13 +648,14 @@ private:
             }
         }
         const bool narrow = window->width() < 690;
-        const bool inlineSearch = !narrow || searchExpanded || inSearch;
+        const bool inlineSearch = !inComputer && (!narrow || searchExpanded || inSearch);
         const auto *extraPath = navigatorSplit && navigatorSplit->count() > 1 ? navigatorSplit->widget(1) : nullptr;
         const bool labelSearch = narrow && window->width() >= 560 && (!extraPath || extraPath->isHidden());
         const auto searchStyle = labelSearch ? Qt::ToolButtonTextBesideIcon : Qt::ToolButtonIconOnly;
         if (searchShortcut->toolButtonStyle() != searchStyle)
             searchShortcut->setToolButtonStyle(searchStyle);
-        const int shortcutWidth = labelSearch ? 114 : navigationFieldHeight;
+        const int shortcutWidth = labelSearch ? qMax(114, searchShortcut->fontMetrics().horizontalAdvance(label("Find")) + 42)
+                                              : navigationFieldHeight;
         if (searchShortcut->width() != shortcutWidth)
             searchShortcut->setFixedWidth(shortcutWidth);
         const int width = narrow ? qBound(108, window->width() * 3 / 8 + 6, 225) :
@@ -651,8 +664,8 @@ private:
             searchInput->setFixedWidth(width);
         if (searchEditPlacement->isVisible() != inlineSearch)
             searchEditPlacement->setVisible(inlineSearch);
-        if (searchButtonPlacement->isVisible() == inlineSearch)
-            searchButtonPlacement->setVisible(!inlineSearch);
+        searchButtonPlacement->setVisible(!inlineSearch && !inComputer);
+        searchGapPlacement->setVisible(!inComputer);
         if (searchClose)
             searchClose->setVisible(searchExpanded || inSearch);
 
@@ -697,7 +710,7 @@ private:
         band->setObjectName(QStringLiteral("DolphinTabBand"));
         band->setMovable(false);
         band->setFloatable(false);
-        band->setFixedHeight(44);
+        tabBand = band;
         auto *header = new QWidget(band);
         header->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
         auto *row = new QHBoxLayout(header);
@@ -705,13 +718,14 @@ private:
         row->setSpacing(4);
         headerTabs = new DolphinHeaderTabs(header, tabs);
         headerTabs->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-        headerTabs->setFixedHeight(34);
+        headerTabs->setFixedHeight(headerTabs->preferredHeight());
         row->addWidget(headerTabs);
         auto *addTab = iconButton(header, "DolphinAddTab", "list-add-symbolic", "New tab (Ctrl+T)");
         addTab->setFixedSize(32, 32);
         row->addWidget(addTab);
         allTabsButton = iconButton(header, "DolphinAllTabs", "view-list-details-symbolic", "All tabs");
-        allTabsButton->setFixedSize(34, 32);
+        allTabsButton->setFixedSize(52, 30);
+        allTabsButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         row->addWidget(allTabsButton);
         allTabsMenu = new QMenu(allTabsButton);
         allTabsMenu->setObjectName(QStringLiteral("DolphinAllTabsMenu"));
@@ -737,6 +751,18 @@ private:
         // The layout also reserves the system buttons and the minimum window drag area.
         const int available = qMax(92, window->width() - 189);
         headerTabs->sync(available, window->width() < 690);
+        const int height = headerTabs->preferredHeight();
+        if (tabBand->minimumHeight() != height + 12) {
+            headerTabs->setFixedHeight(height);
+            tabBand->setFixedHeight(height + 12);
+        }
+        if (headerTabs->hasOverflow()) {
+            const int count = headerTabs->extraCount();
+            const auto description = label("All tabs (%1 hidden)").arg(count);
+            allTabsButton->setText(QStringLiteral("+%1").arg(count));
+            allTabsButton->setAccessibleName(description);
+            allTabsButton->setToolTip(description);
+        }
         allTabsButton->setVisible(headerTabs->hasOverflow());
         headerTabs->fitVisibleTabs();
     }
@@ -788,7 +814,7 @@ private:
         commands->setMovable(false);
         commands->setFloatable(false);
         commands->setIconSize(QSize(16, 16));
-        commands->setFixedHeight(40);
+        commands->setFixedHeight(44);
         commands->setContentsMargins(4, 0, 4, 0);
         window->addToolBarBreak(Qt::TopToolBarArea);
         window->addToolBar(Qt::TopToolBarArea, commands);
@@ -837,16 +863,17 @@ private:
 
         if (auto *create = nativeAction("new_menu")) {
             create->setIconText(label("New"));
-            commands->addAction(create);
-            createButton = qobject_cast<QToolButton *>(commands->widgetForAction(create));
-            if (createButton) {
-                createButton->setObjectName(QStringLiteral("DolphinNew"));
-                createButton->setAccessibleName(label("New"));
-                createButton->setPopupMode(QToolButton::InstantPopup);
-            }
+            // Only hide our placement on This PC. The native action also lives in other menus.
+            createButton = new QToolButton(commands);
+            createButton->setDefaultAction(create);
+            createButton->setAutoRaise(true);
+            createPlacement = commands->addWidget(createButton);
+            createButton->setObjectName(QStringLiteral("DolphinNew"));
+            createButton->setAccessibleName(label("New"));
+            createButton->setPopupMode(QToolButton::InstantPopup);
         }
         auto *separator = new QWidget(commands);
-        separator->setFixedWidth(9);
+        separator->setFixedWidth(12);
         separator->setAttribute(Qt::WA_TransparentForMouseEvents);
         auto *middle = new QHBoxLayout(separator);
         middle->setContentsMargins(0, 0, 0, 0);
@@ -865,18 +892,18 @@ private:
                 button->setDefaultAction(action);
                 button->setAccessibleName(label(caption));
                 button->setToolButtonStyle(Qt::ToolButtonIconOnly);
-                button->setFixedSize(28, 30);
+                button->setFixedSize(30, 30);
                 clipboardPlacements.append(commands->addWidget(button));
             }
         }
         auto *clipboardGap = new QWidget(commands);
-        clipboardGap->setFixedWidth(7);
+        clipboardGap->setFixedWidth(6);
         clipboardPlacements.append(commands->addWidget(clipboardGap));
         if (auto *sort = nativeAction("sort")) {
             sortButton = iconButton(commands, "DolphinSort", "view-sort-ascending-symbolic", "Sort");
             sortButton->setMenu(sort->menu());
             sortButton->setPopupMode(QToolButton::InstantPopup);
-            commands->addWidget(sortButton);
+            sortPlacement = commands->addWidget(sortButton);
         }
         setupAppearanceMenu();
         for (auto *action : additional) {
@@ -887,7 +914,7 @@ private:
 
         auto *searchGap = new QWidget(toolbar);
         searchGap->setFixedWidth(6);
-        toolbar->addWidget(searchGap);
+        searchGapPlacement = toolbar->addWidget(searchGap);
         searchInput = new QLineEdit(toolbar);
         searchInput->setObjectName(QStringLiteral("DolphinSearchInput"));
         searchInput->setPlaceholderText(label("Find"));
@@ -984,19 +1011,26 @@ private:
         row->setSpacing(4);
         gridButton = iconButton(group, "DolphinGridMode", "view-grid-symbolic", "Grid");
         listButton = iconButton(group, "DolphinListMode", "view-list-details-symbolic", "List");
-        for (auto *button : {gridButton.data(), listButton.data()}) {
+        if (auto *compact = nativeAction("compact")) {
+            compactButton = iconButton(group, "DolphinCompactMode", "view-list-icons", "Compact view");
+            compactButton->setIcon(compact->icon());
+            compactButton->setToolTip(compactButton->text() + QStringLiteral(" (") +
+                                      compact->shortcut().toString(QKeySequence::NativeText) + QLatin1Char(')'));
+            connect(compactButton, &QToolButton::clicked, this, [this, menu] { activate("compact"); menu->close(); refresh.start(); });
+        }
+        for (auto *button : {gridButton.data(), listButton.data(), compactButton.data()}) {
+            if (!button)
+                continue;
             button->setCheckable(true);
             button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-            button->setFixedSize(96, 30);
+            button->setMinimumSize(86, 30);
+            button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
             row->addWidget(button);
         }
         connect(gridButton, &QToolButton::clicked, this, [this, menu] { activate("icons"); menu->close(); refresh.start(); });
         connect(listButton, &QToolButton::clicked, this, [this, menu] { activate("details"); menu->close(); refresh.start(); });
         switchAction->setDefaultWidget(group);
         menu->addAction(switchAction);
-        compactMode = nativeAction("compact");
-        if (compactMode)
-            menu->addAction(compactMode);
 
         galleryOptions = new QWidgetAction(menu);
         auto *gallery = new QWidget;
@@ -1048,12 +1082,9 @@ private:
         gridButton->setChecked(mode == 0);
         listButton->setChecked(mode == 1);
         detailDensity->setVisible(mode == 1 && !inSearch && !inComputer);
-        if (compactMode) {
-            const bool shown = menu->actions().contains(compactMode);
-            if ((inSearch || inComputer) && shown)
-                menu->removeAction(compactMode);
-            else if (!inSearch && !inComputer && !shown)
-                menu->insertAction(detailDensity, compactMode);
+        if (compactButton) {
+            compactButton->setChecked(mode == 2);
+            compactButton->setEnabled(!inSearch && !inComputer);
         }
 
         // Hiding a QWidgetAction can leave its widget painted over another row.
@@ -1084,11 +1115,37 @@ private:
             previewButton->setDefaultAction(previewAction);
             previewButton->setAccessibleName(label("Preview (F11)"));
             previewButton->setToolTip(previewButton->accessibleName());
-            commands->insertWidget(commandTail, previewButton);
+            previewPlacement = commands->insertWidget(commandTail, previewButton);
         }
-        const auto style = window->width() < 535 ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon;
+        for (auto *placement : {createPlacement.data(), sortPlacement.data(), previewPlacement.data()}) {
+            if (placement)
+                placement->setVisible(!inComputer);
+        }
+        // Plasma may supply a separate, smaller toolbar font. Keep the KDE
+        // text size while retaining each control's own font weight.
+        const auto textSize = window->font().pointSizeF();
+        for (auto *button : {createButton.data(), sortButton.data(), appearanceButton.data(), previewButton.data(),
+                             searchShortcut.data(), gridButton.data(), listButton.data(), compactButton.data()}) {
+            if (button && textSize > 0 && !qFuzzyCompare(button->font().pointSizeF(), textSize)) {
+                auto font = button->font();
+                font.setPointSizeF(textSize);
+                button->setFont(font);
+            }
+        }
+        // Keep text for the main actions before adding the optional clipboard group.
+        const int width = window->width();
+        int labelled = 66; // outer margins and the overflow button
+        for (auto *button : {createButton.data(), sortButton.data(), appearanceButton.data(), previewButton.data()}) {
+            if (button && (!inComputer || button == appearanceButton)) {
+                // KDE inserts mnemonic markers after the toolbar is visible.
+                // Counting those as text made the clipboard group disappear at 580 px.
+                const int caption = button->fontMetrics().size(Qt::TextSingleLine | Qt::TextShowMnemonic, button->text()).width();
+                labelled += caption + 49; // icon, padding and inter-button spacing
+            }
+        }
+        const auto style = width < labelled ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon;
         for (auto *placement : std::as_const(clipboardPlacements))
-            placement->setVisible(window->width() >= 550 && !inComputer);
+            placement->setVisible(!inComputer && width >= labelled + 130);
         for (auto *button : {createButton.data(), sortButton.data(), appearanceButton.data(), previewButton.data()}) {
             if (button && button->toolButtonStyle() != style)
                 button->setToolButtonStyle(style);
@@ -1216,7 +1273,8 @@ private:
         favoriteHeader->setObjectName(QStringLiteral("DolphinFavoriteHeader"));
         auto *row = sidebar->favoritesHeading();
         auto *pin = iconButton(row->parentWidget(), "DolphinPinFavorite", "bookmark-new-symbolic", "Pin current folder");
-        pin->setFixedSize(25, 25);
+        pinButton = pin;
+        pin->setFixedSize(26, 26);
         row->insertWidget(row->count() - 1, pin);
         sidebar->revealOnInteraction(row->parentWidget(), pin);
         connect(pin, &QToolButton::clicked, this, [this] {
@@ -1256,7 +1314,8 @@ private:
                 continue;
             auto *favorite = new QPushButton(favoriteRows->parentWidget());
             favorite->setObjectName(QStringLiteral("DolphinFavorite"));
-            favorite->setIcon(QIcon::fromTheme(QStringLiteral("folder")));
+            const auto icon = dolphinLocationIcon(QUrl::fromLocalFile(path));
+            favorite->setIcon(icon.isNull() ? QIcon::fromTheme(QStringLiteral("folder")) : icon);
             favorite->setIconSize(QSize(18, 18));
             const auto name = path == QDir::homePath() ? label("Home") : entry.fileName();
             favorite->setText(name);
@@ -1314,12 +1373,31 @@ private:
         });
         previewHandle = new QWidget(titleBar);
         previewHandle->setObjectName(QStringLiteral("DolphinPreviewHandle"));
-        previewHandle->setFixedSize(34, 9);
+        previewHandle->setFixedSize(54, 11);
         previewHandle->setCursor(Qt::SizeVerCursor);
         previewHandle->setToolTip(label("Adjust preview height"));
         previewHandle->installEventFilter(this);
         previewHandle->hide();
         titleBar->installEventFilter(this);
+        enlargePreview = iconButton(titleBar, "DolphinEnlargePreview", "view-fullscreen-symbolic", "Enlarge preview");
+        enlargePreview->setProperty("dolphinInspectorAction", true);
+        enlargePreview->setFixedSize(28, 26);
+        enlargePreview->setCheckable(true);
+        enlargePreview->hide();
+        row->addWidget(enlargePreview);
+        connect(enlargePreview, &QToolButton::toggled, this, [this](bool large) {
+            enlargePreview->setIcon(QIcon::fromTheme(QString::fromLatin1(large ? "view-restore-symbolic" : "view-fullscreen-symbolic")));
+            enlargePreview->setAccessibleName(label(large ? "Restore preview size" : "Enlarge preview"));
+            enlargePreview->setToolTip(enlargePreview->accessibleName());
+            // The stacked widget normally reserves the size hint of all its
+            // hidden pages. Only relax that hint during an enlarged preview.
+            if (fileArea) {
+                fileArea->setMinimumHeight(large ? (inSearch ? 185 : 135) : 0);
+                if (compactPreview && previewDock && previewDock->isVisible())
+                    window->resizeDocks({previewDock}, {compactPreviewHeight()}, Qt::Vertical);
+            }
+            refresh.start();
+        });
         previewOpen = iconButton(titleBar, "DolphinInspectorOpen", "document-open-symbolic", "Open");
         previewOpen->setProperty("dolphinInspectorAction", true);
         previewOpen->setToolButtonStyle(Qt::ToolButtonIconOnly);
@@ -1354,8 +1432,12 @@ private:
         connect(previewDock, &QDockWidget::visibilityChanged, previewAction, &QAction::setChecked);
         connect(previewDock, &QDockWidget::visibilityChanged, &refresh, qOverload<>(&QTimer::start));
         connect(previewDock, &QDockWidget::visibilityChanged, this, [this](bool visible) {
-            if (visible)
+            if (visible) {
                 revealSelection.start();
+            } else {
+                previewSized = false;
+                enlargePreview->setChecked(false);
+            }
         });
     }
 
@@ -1413,8 +1495,10 @@ private:
         if (!fileArea)
             return compactHeight;
         const int contentTop = fileArea->mapTo(window, QPoint()).y();
-        const int available = window->height() - contentTop - fileArea->minimumSizeHint().height() - 1;
-        return qBound(0, available, compactHeight);
+        const bool large = enlargePreview && enlargePreview->isChecked();
+        const int reserve = large ? fileArea->minimumHeight() : fileArea->minimumSizeHint().height();
+        const int available = qMax(0, window->height() - contentTop - reserve - 1);
+        return large ? available : qMin(available, compactHeight);
     }
 
     void orientPreview(bool narrow)
@@ -1550,7 +1634,7 @@ private:
         const bool showPdf = hasInteractivePdf && pdfPreview && !details;
         const bool showImage = hasImage && imagePreview && !details;
         if (pdfPreview) {
-            pdfPreview->setCompact(narrow);
+            pdfPreview->setCompact(narrow && !enlargePreview->isChecked());
             pdfPreview->setPath(hasInteractivePdf ? selected.toLocalFile() : QString());
             if (pdfPreview->isHidden() == showPdf)
                 pdfPreview->setVisible(showPdf);
@@ -1596,8 +1680,11 @@ private:
                 QObject::connect(view, SIGNAL(itemCountChanged()), &refresh, SLOT(start()));
                 QObject::connect(view, SIGNAL(sortRoleChanged(QByteArray)), &searchRefresh, SLOT(start()));
                 QObject::connect(view, SIGNAL(sortOrderChanged(Qt::SortOrder)), &searchRefresh, SLOT(start()));
-                QObject::connect(view, SIGNAL(directoryLoadingCompleted()), &searchDone, SLOT(start()));
-                QObject::connect(view, SIGNAL(directoryLoadingCanceled()), &searchDone, SLOT(start()));
+                loadingStarted.setMapping(view, view);
+                loadingFinished.setMapping(view, view);
+                QObject::connect(view, SIGNAL(directoryLoadingStarted()), &loadingStarted, SLOT(map()));
+                QObject::connect(view, SIGNAL(directoryLoadingCompleted()), &loadingFinished, SLOT(map()));
+                QObject::connect(view, SIGNAL(directoryLoadingCanceled()), &loadingFinished, SLOT(map()));
                 QObject::connect(view, SIGNAL(directoryLoadingCompleted()), &refresh, SLOT(start()));
                 QObject::connect(view, SIGNAL(directoryLoadingCanceled()), &refresh, SLOT(start()));
             }
@@ -1669,8 +1756,13 @@ private:
         url.setQuery(query);
         if (url == current)
             return;
-        searchLoadedFor.clear();
+        // Switching the stack first prevents the native search bar from
+        // flashing while Dolphin handles the new URL synchronously.
+        if (!inSearch)
+            contentStack->setCurrentWidget(searchPanel);
         openUrl(url);
+        if (!inSearch && currentLocation().scheme() != QLatin1String("filenamesearch"))
+            contentStack->setCurrentWidget(nativeArea);
         refresh.start();
     }
 
@@ -1755,21 +1847,27 @@ private:
         } else if (inSearch) {
             hideNativeSearchBar(observedSearchView);
             searchRefresh.stop();
-            searchDone.stop();
             searchPanel->setResults({}, true);
             searchPanel->clearFilters();
             searchInput->clear();
             observedSearchUrl.clear();
             searchExpanded = false;
             observedSearchView = nullptr;
-            searchLoadedFor.clear();
             selectedSearchUrl.clear();
         }
         if (active != inSearch) {
             inSearch = active;
             contentStack->setCurrentWidget(active ? static_cast<QWidget *>(searchPanel) : nativeArea.data());
-            if (!active && searchPanel->list->hasFocus() && nativeArea)
+            if (active) {
+                // Dolphin may transfer focus to a hidden native control when
+                // opening the search URL. Restore it after that transition.
+                QTimer::singleShot(0, this, [this] {
+                    if (inSearch && searchInput && searchInput->isVisible() && !QApplication::activePopupWidget())
+                        searchInput->setFocus(Qt::ShortcutFocusReason);
+                });
+            } else if (searchPanel->list->hasFocus() && nativeArea) {
                 nativeArea->setFocus(Qt::OtherFocusReason);
+            }
         }
     }
 
@@ -1781,7 +1879,7 @@ private:
         static const auto viewUrl = symbol<QUrl (*)(const void *)>("_ZNK11DolphinView3urlEv");
         static const auto items = symbol<KFileItemList (*)(const void *)>("_ZNK11DolphinView5itemsEv");
         if (view && viewUrl && items && viewUrl(view) == observedSearchUrl)
-            searchPanel->setResults(items(view), searchLoadedFor == observedSearchUrl);
+            searchPanel->setResults(items(view), view->property("dolphinLoadedSearch").toUrl() == observedSearchUrl);
     }
 
     void openSearchItem(const QModelIndex &item, bool containingFolder = false)
@@ -1801,11 +1899,19 @@ private:
     {
         searchPanel = new DolphinSearchPanel(center);
         contentStack->addWidget(searchPanel);
-        searchDone.setSingleShot(true);
-        searchDone.setInterval(0);
-        connect(&searchDone, &QTimer::timeout, this, [this] {
-            searchLoadedFor = currentLocation();
-            updateSearchResults();
+        // Completion belongs to one URL in one view. Background tabs can finish
+        // while a different query is still receiving results.
+        connect(&loadingStarted, &QSignalMapper::mappedObject, this, [](QObject *view) {
+            view->setProperty("dolphinLoadedSearch", QVariant());
+        });
+        connect(&loadingFinished, &QSignalMapper::mappedObject, this, [this](QObject *view) {
+            static const auto viewUrl = symbol<QUrl (*)(const void *)>("_ZNK11DolphinView3urlEv");
+            const auto url = viewUrl ? viewUrl(view) : QUrl();
+            if (url.scheme() == QLatin1String("filenamesearch")) {
+                view->setProperty("dolphinLoadedSearch", url);
+                if (view == observedSearchView)
+                    searchRefresh.start();
+            }
         });
         auto *escape = new QShortcut(QKeySequence(Qt::Key_Escape), searchPanel);
         escape->setContext(Qt::WidgetWithChildrenShortcut);
@@ -1922,7 +2028,7 @@ private:
         contentStack->setCurrentWidget(tabArea);
         selectionBar = new QWidget(frame);
         selectionBar->setObjectName(QStringLiteral("DolphinSelectionBar"));
-        selectionBar->setFixedHeight(35);
+        selectionBar->setMinimumHeight(35);
         selectionBar->hide();
         column->addWidget(selectionBar);
         auto *row = new QHBoxLayout(selectionBar);
@@ -1931,7 +2037,7 @@ private:
         selectionCount = new DolphinElidedLabel(Qt::ElideRight, selectionBar);
         selectionCount->setObjectName(QStringLiteral("DolphinSelectionCount"));
         row->addWidget(selectionCount, 1);
-        selectionName = new DolphinElidedLabel(Qt::ElideMiddle, selectionBar);
+        selectionName = new DolphinSelectionName(selectionBar);
         selectionName->setObjectName(QStringLiteral("DolphinSelectedFilename"));
         selectionName->hide();
         row->addWidget(selectionName, 1);
@@ -2165,7 +2271,7 @@ private:
             previewDock && previewDock->isVisible() && previewOpen && !previewOpen->isHidden();
         const bool show = (floatingStatus || count > 0) && !inspectorOwnsSelection;
         const auto filename = selected.fileName();
-        const bool useFilename = narrow && !filename.isEmpty();
+        const bool useFilename = !filename.isEmpty();
         if (useFilename) {
             if (selectionName->text() != filename)
                 selectionName->setText(filename);
@@ -2236,7 +2342,24 @@ private:
         updateToolbar();
         if (!inComputer)
             polishDetails();
-        const bool narrow = window->width() < 710;
+        int sidebarWidth = 0;
+        if (sidebar && placesDock && placesDock->isVisible()) {
+            const int preferred = sidebar->preferredWidth();
+            const bool rail = sidebar->useRail(window->width(), preferred);
+            sidebarWidth = placesDock->width();
+            if (compactSidebar != rail || (!rail && sidebarWidth < preferred)) {
+                if (rail && compactSidebar && !*compactSidebar)
+                    wideSidebar = sidebarWidth;
+                compactSidebar = rail;
+                sidebarWidth = rail ? 48 : qMax(preferred, qMin(wideSidebar, window->width() / 3));
+                window->resizeDocks({placesDock}, {sidebarWidth}, Qt::Horizontal);
+            }
+        }
+        // Keep room for name, size, date and the scrollbars on either side.
+        const int listWidth = qMax(420, window->fontMetrics().averageCharWidth() * 48);
+        const int rightWidth = qMax(qBound(260, window->width() * 3 / 10, 340), window->fontMetrics().height() * 14);
+        const int spareWidth = window->width() - sidebarWidth - listWidth - rightWidth - 26;
+        const bool narrow = spareWidth < (compactPreview ? 10 : 0);
         const bool dockPreviewBelow = previewDock && narrow && !previewDock->isFloating();
         if (dockPreviewBelow)
             constrainPreviewPanel(true);
@@ -2265,7 +2388,6 @@ private:
                 const int previousWidth = previewSized && !compactPreview ? previewDock->width() : 0;
                 previewSized = true;
                 compactPreview = narrow;
-                const int rightWidth = qBound(260, window->width() * 3 / 10, 340);
                 window->resizeDocks({previewDock}, {narrow ? compactPreviewHeight() : qMax(rightWidth, previousWidth)},
                                     narrow ? Qt::Vertical : Qt::Horizontal);
                 revealSelection.start();
@@ -2283,14 +2405,11 @@ private:
             previewHandle->move((previewHandle->parentWidget()->width() - previewHandle->width()) / 2, 0);
             previewHandle->raise();
         }
-        if (sidebar && placesDock && placesDock->isVisible()) {
-            const bool rail = sidebar->useRail(window->width() < 620);
-            if (compactSidebar != rail) {
-                if (rail)
-                    wideSidebar = qMax(190, placesDock->width());
-                compactSidebar = rail;
-                window->resizeDocks({placesDock}, {rail ? 48 : narrow ? 198 : wideSidebar}, Qt::Horizontal);
-            }
+        if (enlargePreview) {
+            const bool canExpand = dockPreviewBelow && previewDock->isVisible();
+            if (!canExpand)
+                enlargePreview->setChecked(false);
+            enlargePreview->setVisible(canExpand);
         }
         if (headerTabs && tabs) {
             if (!tabs->tabBar()->isHidden())
@@ -2312,6 +2431,17 @@ private:
             }
             for (const auto &[favorite, button] : favoriteButtons)
                 button->setChecked(favorite == match);
+            if (pinButton) {
+                const bool pinned = !match.isEmpty() && match == path;
+                const bool available = url.isLocalFile() && !path.isEmpty() && !inComputer && !inSearch;
+                const auto hint = label(pinned ? "Already pinned" : available ? "Pin current folder" : "Choose a local folder to pin");
+                if (pinButton->toolTip() != hint) {
+                    pinButton->setToolTip(hint);
+                    pinButton->setAccessibleName(hint);
+                    pinButton->setIcon(QIcon::fromTheme(QString::fromLatin1(pinned ? "bookmark-symbolic" : "bookmark-new-symbolic")));
+                }
+                pinButton->setEnabled(available && !pinned);
+            }
         }
     }
 };
@@ -2353,7 +2483,14 @@ void styled_dolphin_show(QWidget *widget)
                 QTimer::singleShot(650, window, [window] {
                     auto *tabs = window->findChild<QTabBar *>(QStringLiteral("DolphinHeaderTabs"));
                     auto *view = window->findChild<QToolButton *>(QStringLiteral("DolphinAppearance"));
-                    const bool ready = tabs && tabs->count() && view && window->isVisible();
+                    bool ready = tabs && tabs->count() && view && window->isVisible();
+                    if (qgetenv("QT_STYLE_OVERRIDE").toLower() == "union") {
+                        // The application style is wrapped by QStyleSheetStyle.
+                        // Verify the actual plugin, not just a successful Qt fallback.
+                        QFile mappings(QStringLiteral("/proc/self/maps"));
+                        ready = ready && mappings.open(QIODevice::ReadOnly) &&
+                                mappings.readAll().contains("/UnionWidgetsStyle.so");
+                    }
                     if (ready)
                         std::puts("DOLPHIN_DESIGN_OK");
                     QCoreApplication::exit(ready ? 0 : 1);

@@ -78,10 +78,33 @@ def overlay(env, module, files):
     return env
 
 
+def kde_settings():
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "kdeglobals"
+
+
+def union_requested():
+    override = os.getenv("QT_STYLE_OVERRIDE")
+    if override:
+        return override.casefold() == "union"
+    if not kde_settings().is_file() or not shutil.which("kreadconfig6"):
+        return False
+    style = subprocess.check_output(["kreadconfig6", "--file", "kdeglobals", "--group", "KDE",
+                                     "--key", "widgetStyle"], text=True, timeout=4)
+    return style.strip().casefold() == "union"
+
+
+def style_context():
+    return [os.getenv(key, "") for key in ("QT_STYLE_OVERRIDE", "UNION_STYLE_NAME")]
+
+
 def probe(binary, module, style):
     # A separate home and disconnected session bus keep the check away from running windows.
     with tempfile.TemporaryDirectory(prefix="dolphin-check-") as home:
         env = clean_environment()
+        # The isolated home has no KDE settings. Exercise the same Union
+        # plugin as the real session without copying any personal configuration.
+        if union_requested():
+            env["QT_STYLE_OVERRIDE"] = "Union"
         for key in ("HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR"):
             env[key] = home if key in ("HOME", "XDG_RUNTIME_DIR") else str(Path(home) / key)
         env.update(DBUS_SESSION_BUS_ADDRESS=f"unix:path={home}/absent", DOLPHIN_DESIGN_PROBE="1")
@@ -120,6 +143,7 @@ def stamp(path):
 
 def save_cache(paths):
     data = {str(path): stamp(path) for path in paths}
+    data["@style"] = style_context()
     CACHE.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(mode="w", dir=CACHE.parent, delete=False) as stream:
         json.dump(data, stream)
@@ -129,6 +153,8 @@ def save_cache(paths):
 def watched_files(binary, module):
     manifest_file = module / "compatibility.json"
     files = [binary, manifest_file, *(module / name for name in (*MODULES, "style.qss", "runtime.py", "fr.json"))]
+    if kde_settings().is_file():
+        files.append(kde_settings())
     if Path("/etc/ld.so.cache").exists():
         files.append(Path("/etc/ld.so.cache"))
     return files
@@ -149,12 +175,14 @@ def compatible(binary, module, force=False):
     if not force and not os.getenv("LD_LIBRARY_PATH"):
         try:
             cache = json.loads(CACHE.read_text())
-            if (isinstance(cache, dict) and all(str(file) in cache for file in files)
+            if (isinstance(cache, dict) and cache.pop("@style", None) == style_context()
+                    and all(str(file) in cache for file in files)
                     and all(stamp(Path(path)) == value for path, value in cache.items())):
                 return
         except ERRORS:
             pass
-    paths = validate(binary, module, json.loads(manifest_file.read_text()), force)
+    # A style switch or an updated plugin may leave Dolphin's own binaries unchanged.
+    paths = validate(binary, module, json.loads(manifest_file.read_text()), force or union_requested())
     remember(binary, module, paths)
 
 

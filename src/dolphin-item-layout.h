@@ -21,6 +21,56 @@ public:
 };
 
 namespace {
+// The grid keeps Dolphin's configured line limit. Let the selection bar show
+// the whole name, including unbroken filenames, without widening the window.
+class DolphinSelectionName final : public QLabel
+{
+public:
+    explicit DolphinSelectionName(QWidget *parent) : QLabel(parent)
+    {
+        setTextFormat(Qt::PlainText);
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        setWordWrap(true);
+    }
+
+    QSize minimumSizeHint() const override { return {0, fontMetrics().height()}; }
+    QSize sizeHint() const override { return {0, heightForWidth(width())}; }
+    int heightForWidth(int available) const override { return layoutName(available); }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        painter.setPen(palette().windowText().color());
+        layoutName(width(), &painter);
+    }
+
+private:
+    int layoutName(int available, QPainter *painter = nullptr) const
+    {
+        if (available <= 0 || text().isEmpty())
+            return fontMetrics().height();
+        QTextLayout layout(text(), font());
+        QTextOption options;
+        options.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+        layout.setTextOption(options);
+        qreal extent = 0;
+        layout.beginLayout();
+        for (;;) {
+            auto line = layout.createLine();
+            if (!line.isValid())
+                break;
+            line.setLineWidth(available);
+            line.setPosition(QPointF(0, extent));
+            extent += line.height();
+        }
+        layout.endLayout();
+        if (painter)
+            layout.draw(painter, QPointF(0, qMax(0., (height() - extent) / 2.)));
+        return static_cast<int>(std::ceil(extent));
+    }
+};
+
 class DolphinDetailsHeaderStyle final : public QProxyStyle
 {
 public:
@@ -121,24 +171,6 @@ qreal dolphin_details_column_padding(const KItemListStyleOption &option)
 }
 
 extern "C" __attribute__((visibility("default")))
-void dolphin_grid_style(QGraphicsWidget *list, const KItemListStyleOption &option)
-    asm("_ZN13KItemListView14setStyleOptionERK20KItemListStyleOption");
-void dolphin_grid_style(QGraphicsWidget *list, const KItemListStyleOption &option)
-{
-    static const auto setStyle = symbol<decltype(&dolphin_grid_style)>(
-        "_ZN13KItemListView14setStyleOptionERK20KItemListStyleOption", RTLD_NEXT);
-    static const auto layout = symbol<int (*)(const QGraphicsWidget *)>("_ZNK21KStandardItemListView10itemLayoutEv");
-    if (layoutEnabled && layout && list->inherits("DolphinItemListView") && layout(list) == 0 &&
-        (option.maxTextLines <= 0 || option.maxTextLines > 2)) {
-        auto grid = option;
-        grid.maxTextLines = 2;
-        setStyle(list, grid);
-    } else {
-        setStyle(list, option);
-    }
-}
-
-extern "C" __attribute__((visibility("default")))
 void dolphin_grid_height(const void *informant, QList<std::pair<qreal, bool>> &hints, qreal &width, const QGraphicsWidget *list)
     asm("_ZNK32KStandardItemListWidgetInformant33calculateIconsLayoutItemSizeHintsER5QListISt4pairIdbEERdPK13KItemListView");
 void dolphin_grid_height(const void *informant, QList<std::pair<qreal, bool>> &hints, qreal &width, const QGraphicsWidget *list)
@@ -151,6 +183,8 @@ void dolphin_grid_height(const void *informant, QList<std::pair<qreal, bool>> &h
     if (!layoutEnabled || !style || !roles || !list->inherits("DolphinItemListView"))
         return;
     const auto &option = style(list);
+    // Reserve a baseline for short labels only. Longer labels retain their
+    // native measurements, including when KDE allows unlimited lines.
     const int lines = (option.maxTextLines == 1 ? 1 : 2) + qMax(0, static_cast<int>(roles(list).size()) - 1);
     const qreal height = option.iconSize + option.padding * 3 + lines * option.fontMetrics.lineSpacing();
     for (auto &hint : hints)

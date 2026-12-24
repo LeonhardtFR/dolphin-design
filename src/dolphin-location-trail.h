@@ -1,3 +1,30 @@
+// Resolve XDG destinations by path, including translated or relocated folders.
+// The home directory wins when a disabled XDG directory also points to $HOME.
+static QIcon dolphinLocationIcon(const QUrl &url)
+{
+    if (!url.isLocalFile())
+        return {};
+    static const auto icons = [] {
+        QHash<QString, QIcon> result;
+        const auto add = [&result](QStandardPaths::StandardLocation type, const char *name) {
+            const auto directory = QStandardPaths::writableLocation(type);
+            if (!directory.isEmpty())
+                result.insert(QDir::cleanPath(directory), QIcon::fromTheme(QString::fromLatin1(name)));
+        };
+        add(QStandardPaths::DesktopLocation, "folder-desktop");
+        add(QStandardPaths::DocumentsLocation, "folder-documents");
+        add(QStandardPaths::PicturesLocation, "folder-pictures");
+        add(QStandardPaths::DownloadLocation, "folder-download");
+        add(QStandardPaths::MusicLocation, "folder-music");
+        add(QStandardPaths::MoviesLocation, "folder-videos");
+        add(QStandardPaths::TemplatesLocation, "folder-templates");
+        add(QStandardPaths::PublicShareLocation, "folder-public");
+        add(QStandardPaths::HomeLocation, "user-home");
+        return result;
+    }();
+    return icons.value(QDir::cleanPath(url.toLocalFile()));
+}
+
 class DolphinLocationTrail : public QWidget
 {
 public:
@@ -30,9 +57,10 @@ public:
         const auto previous = geometry().size();
         if (geometry() != navigator->rect())
             setGeometry(navigator->rect());
-        if (path != url || previous != size() || compactSearch != searching) {
+        if (path != url || previous != size() || compactSearch != searching || measuredFont != window()->font()) {
             path = url;
             compactSearch = searching;
+            measuredFont = window()->font();
             rebuild();
         }
         setNativeFocus(false);
@@ -85,13 +113,17 @@ protected:
     }
 
 private:
+    static constexpr int separatorWidth = 11;
+    static constexpr int menuWidth = 29;
+    static constexpr int textPadding = 12;
+
     class Separator final : public QWidget
     {
     public:
         explicit Separator(QWidget *parent) : QWidget(parent)
         {
             setObjectName(QStringLiteral("DolphinPathSeparator"));
-            setFixedSize(11, 15);
+            setFixedSize(separatorWidth, 15);
             setAttribute(Qt::WA_TransparentForMouseEvents);
         }
 
@@ -118,6 +150,7 @@ private:
     std::function<void()> editPath;
     Drop dropOnPath;
     QUrl path;
+    QFont measuredFont;
     bool compactSearch = false;
 
     void setNativeFocus(bool restore)
@@ -155,22 +188,29 @@ private:
         row->addWidget(new Separator(this), 0, Qt::AlignVCenter);
     }
 
-    void addCrumb(const Crumb &crumb, bool current, int available)
+    int buttonHeight() const
+    {
+        return qBound(1, qMax(26, fontMetrics().height() + 6), qMax(1, contentsRect().height() - 2));
+    }
+
+    void addCrumb(const Crumb &crumb, bool current, const QFont &textFont, int available)
     {
         auto *button = new QToolButton(this);
         button->setObjectName(QString::fromLatin1(current ? "DolphinPathCurrent" : "DolphinPathParent"));
         button->setProperty("dolphinCrumbUrl", crumb.url);
-        auto font = button->font();
-        if (current)
-            font.setWeight(QFont::DemiBold);
-        button->setFont(font);
-        const QFontMetrics metrics(font);
-        auto title = metrics.elidedText(crumb.title, Qt::ElideMiddle, qMax(2, available - 12));
+        auto buttonFont = button->font();
+        buttonFont.setPointSizeF(textFont.pointSizeF());
+        buttonFont.setWeight(textFont.weight());
+        button->setFont(buttonFont);
+        const QFontMetrics metrics(textFont);
+        auto title = crumb.title;
+        if (metrics.horizontalAdvance(title) > available - textPadding)
+            title = metrics.elidedText(title, Qt::ElideMiddle, qMax(0, available - textPadding));
         button->setText(title.replace(QLatin1Char('&'), QStringLiteral("&&")));
         button->setToolTip(crumb.url == dolphinComputerUrl() ? crumb.title : crumb.url.toDisplayString(QUrl::PreferLocalFile));
         button->setAccessibleName(crumb.title);
         button->setAutoRaise(true);
-        button->setFixedSize(qMin(available, metrics.horizontalAdvance(crumb.title) + 12), 26);
+        button->setFixedSize(available, buttonHeight());
         button->setFocusPolicy(Qt::StrongFocus);
         button->setAcceptDrops(!compactSearch);
         button->installEventFilter(this);
@@ -196,7 +236,7 @@ private:
         button->setToolTip(button->accessibleName());
         button->setIcon(QIcon::fromTheme(QStringLiteral("view-more-horizontal-symbolic")));
         button->setIconSize(QSize(16, 16));
-        button->setFixedSize(29, 26);
+        button->setFixedSize(menuWidth, buttonHeight());
         button->setFocusPolicy(Qt::StrongFocus);
         auto *menu = new QMenu(button);
         menu->setObjectName(QStringLiteral("DolphinPathParentsMenu"));
@@ -206,7 +246,8 @@ private:
             const auto crumb = parts.at(i);
             auto title = crumb.title;
             title.replace(QLatin1Char('&'), QStringLiteral("&&"));
-            auto *action = menu->addAction(QIcon::fromTheme(QStringLiteral("folder")), title);
+            const auto icon = dolphinLocationIcon(crumb.url);
+            auto *action = menu->addAction(icon.isNull() ? QIcon::fromTheme(QStringLiteral("folder")) : icon, title);
             action->setToolTip(crumb.url.toDisplayString(QUrl::PreferLocalFile));
             connect(action, &QAction::triggered, menu, [this, crumb] { navigate(crumb.url); });
         }
@@ -223,33 +264,37 @@ private:
             delete item;
         }
         const auto parts = crumbs();
-        const QFontMetrics metrics(font());
-        int remaining = qMax(20, width() - 18);
-        if (compactSearch) {
-            addCrumb(parts.constLast(), true, remaining);
-            return;
-        }
-        int ideal = 0;
-        for (const auto &crumb : parts)
-            ideal += metrics.horizontalAdvance(crumb.title) + 31;
-        const bool overflow = parts.size() > 2 && ideal > remaining;
-        int first = overflow ? parts.size() - 2 : 0;
-        if (overflow) {
-            constexpr int overflowWidth = 48;
-            if (metrics.horizontalAdvance(parts.at(first).title) + 31 + overflowWidth + 110 > remaining)
-                ++first;
-            addOverflow(parts, first);
-            remaining -= overflowWidth;
-        }
-        for (int i = first; i < parts.size(); ++i) {
-            const bool current = i == parts.size() - 1;
-            const auto &crumb = parts.at(i);
-            const int available = current ? remaining : qMax(20, remaining - 100);
-            addCrumb(crumb, current, qMax(20, available));
-            if (!current) {
-                remaining -= qMin(available, metrics.horizontalAdvance(crumb.title) + 12) + 19;
+        auto currentFont = measuredFont;
+        currentFont.setWeight(QFont::DemiBold);
+        const auto margins = row->contentsMargins();
+        int remaining = qMax(0, contentsRect().width() - margins.left() - margins.right());
+        // Keep one pixel of slack for rounding fractional glyph advances.
+        const int currentWidth = QFontMetrics(currentFont).horizontalAdvance(parts.constLast().title) + textPadding + 1;
+        const int join = separatorWidth + 2 * row->spacing();
+        const int overflowWidth = menuWidth + join;
+        if (!compactSearch && parts.size() > 1 && remaining >= overflowWidth + textPadding + fontMetrics().height()) {
+            // Fit the whole path first. If it overflows, keep the longest suffix
+            // that leaves room for both the menu and the full current folder.
+            const QFontMetrics metrics(measuredFont);
+            QList<int> widths;
+            int total = currentWidth;
+            for (int i = 0; i < parts.size() - 1; ++i) {
+                widths.append(metrics.horizontalAdvance(parts.at(i).title) + textPadding + 1);
+                total += widths.last() + join;
+            }
+            int first = 0;
+            if (total > remaining) {
+                remaining -= overflowWidth;
+                while (first < widths.size() && total > remaining)
+                    total -= widths.at(first++) + join;
+                addOverflow(parts, first);
+            }
+            for (int i = first; i < widths.size(); ++i) {
+                addCrumb(parts.at(i), false, measuredFont, widths.at(i));
+                remaining -= widths.at(i) + join;
                 addSeparator();
             }
         }
+        addCrumb(parts.constLast(), true, currentFont, qMin(remaining, currentWidth));
     }
 };
