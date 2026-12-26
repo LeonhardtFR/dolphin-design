@@ -6,7 +6,7 @@
 # SPDX-FileCopyrightText: David Redondo
 # SPDX-FileCopyrightText: Thomas Duckworth
 # SPDX-License-Identifier: LGPL-2.0-or-later
-# Modified for Dolphin Design v1.0.0 (2026-12-13).
+# Modified for Dolphin Design 1.3.0.
 
 [ColorEffects:Disabled]
 Color=239,237,232
@@ -29,114 +29,114 @@ IntensityAmount=0
 IntensityEffect=0
 
 [Colors:Button]
-BackgroundAlternate=241,244,247
-BackgroundNormal=228,233,241
-DecorationFocus=52,78,163
-DecorationHover=52,78,163
-ForegroundActive=33,42,52
-ForegroundInactive=80,91,105
-ForegroundLink=52,78,163
+BackgroundAlternate=244,244,243
+BackgroundNormal=229,233,236
+DecorationFocus=19,78,139
+DecorationHover=19,78,139
+ForegroundActive=32,37,50
+ForegroundInactive=76,89,104
+ForegroundLink=19,78,139
 ForegroundNegative=166,41,62
 ForegroundNeutral=116,73,22
-ForegroundNormal=33,42,52
+ForegroundNormal=32,37,50
 ForegroundPositive=23,98,63
 ForegroundVisited=108,68,138
 
 [Colors:Complementary]
-BackgroundAlternate=241,244,247
-BackgroundNormal=239,237,232
-DecorationFocus=52,78,163
-DecorationHover=52,78,163
-ForegroundActive=33,42,52
-ForegroundInactive=80,91,105
-ForegroundLink=52,78,163
+BackgroundAlternate=244,244,243
+BackgroundNormal=255,255,255
+DecorationFocus=19,78,139
+DecorationHover=19,78,139
+ForegroundActive=32,37,50
+ForegroundInactive=76,89,104
+ForegroundLink=19,78,139
 ForegroundNegative=166,41,62
 ForegroundNeutral=116,73,22
-ForegroundNormal=33,42,52
+ForegroundNormal=32,37,50
 ForegroundPositive=23,98,63
 ForegroundVisited=108,68,138
 
 [Colors:Header]
-BackgroundAlternate=228,233,241
-BackgroundNormal=241,244,247
-DecorationFocus=52,78,163
-DecorationHover=52,78,163
-ForegroundActive=33,42,52
-ForegroundInactive=80,91,105
-ForegroundLink=52,78,163
+BackgroundAlternate=229,233,236
+BackgroundNormal=246,245,243
+DecorationFocus=19,78,139
+DecorationHover=19,78,139
+ForegroundActive=32,37,50
+ForegroundInactive=76,89,104
+ForegroundLink=19,78,139
 ForegroundNegative=166,41,62
 ForegroundNeutral=116,73,22
-ForegroundNormal=33,42,52
+ForegroundNormal=32,37,50
 ForegroundPositive=23,98,63
 ForegroundVisited=108,68,138
 
 [Colors:Header][Inactive]
-BackgroundAlternate=228,233,241
-BackgroundNormal=241,244,247
-DecorationFocus=52,78,163
-DecorationHover=52,78,163
-ForegroundActive=33,42,52
-ForegroundInactive=80,91,105
-ForegroundLink=52,78,163
+BackgroundAlternate=229,233,236
+BackgroundNormal=246,245,243
+DecorationFocus=19,78,139
+DecorationHover=19,78,139
+ForegroundActive=32,37,50
+ForegroundInactive=76,89,104
+ForegroundLink=19,78,139
 ForegroundNegative=166,41,62
 ForegroundNeutral=116,73,22
-ForegroundNormal=33,42,52
+ForegroundNormal=32,37,50
 ForegroundPositive=23,98,63
 ForegroundVisited=108,68,138
 
 [Colors:Selection]
-BackgroundAlternate=211,223,245
-BackgroundNormal=211,223,245
-DecorationFocus=52,78,163
-DecorationHover=52,78,163
-ForegroundActive=33,42,52
-ForegroundInactive=80,91,105
-ForegroundLink=52,78,163
+BackgroundAlternate=218,235,255
+BackgroundNormal=218,235,255
+DecorationFocus=19,78,139
+DecorationHover=19,78,139
+ForegroundActive=32,37,50
+ForegroundInactive=76,89,104
+ForegroundLink=19,78,139
 ForegroundNegative=166,41,62
 ForegroundNeutral=116,73,22
-ForegroundNormal=33,42,52
+ForegroundNormal=32,37,50
 ForegroundPositive=23,98,63
 ForegroundVisited=108,68,138
 
 [Colors:Tooltip]
-BackgroundAlternate=239,237,232
-BackgroundNormal=228,233,241
-DecorationFocus=52,78,163
-DecorationHover=52,78,163
-ForegroundActive=33,42,52
-ForegroundInactive=80,91,105
-ForegroundLink=52,78,163
+BackgroundAlternate=255,255,255
+BackgroundNormal=229,233,236
+DecorationFocus=19,78,139
+DecorationHover=19,78,139
+ForegroundActive=32,37,50
+ForegroundInactive=76,89,104
+ForegroundLink=19,78,139
 ForegroundNegative=166,41,62
 ForegroundNeutral=116,73,22
-ForegroundNormal=33,42,52
+ForegroundNormal=32,37,50
 ForegroundPositive=23,98,63
 ForegroundVisited=108,68,138
 
 [Colors:View]
-BackgroundAlternate=241,244,247
-BackgroundNormal=251,250,247
-DecorationFocus=52,78,163
-DecorationHover=52,78,163
-ForegroundActive=33,42,52
-ForegroundInactive=80,91,105
-ForegroundLink=52,78,163
+BackgroundAlternate=244,244,243
+BackgroundNormal=255,255,255
+DecorationFocus=19,78,139
+DecorationHover=19,78,139
+ForegroundActive=32,37,50
+ForegroundInactive=76,89,104
+ForegroundLink=19,78,139
 ForegroundNegative=166,41,62
 ForegroundNeutral=116,73,22
-ForegroundNormal=33,42,52
+ForegroundNormal=32,37,50
 ForegroundPositive=23,98,63
 ForegroundVisited=108,68,138
 
 [Colors:Window]
-BackgroundAlternate=241,244,247
-BackgroundNormal=239,237,232
-DecorationFocus=52,78,163
-DecorationHover=52,78,163
-ForegroundActive=33,42,52
-ForegroundInactive=80,91,105
-ForegroundLink=52,78,163
+BackgroundAlternate=244,244,243
+BackgroundNormal=246,245,243
+DecorationFocus=19,78,139
+DecorationHover=19,78,139
+ForegroundActive=32,37,50
+ForegroundInactive=76,89,104
+ForegroundLink=19,78,139
 ForegroundNegative=166,41,62
 ForegroundNeutral=116,73,22
-ForegroundNormal=33,42,52
+ForegroundNormal=32,37,50
 ForegroundPositive=23,98,63
 ForegroundVisited=108,68,138
 
@@ -144,12 +144,12 @@ ForegroundVisited=108,68,138
 contrast=4
 
 [WM]
-activeBackground=241,244,247
-activeBlend=33,42,52
-activeForeground=33,42,52
-inactiveBackground=241,244,247
-inactiveBlend=80,91,105
-inactiveForeground=80,91,105
+activeBackground=246,245,243
+activeBlend=32,37,50
+activeForeground=32,37,50
+inactiveBackground=246,245,243
+inactiveBlend=76,89,104
+inactiveForeground=76,89,104
 
 [General]
 ColorScheme=DolphinPorcelaine

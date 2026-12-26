@@ -15,34 +15,61 @@ QString activeDolphinTheme()
 
 QColor dolphinActiveTabColor(const QPalette &palette)
 {
-    return dolphinMixColor(palette.highlight().color(), palette.link().color(), .12);
+    return palette.window().color();
+}
+
+// Keep the command's glyph and text readable even with a custom system accent.
+QColor dolphinCommandInk(const QPalette &palette)
+{
+    const QColor fill = palette.link().color();
+    const auto linear = [](qreal c) {
+        return c <= .04045 ? c / 12.92 : std::pow((c + .055) / 1.055, 2.4);
+    };
+    const qreal luminance = .2126 * linear(fill.redF()) + .7152 * linear(fill.greenF()) + .0722 * linear(fill.blueF());
+    if (luminance >= .32)
+        return QColor(16, 39, 64);
+    return luminance > .179 ? QColor(Qt::black) : QColor(Qt::white);
+}
+
+QIcon dolphinNewIcon(const QColor &ink, qreal scale)
+{
+    const int extent = qRound(scale * 16);
+    QPixmap icon(extent, extent);
+    icon.setDevicePixelRatio(scale);
+    icon.fill(Qt::transparent);
+    QPainter painter(&icon);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(QPen(ink, 1.55, Qt::SolidLine, Qt::RoundCap));
+    painter.drawLine(QPointF(3, 8), QPointF(13, 8));
+    painter.drawLine(QPointF(8, 3), QPointF(8, 13));
+    painter.end();
+    return QIcon(icon);
 }
 
 QString dolphinAccentStyle(const QPalette &palette)
 {
     const bool dark = palette.base().color().lightnessF() < .5;
-    const auto accentFill = dolphinMixColor(palette.highlight().color(), palette.link().color(), dark ? .23 : .12);
-    const auto accentHover = dolphinMixColor(accentFill, palette.highlightedText().color(), .105);
-    const auto chrome = dolphinMixColor(palette.alternateBase().color(), palette.link().color(), dark ? .025 : .015);
-    const auto field = dolphinMixColor(palette.base().color(), palette.button().color(), .16);
+    const auto accentFill = palette.link().color();
+    const auto ink = dolphinCommandInk(palette);
+    const auto accentHover = dolphinMixColor(accentFill, ink.lightnessF() < .5 ? Qt::white : Qt::black, .16);
+    const auto chrome = dolphinActiveTabColor(palette);
+    const auto field = palette.base().color();
     const auto activeRow = dolphinMixColor(palette.highlight().color(), palette.link().color(), dark ? .07 : .025);
     const auto thumb = dolphinMixColor(palette.alternateBase().color(), palette.text().color(), dark ? .25 : .24);
-    const auto tab = dolphinActiveTabColor(palette);
-    const auto tabHover = dolphinMixColor(tab, palette.windowText().color(), .11);
-    const auto tabPressed = dolphinMixColor(tab, palette.windowText().color(), .20);
     return QStringLiteral(
-        "QToolBar#DolphinCommands > QToolButton#DolphinNew:enabled,"
-        "QToolButton#DolphinComputerRail:checked { background: %1; }"
+        "QToolBar#DolphinCommands > QToolButton#DolphinNew:enabled { background: %1; color: %7; }"
+        "QToolButton#DolphinComputerRail:checked { background: %5; }"
         "QToolBar#DolphinCommands > QToolButton#DolphinNew:enabled:hover { background: %2; }"
-        "QToolBar#DolphinTabBand, KToolBar#mainToolBar, QToolBar#DolphinCommands { background: %3; }"
+        "KToolBar#mainToolBar, QToolBar#DolphinCommands { background: %3; }"
+        "QToolBar#DolphinTabBand,"
         "KToolBar#mainToolBar KUrlNavigator, KToolBar#mainToolBar QLineEdit#DolphinSearchInput,"
         "KToolBar#mainToolBar QToolButton#DolphinCompactSearch, QWidget#DolphinLocationTrail { background: %4; }"
         "QWidget#DolphinComputerHeader[active=\"true\"] { background: %5; }"
         "QScrollBar#DolphinSidebarScrollbar::handle:vertical { background: %6; }"
-        "QToolButton#DolphinTabClose:hover { background: %7; }"
-        "QToolButton#DolphinTabClose:pressed { background: %8; }")
+        "QToolButton#DolphinTabClose:hover { background: %8; color: white; }"
+        "QToolButton#DolphinTabClose:pressed { background: #93202f; color: white; }")
         .arg(accentFill.name(), accentHover.name(), chrome.name(), field.name(), activeRow.name(), thumb.name(),
-             tabHover.name(), tabPressed.name());
+             ink.name(), dark ? QStringLiteral("#b4313e") : QStringLiteral("#bd3643"));
 }
 
 void refreshDolphinStyle()
@@ -99,6 +126,12 @@ protected:
     {
         if (watched == qApp && event->type() == QEvent::ApplicationPaletteChange && !update.isActive())
             update.start();
+        if (event->type() == QEvent::Polish && watched->inherits("QMenu")) {
+            // Apply the radius to the popup surface before Qt creates its
+            // native window. Leave placement and keyboard handling to Qt.
+            if (auto *menu = qobject_cast<QMenu *>(watched); menu && !menu->testAttribute(Qt::WA_WState_Created))
+                menu->setAttribute(Qt::WA_TranslucentBackground);
+        }
         return false;
     }
 

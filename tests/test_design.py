@@ -1,4 +1,5 @@
 """Portable regression tests. No access to the user's live Dolphin profile."""
+from configparser import ConfigParser
 import json
 import os
 from pathlib import Path
@@ -9,6 +10,31 @@ from unittest.mock import patch
 
 import installer
 from resources.module import runtime
+
+
+class PaletteTests(unittest.TestCase):
+    @staticmethod
+    def luminance(rgb):
+        def linear(channel):
+            c = int(channel) / 255
+            return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+        r, g, b = map(linear, rgb.split(","))
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    def test_text_contrast(self):
+        for theme in ("GraphiteV3", "Slate", "Porcelain"):
+            palette = ConfigParser(interpolation=None)
+            palette.read(installer.PAYLOAD / f"Dolphin{theme}.colors", encoding="utf-8")
+            for surface in ("View", "Window", "Selection"):
+                colors = palette["Colors:" + surface]
+                background = self.luminance(colors["BackgroundNormal"])
+                roles = ("Normal",) if surface == "Selection" else ("Normal", "Inactive", "Link")
+                for role in roles:
+                    with self.subTest(theme=theme, surface=surface, role=role):
+                        foreground = self.luminance(colors["Foreground" + role])
+                        dark, light = sorted((background, foreground))
+                        self.assertGreaterEqual((light + 0.05) / (dark + 0.05), 4.5)
 
 
 class TranslationTests(unittest.TestCase):

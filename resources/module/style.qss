@@ -175,7 +175,7 @@ QToolButton#DolphinClosePreview[dolphinKeyboardFocus="true"]:focus {
 
 QPushButton#DolphinFavorite {
     text-align: left;
-    padding: 0 6px 0 27px;
+    padding: 0 6px 0 4px;
     background: transparent;
     border: 1px solid transparent;
     border-radius: 7px;
@@ -307,13 +307,16 @@ QWidget#DolphinPdfPreview, QPdfView#DolphinPdfView {
 }
 
 QLabel#DolphinPdfFilename {
-    font-weight: 600;
-    padding: 2px 3px;
+    font-weight: 500;
+    padding: 4px 8px;
+    border-radius: 7px;
+    color: palette(highlighted-text);
+    background: palette(highlight);
 }
 
 QWidget#DolphinPdfControls {
     background: palette(window);
-    border-top: 1px solid palette(mid);
+    border: 0;
 }
 
 /* Tab strip, journey and commands */
@@ -391,9 +394,8 @@ QToolButton[dolphinInspectorAction="true"][dolphinKeyboardFocus="true"]:focus { 
 QToolButton[dolphinInspectorAction="true"]::menu-indicator { image: none; width: 0; height: 0; }
 QToolButton#DolphinInspectorTab { padding-left: 11px; padding-right: 11px; }
 QToolButton[dolphinInspectorAction="true"] {
-    border-color: palette(mid);
-    padding-left: 4px;
-    padding-right: 4px;
+    border-color: transparent;
+    padding: 0;
 }
 QLineEdit#DolphinSearchInput {
     background: palette(base);
@@ -509,7 +511,39 @@ QToolButton[dolphinWindowControl="true"]:enabled:hover { background: palette(hig
 QToolButton[dolphinWindowControl="true"]:pressed { background: palette(midlight); }
 QToolButton[dolphinWindowControl="true"][dolphinKeyboardFocus="true"]:focus { border-color: palette(link); }
 QWidget#DolphinResizeEdge, QWidget#DolphinTitleDragArea { background: transparent; }
-QMenu#DolphinAppearanceMenu { padding: 4px; }
+/* Keep Qt's native icon, indicator and shortcut columns. Embedded controls in
+   the View menu own their geometry and must not inherit fixed item heights. */
+QMenu {
+    border-radius: 12px;
+    padding: 6px;
+}
+QMenu::item {
+    padding-top: 8px;
+    padding-bottom: 8px;
+    padding-left: 9px;
+    padding-right: 16px;
+    border-radius: 7px;
+}
+QMenu::icon { left: 5px; }
+QMenu::item:selected {
+    color: palette(highlighted-text);
+    background: palette(highlight);
+}
+/* KDE also uses separators for named sections. Preserve those native labels. */
+QMenu#DolphinAppearanceMenu { padding: 6px; }
+/* Limit custom checks to Sort. Global indicator rules hide KDE menu titles. */
+QMenu[dolphinSortMenu="true"]::indicator:checked {
+    width: 8px;
+    height: 8px;
+    border-radius: 4px;
+    background-color: palette(link);
+    left: 3px;
+}
+QMenu[dolphinSortMenu="true"]::separator {
+    height: 1px;
+    margin: 4px 8px;
+    background-color: palette(mid);
+}
 QWidget#DolphinSectionHeader, QWidget#DolphinFavoriteHeader { border: 0; }
 QPushButton#DolphinSectionTitle { color: palette(placeholder-text); }
 
@@ -568,10 +602,11 @@ QToolButton#DolphinEmptyCreate {
 QToolButton#DolphinEmptyCreate:hover { background: palette(midlight); }
 QToolButton#DolphinEmptyCreate[dolphinKeyboardFocus="true"]:focus { border-color: palette(link); }
 QWidget#DolphinPdfControls > QToolButton {
-    background: palette(button);
-    border: 1px solid palette(mid);
+    background: transparent;
+    border: 1px solid transparent;
     border-radius: 6px;
 }
+QWidget#DolphinPdfControls > QToolButton:enabled:hover { background: palette(button); }
 QWidget#DolphinPdfControls > QToolButton[dolphinKeyboardFocus="true"]:focus { border-color: palette(link); }
 
 /* The tabs and navigation sit above the quieter command row. */
@@ -669,12 +704,6 @@ QToolButton#DolphinSidebarToggle {
 }
 QToolButton#DolphinSidebarToggle:enabled:hover { background: palette(highlight); }
 QToolButton#DolphinSidebarToggle[dolphinKeyboardFocus="true"]:focus { border-color: palette(link); }
-QMenu#DolphinAllTabsMenu, QMenu#DolphinPathParentsMenu { padding: 5px; }
-QMenu#DolphinAllTabsMenu::item, QMenu#DolphinPathParentsMenu::item {
-    padding-top: 5px;
-    padding-bottom: 5px;
-    border-radius: 5px;
-}
 QTabBar#DolphinHeaderTabs::tab { padding-left: 6px; padding-right: 6px; }
 
 QToolButton#DolphinTabClose {
@@ -758,14 +787,6 @@ QTreeWidget#DolphinDriveTree, QTreeWidget#DolphinDriveTree > QWidget#qt_scrollar
     background: palette(alternate-base);
     border: 0;
     outline: none;
-}
-QMenu#DolphinDriveMenu {
-    padding: 5px;
-}
-QMenu#DolphinDriveMenu::item {
-    border-radius: 5px;
-    padding-top: 5px;
-    padding-bottom: 5px;
 }
 
 QWidget#DolphinNavigation, QWidget#DolphinSection, QWidget#DolphinFavoriteHeader,
@@ -904,3 +925,60 @@ QToolButton#DolphinComputerOptions {
     padding: 0;
 }
 QWidget#DolphinViewSwitch > QToolButton { padding: 2px 6px; }
+
+/* 1.3 Header */
+/* The tab layout owns the outer inset. A bottom inset here would leave a
+   strip of the inactive tab colour between the tab and the location row. */
+QToolBar#DolphinTabBand {
+    border: 0;
+    padding: 0;
+    background: palette(base);
+}
+QTabBar#DolphinHeaderTabs {
+    background: transparent;
+    border: 0;
+}
+QTabBar#DolphinHeaderTabs::tab:selected {
+    background: palette(window);
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+}
+QToolButton#DolphinTabClose {
+    background: palette(button);
+    border-radius: 6px;
+}
+QToolButton[dolphinWindowControl="true"] { border-radius: 7px; }
+QToolButton[dolphinWindowControl="true"]:enabled:hover { background: palette(button); }
+QToolButton#DolphinWindowClose:enabled:hover {
+    background: #bd3140;
+    color: white;
+}
+QToolButton#DolphinWindowClose:enabled:pressed { background: #93202f; }
+QToolBar#DolphinTabBand QToolButton#DolphinAddTab:hover { background: palette(midlight); }
+
+KToolBar#mainToolBar {
+    padding: 0 8px;
+    spacing: 2px;
+}
+KToolBar#mainToolBar > QToolButton[dolphinNavigationButton="true"] {
+    min-width: 24px;
+    max-width: 24px;
+    border-radius: 8px;
+}
+KToolBar#mainToolBar KUrlNavigator,
+KToolBar#mainToolBar QLineEdit#DolphinSearchInput,
+KToolBar#mainToolBar QToolButton#DolphinCompactSearch {
+    min-height: 32px;
+    max-height: 32px;
+    border-radius: 10px;
+}
+QWidget#DolphinLocationTrail,
+KToolBar#mainToolBar KUrlNavigator QLineEdit { border-radius: 10px; }
+QToolBar#DolphinCommands > QToolButton {
+    min-height: 25px;
+    border-radius: 8px;
+}
+QToolBar#DolphinCommands > QToolButton#DolphinClipboard {
+    min-height: 31px;
+    padding: 0;
+}

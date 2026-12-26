@@ -1,9 +1,124 @@
+// The dock title owns the filename. A long label must never influence the
+// minimum width of the dock or push the PDF actions out of the window.
+class DolphinPdfTitle final : public QLabel
+{
+public:
+    explicit DolphinPdfTitle(QWidget *parent) : QLabel(parent)
+    {
+        setObjectName(QStringLiteral("DolphinPdfFilename"));
+        setTextFormat(Qt::PlainText);
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        setAlignment(Qt::AlignLeading | Qt::AlignVCenter);
+        hide();
+    }
+
+    void setFile(const QUrl &url, const QWidget *view)
+    {
+        const auto name = url.fileName();
+        setAccessibleName(name);
+        setToolTip(QStringLiteral("<qt>%1</qt>").arg(name.toHtmlEscaped()));
+        neighbours.clear();
+        // Only inspect four files already in the active model, once per
+        // selection. No directory listing, I/O or retained model pointers.
+        static const auto model = symbol<const QObject *(*)(const QWidget *)>("_ZNK11DolphinView11activeModelEv");
+        static const auto index = symbol<int (*)(const QObject *, const QUrl &)>("_ZNK14KFileItemModel5indexERK4QUrl");
+        static const auto count = symbol<int (*)(const QObject *)>("_ZNK14KFileItemModel5countEv");
+        static const auto file = symbol<KFileItem (*)(const QObject *, int)>("_ZNK14KFileItemModel8fileItemEi");
+        const auto *files = view && model && view->inherits("DolphinView") ? model(view) : nullptr;
+        if (files && files->inherits("KFileItemModel") && index && count && file) {
+            const int row = index(files, url);
+            const int total = count(files);
+            if (row >= 0 && row < total) {
+                for (const int offset : {-2, -1, 1, 2}) {
+                    if (row + offset >= 0 && row + offset < total)
+                        neighbours.append(file(files, row + offset).text());
+                }
+            }
+        }
+        updateText();
+    }
+
+protected:
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QLabel::resizeEvent(event);
+        updateText();
+    }
+
+    void changeEvent(QEvent *event) override
+    {
+        QLabel::changeEvent(event);
+        if (event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange)
+            updateText();
+    }
+
+private:
+    QStringList neighbours;
+
+    QString captionForWidth(int width) const
+    {
+        const auto name = accessibleName();
+        const auto fm = fontMetrics();
+        const auto normal = fm.elidedText(name, Qt::ElideMiddle, width);
+        const int dot = name.lastIndexOf(QLatin1Char('.'));
+        if (normal == name || dot <= 0)
+            return normal;
+        // Cover the differing part of every colliding name, e.g. both the
+        // language and revision of a document. Keep complete words if possible.
+        const auto suffix = name.mid(dot);
+        int first = dot, last = 0;
+        for (const auto &other : neighbours) {
+            if (other == name || !other.endsWith(suffix) || fm.elidedText(other, Qt::ElideMiddle, width) != normal)
+                continue;
+            int begin = 0;
+            int end = other.size() - suffix.size();
+            int stop = dot;
+            while (begin < stop && begin < end && name[begin] == other[begin])
+                ++begin;
+            while (stop > begin && end > begin && name[stop - 1] == other[end - 1]) {
+                --stop;
+                --end;
+            }
+            first = qMin(first, begin);
+            last = qMax(last, stop);
+        }
+        if (first >= last)
+            return normal;
+        while (first && name[first - 1].isLetterOrNumber())
+            --first;
+        while (last < dot && name[last].isLetterOrNumber())
+            ++last;
+        QTextBoundaryFinder boundary(QTextBoundaryFinder::Grapheme, name);
+        boundary.setPosition(first);
+        if (!boundary.isAtBoundary())
+            first = boundary.toPreviousBoundary();
+        boundary.setPosition(last);
+        if (!boundary.isAtBoundary())
+            last = boundary.toNextBoundary();
+        const auto marker = QString(QChar(0x2026));
+        const int room = width - fm.horizontalAdvance(marker + suffix);
+        if (room <= fm.horizontalAdvance(marker))
+            return normal;
+        const auto key = fm.elidedText(name.mid(first, last - first).trimmed(), Qt::ElideMiddle, room);
+        const auto head = name.section(QLatin1Char(' '), 0, 0);
+        const auto full = head + marker + QLatin1Char(' ') + key + suffix;
+        return head.size() <= first && fm.horizontalAdvance(full) <= width ? full : marker + key + suffix;
+    }
+
+    void updateText()
+    {
+        const auto caption = captionForWidth(qMax(0, contentsRect().width() - 2));
+        if (caption != text())
+            setText(caption);
+    }
+};
+
 class DolphinPdfPreview : public QWidget
 {
 public:
     explicit DolphinPdfPreview(QWidget *parent)
         : QWidget(parent), document(new QPdfDocument(this)), viewer(new QPdfView(this)),
-          layout(new QGridLayout(this)), filename(new DolphinSelectionName(this)), message(new QLabel(this)),
+          layout(new QGridLayout(this)), message(new QLabel(this)),
           controls(new QWidget(this)), pageLabel(new QLabel(controls)), zoomLabel(new QToolButton(controls)),
           previous(button(controls, "go-previous-symbolic", "Previous page")),
           next(button(controls, "go-next-symbolic", "Next page")),
@@ -14,21 +129,20 @@ public:
         viewer->setObjectName(QStringLiteral("DolphinPdfView"));
         viewer->setPageMode(QPdfView::PageMode::SinglePage);
         viewer->setPageSpacing(0);
-        viewer->setDocumentMargins(QMargins(5, 5, 5, 5));
+        viewer->setDocumentMargins(QMargins(3, 3, 3, 3));
         viewer->setFrameShape(QFrame::NoFrame);
         viewer->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         viewer->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         viewer->setFocusPolicy(Qt::StrongFocus);
         viewer->setAccessibleName(label("PDF page"));
         viewer->viewport()->installEventFilter(this);
-        filename->setObjectName(QStringLiteral("DolphinPdfFilename"));
         message->setWordWrap(true);
         message->setAlignment(Qt::AlignCenter);
         message->hide();
         controls->setObjectName(QStringLiteral("DolphinPdfControls"));
-        auto *row = new QHBoxLayout(controls);
+        auto *row = new QBoxLayout(QBoxLayout::LeftToRight, controls);
         row->setContentsMargins(2, 2, 2, 2);
-        row->setSpacing(3);
+        row->setSpacing(10);
         pageLabel->setAlignment(Qt::AlignCenter);
         pageLabel->setMinimumWidth(35);
         zoomLabel->setObjectName(QStringLiteral("DolphinPdfFit"));
@@ -36,12 +150,15 @@ public:
         zoomLabel->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
         zoomLabel->setToolTip(label("Fit to window"));
         zoomLabel->setAccessibleName(zoomLabel->toolTip());
-        for (auto *part : QList<QWidget *>{previous, pageLabel, next})
-            row->addWidget(part);
-        row->addSpacing(12);
-        for (auto *part : QList<QWidget *>{minus, zoomLabel, plus})
-            row->addWidget(part);
-        row->addStretch(1);
+        for (const auto &group : {QList<QWidget *>{previous, pageLabel, next}, QList<QWidget *>{minus, zoomLabel, plus}}) {
+            auto *buttons = new QHBoxLayout;
+            buttons->setSpacing(3);
+            buttons->addStretch();
+            for (auto *part : group)
+                buttons->addWidget(part);
+            buttons->addStretch();
+            row->addLayout(buttons);
+        }
         connect(previous, &QToolButton::clicked, this, [this] { advance(-1); });
         connect(next, &QToolButton::clicked, this, [this] { advance(1); });
         connect(minus, &QToolButton::clicked, this, [this] { setZoom(zoomPercent - 25); });
@@ -73,32 +190,22 @@ public:
         if (compactMode && *compactMode == compact)
             return;
         compactMode = compact;
-        for (auto *widget : QList<QWidget *>{filename, viewer, message, controls})
+        for (auto *widget : QList<QWidget *>{viewer, message, controls})
             layout->removeWidget(widget);
-        layout->setRowStretch(0, 0);
+        layout->setRowStretch(0, 1);
         layout->setRowStretch(1, 0);
-        layout->setRowStretch(2, 0);
-        layout->setColumnStretch(0, 0);
+        layout->setColumnStretch(0, 1);
         layout->setColumnStretch(1, 0);
-        layout->setContentsMargins(8, 5, 8, 5);
-        layout->setSpacing(compact ? 7 : 4);
-        viewer->setMaximumWidth(compact ? 192 : QWIDGETSIZE_MAX);
+        layout->setContentsMargins(3, 2, 3, 3);
+        layout->setSpacing(compact ? 8 : 3);
+        layout->addWidget(viewer, 0, 0);
+        layout->addWidget(message, 0, 0);
+        auto *buttons = static_cast<QBoxLayout *>(controls->layout());
+        buttons->setDirection(compact ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
         if (compact) {
-            layout->addWidget(viewer, 0, 0, 2, 1);
-            layout->addWidget(message, 0, 0, 2, 1);
-            layout->addWidget(filename, 0, 1, Qt::AlignBottom);
-            layout->addWidget(controls, 1, 1, Qt::AlignTop);
-            layout->setColumnStretch(0, 2);
-            layout->setColumnStretch(1, 3);
-            layout->setRowStretch(0, 1);
-            layout->setRowStretch(1, 1);
+            layout->addWidget(controls, 0, 1, Qt::AlignCenter);
         } else {
-            layout->addWidget(filename, 0, 0);
-            layout->addWidget(viewer, 1, 0);
-            layout->addWidget(message, 1, 0);
-            layout->addWidget(controls, 2, 0);
-            layout->setColumnStretch(0, 1);
-            layout->setRowStretch(1, 1);
+            layout->addWidget(controls, 1, 0, Qt::AlignHCenter);
         }
         scheduleZoom();
     }
@@ -112,9 +219,6 @@ public:
         viewer->setDocument(nullptr);
         document->close();
         setZoom(100);
-        const auto name = QFileInfo(path).fileName();
-        filename->setText(name);
-        filename->setToolTip(name.toHtmlEscaped());
         if (path.isEmpty())
             return;
         const auto result = document->load(path);
@@ -141,7 +245,6 @@ private:
     QPdfDocument *const document;
     QPdfView *const viewer;
     QGridLayout *const layout;
-    QLabel *const filename;
     QLabel *const message;
     QWidget *const controls;
     QLabel *const pageLabel;
@@ -207,13 +310,19 @@ private:
         if (!viewer->document())
             return;
         const auto points = document->pagePointSize(viewer->pageNavigator()->currentPage());
-        const auto frame = viewer->size() - QSize(10, 10);
+        const auto frame = viewer->size() - QSize(6, 6);
         if (points.isEmpty() || frame.isEmpty())
             return;
         const auto *screen = QApplication::primaryScreen();
         const qreal resolution = screen ? screen->logicalDotsPerInch() / 72.0 : 1.0;
         const qreal fit = qMin(frame.width() / points.width(), frame.height() / points.height()) / resolution;
         const qreal factor = fit * zoomPercent / 100.0;
+        // QPdfView centres pages horizontally only. Balance the remaining
+        // vertical space when the full page fits in a tall side panel.
+        const int inset = 3 + qMax(0, static_cast<int>((frame.height() - points.height() * resolution * factor) / 2));
+        const QMargins margins(3, inset, 3, 3);
+        if (viewer->documentMargins() != margins)
+            viewer->setDocumentMargins(margins);
         if (!qFuzzyCompare(viewer->zoomFactor(), factor))
             viewer->setZoomFactor(factor);
     }

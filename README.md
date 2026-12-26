@@ -6,8 +6,9 @@
   A new look for KDE’s file manager, with integrated tabs, colorful icons and three themes.
 </p>
 <p align="center">
-  <a href="#install"><strong>Install v1.2.0</strong></a> &nbsp; · &nbsp;
+  <a href="#install"><strong>Install v1.3.0</strong></a> &nbsp; · &nbsp;
   <a href="#themes">Themes</a> &nbsp; · &nbsp;
+  <a href="#compact-layout">580 px layout</a> &nbsp; · &nbsp;
   <a href="#build-from-source">Build from source</a> &nbsp; · &nbsp;
   <a href="#français">Français</a>
 </p>
@@ -22,46 +23,55 @@ Open **View → Theme** to switch palettes. Select a screenshot to see it at ful
 
 | [**Slate**](docs/slate.png) · Slate blue | [**Porcelain**](docs/porcelain.png) · Warm white |
 | :--- | :--- |
-| [![Slate in list view with file sizes and modification times](docs/slate.png)](docs/slate.png) | [![Porcelain in grid view with colorful file types](docs/porcelain.png)](docs/porcelain.png) |
+| [![Slate with a PDF preview to the right of the file list](docs/slate.png)](docs/slate.png) | [![Porcelain in grid view with colorful file types](docs/porcelain.png)](docs/porcelain.png) |
 
-## New in 1.2
+## New in 1.3.0
 
-- **Find a tab at a glance.** Tab widths follow their titles. A counter shows how many are tucked into the tab menu. The path bar keeps the current folder and as many parents as fit.
-- **Tell similar files apart.** Search keeps the distinguishing words of long names in view. Select a file to read its name in the selection bar. Grid labels follow your Dolphin preference.
-- **Keep the file list readable.** Preview moves below the list when there is too little space beside it. Enlarge a PDF temporarily, or click **Fit** to return to the fitted page.
-- **Reach drives directly.** Expand **This PC** in the sidebar for a single list of internal drives, network shares and USB devices. Click the arrow beside a drive to browse its folders. Click its name to open it. The main view keeps the three categories.
+- **Navigation.** The active tab meets the path bar. The path and search fields line up, with file actions grouped on their own row. Sidebar labels share a consistent inset at each depth.
+- **Files.** List view gives names priority over timestamps. Grid view starts with 60 px icons and rounded selections. Context menus leave more space between actions.
+- **PDF preview.** The header keeps distinctive parts of similar file names visible. Page controls move to the side in narrow windows to leave more room for the document.
+- **Color and motion.** All three themes have stronger text contrast. Tab and sidebar transitions last 175 ms and turn off when you disable animations in KDE.
 
 ## Working with files
 
 - **Make the sidebar yours.** Drag sections into place and collapse the ones you rarely use. Dolphin remembers the arrangement.
 - **Choose where a drive opens.** Right-click a drive to set its starting folder. The system drive opens your home folder by default.
-- **Preview documents.** Select an image or PDF and open **Preview** to inspect it alongside the file list.
+- **Preview documents.** Select an image or PDF and open **Preview**. The preview moves below the list when there is too little space beside it.
 - **Move through your history.** Swipe horizontally on a supported touchpad to see the destination before navigating.
 
+## Compact layout
+
+Both windows below are **580 px wide**. Select a screenshot to see it at full size.
+
+| Seven tabs · Graphite | PDF preview · Slate |
+| :--- | :--- |
+| [![Two visible tabs, a +5 menu and a long path in a 580-pixel window](docs/compact.png)](docs/compact.png) | [![A four-page PDF below the file list with page and zoom controls on the right](docs/pdf-compact.png)](docs/pdf-compact.png) |
+| The sidebar folds into an icon rail. Open **+5** to reach the other five tabs. | Page controls move beside the document, leaving more height for the page. |
+
 <details>
-<summary><strong>See the 580 px layout</strong> · Seven tabs and a long path in French</summary>
+<summary><strong>See the same PDF at 1,100 px</strong></summary>
 
-The sidebar folds into an icon rail. Click **+5** next to the new-tab button to reach the other five tabs.
+The document opens to the right of the file list. Its controls move below the page.
 
-![Two visible tabs, a +5 menu and a long path in a 580-pixel window](docs/compact.png)
+![Graphite with a wide PDF preview and page controls below the document](docs/pdf-wide.png)
 
 </details>
 
 ## Install
 
-Dolphin Design 1.2.0 supports English and French. The custom controls follow your session language, with English as the fallback. Native Dolphin text uses KDE’s own language packs.
+Dolphin Design 1.3.0 supports English and French. The custom controls follow your session language, with English as the fallback. Native Dolphin text uses KDE’s own language packs.
 
-1. In **Releases → v1.2.0 → Assets**, download `dolphin-design-v1.2.0-linux-x86_64.tar.gz` for the tested Fedora setup below. For other native KDE installations, [build locally](#build-from-source).
+1. Open **Releases → v1.3.0 → Assets**. For the tested Fedora setup below, download `dolphin-design-v1.3.0-linux-x86_64.tar.gz`. On other native KDE installations, download `dolphin-design-v1.3.0-source.tar.gz` and [build locally](#build-from-source). Both archives have checksums in `SHA256SUMS`.
 2. Extract the entire folder, close Dolphin and open **Install Dolphin Design** (`install.desktop`). KDE may ask you to trust the launcher. You can also run `python3 installer.py install` as your regular user.
 3. Start Dolphin again. A new installation opens your home folder with tab restoration disabled.
 
-**Upgrading from 1.0.0 or 1.1.0?** Install over your existing version. The installer keeps your original backup, active theme, sidebar order and collapsed sections. It copies favorite folders and drive settings to their new filenames if those files do not exist yet.
+**Upgrading from 1.0.0, 1.1.0, 1.2.0 or 1.2.1?** Install over your existing version. The installer keeps your original backup, active theme, sidebar order and collapsed sections. It copies favorite folders and drive settings to their new filenames if those files do not exist yet.
 
 ### Compatibility
 
-| Environment | Verified for v1.2.0 |
+| Environment | Verified for v1.3.0 |
 | :--- | :--- |
-| Fedora Kinoite 45 · x86_64 · Plasma · virtual KWin Wayland | Dolphin 26.12.0, Qt 6.12.1, KIO 6.33.0. Installation, upgrade, removal, three themes, seven tabs at 580 px, search cancellation and multi-page PDF preview. |
+| Fedora Kinoite 45 · x86_64 · Plasma · virtual KWin Wayland | Dolphin 26.12.0, Qt 6.12.1, KIO 6.33.0. Installation, upgrade, removal, three themes with Breeze and Union at 580 and 1,100 px, seven tabs, search cancellation and multi-page PDF preview. |
 | Debian 13 development packages · x86_64 | Compiled and linked against Qt 6.8.2 and KF6 6.13. The resulting modules passed the test suite on the Fedora host. A Debian desktop session remains untested. |
 | Other Linux desktops with native Dolphin and Qt 6 | Build and test locally. Distribution packages and private Dolphin interfaces can differ. |
 
@@ -107,7 +117,7 @@ The build script configures CMake, builds both modules, runs CTest, then stages 
 
 ### Tests
 
-Run `ctest --test-dir build --output-on-failure` to repeat the local tests. The suite covers translation keys, style changes, updates and fallback arguments. It opens Dolphin offscreen and checks installation, upgrade and removal under a temporary home directory. The profile test requires an unprivileged user. No account, external test service or network access is required.
+Run `ctest --test-dir build --output-on-failure` to repeat the local tests. The suite covers translation keys, text contrast in all three themes, style changes, updates and fallback arguments. It opens Dolphin offscreen and checks installation, upgrade and removal under a temporary home directory. The profile test requires an unprivileged user. No account, external test service or network access is required.
 
 ### Make a fork
 
@@ -123,19 +133,28 @@ Run `ctest --test-dir build --output-on-failure` to repeat the local tests. The 
 
 Dolphin Design réunit les onglets et les commandes de fenêtre sur une ligne. Choisissez **Graphite sombre**, **Ardoise** ou **Porcelaine** dans **Affichage → Thème**. Déplacez les sections de la barre latérale, ouvrez **Ce PC** pour choisir le dossier de départ de chaque lecteur et utilisez **Aperçu** pour parcourir un PDF.
 
-La version 1.2.0 affiche le nombre d’onglets masqués et distingue les variantes d’un même nom dans la recherche. Dépliez **Ce PC** dans le volet latéral pour accéder directement aux disques internes, aux partages réseau et aux périphériques USB. La flèche déplie les dossiers et le nom ouvre le lecteur. La vue principale garde les trois catégories. Quand l’aperçu passe en bas, le bouton d’agrandissement permet de lire le document puis de retrouver la taille précédente. **Ajusté** ramène le zoom à la page entière.
+**Nouveautés de la 1.3.0**
+
+- L’onglet actif rejoint la barre de navigation. Le chemin et la recherche s’alignent au-dessus des commandes de fichiers. Dans le volet latéral, les noms commencent au même niveau pour une même profondeur.
+- La liste donne la priorité aux noms. La grille adopte des icônes de 60 px par défaut et une sélection arrondie. Les actions des menus contextuels sont plus espacées.
+- L’aperçu PDF conserve les mots qui distinguent deux fichiers proches. En petite fenêtre, les commandes passent à droite pour laisser plus de hauteur à la page.
+- Les trois thèmes renforcent le contraste du texte. Les transitions du volet et des onglets durent 175 ms et respectent la désactivation des animations dans KDE.
+
+Dolphin affiche le nombre d’onglets masqués et distingue les variantes d’un même nom dans la recherche. Dépliez **Ce PC** dans le volet latéral pour accéder directement aux disques internes, aux partages réseau et aux périphériques USB. La flèche déplie les dossiers et le nom ouvre le lecteur. La vue principale garde les trois catégories. Quand l’aperçu passe en bas, le bouton d’agrandissement permet de lire le document puis de retrouver la taille précédente. **Ajusté** ramène le zoom à la page entière.
+
+**Captures de la 1.3.0** · [Sept onglets à 580 px](docs/compact.png) · [Aperçu PDF à 580 px](docs/pdf-compact.png) · [Même document à 1 100 px](docs/pdf-wide.png)
 
 ### Installation et mise à niveau
 
-1. Sur la configuration Fedora testée, téléchargez `dolphin-design-v1.2.0-linux-x86_64.tar.gz` dans **Releases → v1.2.0 → Assets** et extrayez le dossier complet.
-2. Fermez Dolphin. Ouvrez **Installer le design de Dolphin** (`install.desktop`) ou exécutez `python3 installer.py install` sans sudo. Si la 1.0.0 ou la 1.1.0 est déjà installée, installez la nouvelle version directement par-dessus.
+1. Dans **Releases → v1.3.0 → Assets**, téléchargez `dolphin-design-v1.3.0-linux-x86_64.tar.gz` pour la configuration Fedora testée. Sur une autre distribution KDE, utilisez `dolphin-design-v1.3.0-source.tar.gz` et [compilez localement](#compilation-et-vérifications). Les empreintes des deux archives figurent dans `SHA256SUMS`. Extrayez le dossier complet.
+2. Fermez Dolphin. Ouvrez **Installer le design de Dolphin** (`install.desktop`) ou exécutez `python3 installer.py install` sans sudo. Si la 1.0.0, la 1.1.0, la 1.2.0 ou la 1.2.1 est déjà installée, installez la nouvelle version directement par-dessus.
 3. Relancez Dolphin. La première installation ouvre le dossier personnel. Une mise à niveau conserve notamment le thème, les favoris, l’ordre des sections et les préférences des lecteurs.
 
 Les commandes ajoutées et les messages de l’installateur suivent la langue de votre session. Utilisez `DOLPHIN_DESIGN_LANGUAGE=fr` ou `en` pour forcer la langue de ces éléments. Les menus natifs dépendent des traductions KDE.
 
 ### Compilation et vérifications
 
-La version 1.2.0 a été testée sur **Fedora Kinoite 45 x86_64** dans un KWin Wayland virtuel avec Dolphin 26.12.0, Qt 6.12.1 et KIO 6.33.0. Les modules compilés avec les bibliothèques de Debian 13 ont également passé les tests sur Fedora. L’exécution dans une session Debian reste à vérifier.
+La version 1.3.0 a été testée sur **Fedora Kinoite 45 x86_64** dans un KWin Wayland virtuel avec Dolphin 26.12.0, Qt 6.12.1 et KIO 6.33.0. Les modules compilés avec les bibliothèques de Debian 13 ont également passé les tests sur Fedora. L’exécution dans une session Debian reste à vérifier.
 
 **Union** reste facultatif. Les trois palettes fonctionnent avec Breeze et le module Qt Widgets expérimental d’Union testé sous Plasma 6.8.4. Pour vérifier ce dernier sans changer le style du bureau, lancez `QT_STYLE_OVERRIDE=Union python3 installer.py check`. Le test contrôle le chargement effectif du module.
 

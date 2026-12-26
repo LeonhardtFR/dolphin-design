@@ -496,9 +496,11 @@ void dolphinDriveMenu(QWidget *owner, const QPoint &global, const DolphinDrive &
     auto *menu = new QMenu(owner);
     menu->setObjectName(QStringLiteral("DolphinDriveMenu"));
     menu->setAttribute(Qt::WA_DeleteOnClose);
-    menu->addAction(label("Open"), owner, [owner, drive, open] { openDolphinDrive(drive, owner, open); });
+    menu->addAction(QIcon::fromTheme(QStringLiteral("document-open-symbolic")), label("Open"),
+                    owner, [owner, drive, open] { openDolphinDrive(drive, owner, open); });
     if (newTab)
-        menu->addAction(label("Open in new tab"), owner, [owner, drive, newTab] { openDolphinDrive(drive, owner, newTab); });
+        menu->addAction(QIcon::fromTheme(QStringLiteral("tab-new-symbolic")), label("Open in new tab"),
+                        owner, [owner, drive, newTab] { openDolphinDrive(drive, owner, newTab); });
     menu->addSeparator();
     menu->addAction(QIcon::fromTheme(QStringLiteral("folder")), label("Start folder…"), owner, [owner, drive] {
         withDolphinDrive(drive, owner, [owner](const DolphinDrive &current) { editDolphinDrive(current, owner->window()); });

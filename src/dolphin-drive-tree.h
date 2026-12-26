@@ -8,12 +8,14 @@ public:
         setAccessibleName(label("Drives on this PC"));
         setHeaderHidden(true);
         setFrameShape(QFrame::NoFrame);
-        setIndentation(16);
+        // Branches are painted below. Native indentation would still shrink
+        // visualItemRect() and its hit target to nothing on deeply nested rows.
+        setIndentation(0);
         setUniformRowHeights(true);
         // Selection mirrors the open location. Right-click and the disclosure
         // controls may change focus without changing that location.
         setSelectionMode(QAbstractItemView::NoSelection);
-        setIconSize(QSize(18, 18));
+        setIconSize(QSize(20, 20));
         // The disclosure target follows the painted chevron, not Qt's default branch gutter.
         setItemsExpandable(false);
         setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -24,6 +26,19 @@ public:
         setContextMenuPolicy(Qt::CustomContextMenu);
         header()->setSectionResizeMode(QHeaderView::Stretch);
 
+        connect(this, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *item) {
+            if (!item || rebuilding || !keyboardNavigation())
+                return;
+            // The outer sidebar scrolls as a whole; the tree has no scrollbar.
+            for (auto *parent = parentWidget(); parent; parent = parent->parentWidget()) {
+                if (auto *area = qobject_cast<QScrollArea *>(parent)) {
+                    const auto row = visualItemRect(item);
+                    const auto point = viewport()->mapTo(area->widget(), row.center());
+                    area->ensureVisible(point.x(), point.y(), 0, row.height() / 2 + 2);
+                    break;
+                }
+            }
+        });
         connect(this, &QTreeWidget::itemExpanded, this, [this](QTreeWidgetItem *item) {
             if (const auto it = nodes.constFind(item); it != nodes.cend()) {
                 expanded.insert(it->id);
@@ -187,7 +202,7 @@ protected:
         const auto node = nodes.constFind(item);
         const bool current = node != nodes.cend() && item->isSelected();
         const bool hovered = node != nodes.cend() && hoverIndex == index;
-        const bool focused = item == currentItem() && hasFocus() && property("dolphinKeyboardFocus").toBool();
+        const bool focused = item == currentItem() && keyboardNavigation();
         const QRect row(0, option.rect.top(), viewport()->width(), option.rect.height());
         painter->save();
         // Union fills item views with Base. Keep the tree on the sidebar surface.
@@ -207,7 +222,7 @@ protected:
             painter->drawRoundedRect(row.adjusted(1, 1, -1, -1), 7, 7);
         }
 
-        const int center = branchCenter(item);
+        const int center = branchCenter();
         const int y = row.center().y();
         if (canExpand(item)) {
             painter->save();
@@ -225,15 +240,16 @@ protected:
             painter->drawPath(arrow);
             painter->restore();
         }
-        const int left = (isRightToLeft() ? row.right() - center : center) + 14;
+        const int left = iconInset(item);
         const auto visual = [this, &row](const QRect &rect) {
             return QStyle::visualRect(layoutDirection(), row, rect);
         };
-        const auto iconRect = visual(QRect(left, y - 9, 18, 18));
+        const auto iconRect = visual(QRect(left, y - 9, 20, 20));
         item->icon(0).paint(painter, iconRect);
-        const int textStart = left + (item->icon(0).isNull() ? 0 : 25);
-        if (row.width() > textStart + 6) {
-            const auto textRect = visual(row.adjusted(textStart, 0, -6, 0));
+        const int textStart = left + (item->icon(0).isNull() ? 0 : labelOffset);
+        const int trailing = canExpand(item) ? disclosureWidth : 6;
+        if (row.width() > textStart + trailing) {
+            const auto textRect = visual(row.adjusted(textStart, 0, -trailing, 0));
             painter->setFont(font());
             painter->setPen(node == nodes.cend() ? palette().placeholderText().color() : palette().text().color());
             const auto name = fontMetrics().elidedText(item->text(0), Qt::ElideRight, textRect.width());
@@ -243,14 +259,35 @@ protected:
     }
 
 private:
-    int rowHeight() const { return qMax(35, fontMetrics().height() + 14); }
+    static constexpr int rootInset = 5;
+    static constexpr int labelOffset = 25;
+    static constexpr int disclosureWidth = 30;
 
-    int branchCenter(const QTreeWidgetItem *item) const
+    int rowHeight() const { return qMax(36, fontMetrics().height() + 14); }
+
+    bool keyboardNavigation() const
     {
-        int position = 31;
-        for (auto *parent = item->parent(); parent; parent = parent->parent())
-            position += indentation();
-        return isRightToLeft() ? viewport()->width() - 1 - position : position;
+        return hasFocus() && window()->property("dolphinKeyboardNavigation").toBool();
+    }
+
+    // Keep the entire label clickable. The disclosure column stays aligned
+    // with the section toggles, independent of the depth of the folder.
+    int branchCenter() const
+    {
+        return isRightToLeft() ? 15 : viewport()->width() - 16;
+    }
+
+    int iconInset(const QTreeWidgetItem *item) const
+    {
+        // Share the remaining space among the first three levels, then cap
+        // the inset so folders keep a readable label at any depth.
+        const int nameWidth = qMax(72, 4 * fontMetrics().height());
+        const int budget = qMax(0, viewport()->width() - rootInset - labelOffset - disclosureWidth - nameWidth);
+        const int step = qBound(6, budget / 3, 16);
+        int inset = 0;
+        for (auto *parent = item->parent(); parent && inset < budget; parent = parent->parent())
+            inset += step;
+        return rootInset + qMin(inset, budget);
     }
 
     struct Node {
@@ -288,7 +325,7 @@ private:
         auto *item = itemAt(point);
         if (!item || !nodes.contains(item) || !canExpand(item))
             return nullptr;
-        return qAbs(point.x() - branchCenter(item)) <= 11 ? item : nullptr;
+        return qAbs(point.x() - branchCenter()) <= 11 ? item : nullptr;
     }
 
     bool toggleBranch(const QPoint &point)
@@ -320,7 +357,7 @@ private:
     {
         auto *item = new QTreeWidgetItem(parent, {name});
         item->setIcon(0, icon);
-        const auto path = node.drive ? dolphinDriveLocation(node.url) : QString();
+        const auto path = dolphinDriveLocation(node.url);
         item->setToolTip(0, path.isEmpty() ? name : name + QLatin1Char('\n') + path);
         item->setSizeHint(0, QSize(0, rowHeight()));
         item->setChildIndicatorPolicy(QTreeWidgetItem::ShowIndicator);

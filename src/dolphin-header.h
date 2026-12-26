@@ -14,6 +14,16 @@ public:
         setMouseTracking(true);
         setFocusPolicy(Qt::StrongFocus);
         setMinimumWidth(0);
+        hoverFade.setStartValue(0.);
+        hoverFade.setEndValue(1.);
+        hoverFade.setEasingCurve(QEasingCurve::OutCubic);
+        connect(&hoverFade, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
+            hoverProgress = value.toReal();
+            if (hoverTab >= 0 && hoverTab < count())
+                update(tabRect(hoverTab));
+            if (previousHover >= 0 && previousHover < count())
+                update(tabRect(previousHover));
+        });
         activateOnDrop.setInterval(800);
         activateOnDrop.setSingleShot(true);
         connect(&activateOnDrop, &QTimer::timeout, this, [this] {
@@ -134,7 +144,7 @@ public:
 
     bool hasOverflow() const { return hiddenTabs > 0; }
     int extraCount() const { return hiddenTabs; }
-    int preferredHeight() const { return qMax(34, fontMetrics().height() + 16); }
+    int preferredHeight() const { return qMax(39, fontMetrics().height() + 17); }
 
     void fitVisibleTabs()
     {
@@ -183,35 +193,41 @@ protected:
         }
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
-        const auto colors = palette();
-        const int hovered = tabAt(mapFromGlobal(QCursor::pos()));
+        // QSS makes the tab strip transparent. Use the same application
+        // palette as the toolbar tint, not the strip's transparent Window.
+        const auto colors = qApp->palette();
         const bool rtl = layoutDirection() == Qt::RightToLeft;
         const auto bounds = rect().intersected(parentWidget()->rect().translated(-pos()));
         for (int index = 0; index < count(); ++index) {
             if (!isTabVisible(index))
                 continue;
             const auto tab = tabRect(index);
-            const auto frame = tab.intersected(bounds).adjusted(rtl ? 4 : 0, 2, rtl ? 0 : -4, -2);
+            const bool active = index == currentIndex();
+            const auto frame = tab.intersected(bounds).adjusted(rtl ? 4 : 0, active ? 0 : 2,
+                                                                rtl ? 0 : -4, active ? 0 : -3);
             if (!event->region().intersects(frame))
                 continue;
-            const bool active = index == currentIndex();
             painter.save();
             painter.setClipRect(frame);
-            if (active || index == hovered) {
-                const auto fill = active ? dolphinActiveTabColor(colors)
-                                         : dolphinMixColor(colors.alternateBase().color(), colors.windowText().color(), .07);
+            const auto hover = index == hoverTab ? hoverProgress : index == previousHover ? 1. - hoverProgress : 0.;
+            if (active) {
+                const auto fill = dolphinActiveTabColor(colors);
+                const bool keyboard = hasFocus() && property("dolphinKeyboardFocus").toBool();
+                painter.setPen(keyboard ? colors.link().color() : dolphinMixColor(fill, colors.windowText().color(), .08));
                 painter.setBrush(fill);
-                const bool keyboardFocus = hasFocus() && property("dolphinKeyboardFocus").toBool();
-                if (active) {
-                    const auto outline = keyboardFocus ? colors.link().color()
-                                                       : dolphinMixColor(fill, colors.windowText().color(), .13);
-                    painter.setPen(outline);
-                } else {
-                    painter.setPen(Qt::NoPen);
-                }
-                painter.drawRoundedRect(QRectF(frame).adjusted(.5, .5, -.5, -.5), 9, 9);
+                // The clip hides only the bottom corners of this rounded rect.
+                // The tab and the location row then read as one continuous surface.
+                painter.drawRoundedRect(QRectF(frame).adjusted(.5, .5, -.5, keyboard ? -.5 : 11.), 10, 10);
+            } else if (hover > 0) {
+                painter.setPen(Qt::NoPen);
+                auto highlight = colors.windowText().color();
+                highlight.setAlphaF(.105 * hover);
+                painter.setBrush(highlight);
+                painter.drawRoundedRect(frame, 9, 9);
             }
-            const QRect icon(frame.left() + textOffset() - 19, frame.center().y() - 7, 16, 16);
+            const int side = dense() ? 16 : 18;
+            const QRect icon(frame.left() + textOffset() - side - (dense() ? 4 : 6),
+                             frame.top() + (frame.height() - side) / 2, side, side);
             tabIcon(index).paint(&painter, QStyle::visualRect(layoutDirection(), frame, icon));
             // Reserve the same trailing area even when the close button is transparent.
             // Some styles inset the native button farther than the default margin.
@@ -225,7 +241,8 @@ protected:
             const QRect textArea = frame.adjusted(textOffset(), 0, -tail, -1);
             const auto tabFont = titleFont(index);
             painter.setFont(tabFont);
-            painter.setPen(colors.color(active || index == hovered ? QPalette::WindowText : QPalette::PlaceholderText));
+            painter.setPen(active ? colors.link().color()
+                                  : dolphinMixColor(colors.placeholderText().color(), colors.windowText().color(), hover));
             if (textArea.width() > 0) {
                 const auto title = QFontMetrics(tabFont).elidedText(visibleTitle(index), Qt::ElideRight,
                                                                    textArea.width());
@@ -390,6 +407,10 @@ protected:
 private:
     QPointer<QTabWidget> native;
     QTimer activateOnDrop;
+    QVariantAnimation hoverFade;
+    qreal hoverProgress = 1.;
+    int hoverTab = -1;
+    int previousHover = -1;
     int middleTab = -1;
     int dropTab = -1;
     int hiddenTabs = 0;
@@ -420,9 +441,12 @@ private:
         return visible;
     }
 
+    bool dense() const { return compactWidth || count() > 5; }
+
     int textOffset() const
     {
-        return compactWidth ? 24 : 26;
+        // Seven tabs still fit in a standard 1100-pixel window.
+        return dense() ? 26 : 34;
     }
 
     QFont titleFont(int index) const
@@ -552,6 +576,19 @@ private:
     void updateCloseButtons()
     {
         const int hovered = tabAt(mapFromGlobal(QCursor::pos()));
+        if (hovered != hoverTab) {
+            hoverFade.stop();
+            previousHover = hoverTab;
+            hoverTab = hovered;
+            const int duration = style()->styleHint(QStyle::SH_Widget_Animation_Duration, nullptr, this);
+            if (duration > 0 && isVisible() && !movingTab) {
+                hoverFade.setDuration(qMin(duration, 140));
+                hoverProgress = 0.;
+                hoverFade.start();
+            } else {
+                hoverProgress = 1.;
+            }
+        }
         for (int i = 0; i < count(); ++i) {
             if (auto *close = closeButton(i)) {
                 auto *effect = qobject_cast<QGraphicsOpacityEffect *>(close->graphicsEffect());

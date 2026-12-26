@@ -352,12 +352,25 @@ public:
         }
     }
 
-    void clearFilters()
+    QVariantList filterIndexes() const
     {
+        return {type->currentIndex(), date->currentIndex(), size->currentIndex()};
+    }
+
+    // Apply all controls before rebuilding the result list, so no intermediate
+    // filter can affect the previous tab's selection or preview.
+    void setFilterIndexes(const QVariantList &indexes)
+    {
+        int i = 0;
         for (auto *box : {type, date, size}) {
             const QSignalBlocker block(box);
-            box->setCurrentIndex(0);
+            box->setCurrentIndex(indexes.value(i++).toInt());
         }
+    }
+
+    void clearFilters()
+    {
+        setFilterIndexes({});
         setResults(model.allItems(), complete);
     }
 

@@ -1,3 +1,5 @@
+#include <QTextBoundaryFinder>
+
 // The launcher checks the installed Dolphin and Qt ABI before loading these hooks.
 // The field layout follows KDE Dolphin's kitemviews/kitemliststyleoption.h.
 class __attribute__((visibility("default"))) KItemListStyleOption
@@ -21,6 +23,194 @@ public:
 };
 
 namespace {
+// Read the same in-memory KFileItem used by Dolphin's own label informant.
+// Avoid accessing the backing filesystem or the widget's private data hash.
+KFileItem dolphinItemFile(const QGraphicsWidget *item, int offset = 0)
+{
+    static const auto model = symbol<const QObject *(*)(const QGraphicsWidget *)>("_ZNK13KItemListView5modelEv");
+    static const auto index = symbol<int (*)(const QGraphicsWidget *)>("_ZNK15KItemListWidget5indexEv");
+    static const auto count = symbol<int (*)(const QObject *)>("_ZNK14KFileItemModel5countEv");
+    static const auto file = symbol<KFileItem (*)(const QObject *, int)>("_ZNK14KFileItemModel8fileItemEi");
+    const auto *list = item ? item->parentWidget() : nullptr;
+    if (!model || !index || !count || !file || !list || !list->inherits("DolphinItemListView"))
+        return {};
+    const auto *files = model(list);
+    if (!files || !files->inherits("KFileItemModel"))
+        return {};
+    const int row = index(item);
+    if (row < 0 || row + offset < 0 || row + offset >= count(files))
+        return {};
+    return file(files, row + offset);
+}
+
+thread_local const QGraphicsWidget *gridLabelItem = nullptr;
+
+// Keep zoom levels and their stored values native. Only change the visual
+// proportions of the two default densities when Dolphin rebuilds its cells.
+constexpr int gridIconPixels = 60;
+constexpr int comfortableIconPixels = 28;
+constexpr int comfortablePadding = 5;
+
+int dolphinItemLayout(const QGraphicsWidget *list)
+{
+    static const auto layout = symbol<int (*)(const void *)>("_ZNK21KStandardItemListView10itemLayoutEv");
+    return layout && list && list->inherits("DolphinItemListView") ? layout(list) : -1;
+}
+
+const KItemListStyleOption *dolphinLabelStyle(const QGraphicsWidget *item)
+{
+    static const auto style = symbol<const KItemListStyleOption &(*)(const QGraphicsWidget *)>(
+        "_ZNK15KItemListWidget11styleOptionEv");
+    const auto *list = item->parentWidget();
+    return style && list && list->inherits("DolphinItemListView") ? &style(item) : nullptr;
+}
+
+QFont dolphinLabelFont(const QGraphicsWidget *item, const KItemListStyleOption &option)
+{
+    static const auto adjusted = symbol<QFont (*)(const QGraphicsWidget *, const QFont &)>(
+        "_ZNK19KFileItemListWidget14customizedFontERK5QFont");
+    return adjusted && item->inherits("KFileItemListWidget") ? adjusted(item, option.font) : option.font;
+}
+
+// Keep the full label in the model, editor and accessibility tree. Only this
+// copy, passed to the icon's text cache, receives a line break. Moving
+// the break inside the last word prevents a lone letter or suffix on line 2.
+QString balancedGridLabel(QString text, const QFont &font, int width, int limit)
+{
+    if (limit == 1 || width <= 0 || text.size() < 5)
+        return text;
+    const QFontMetricsF metrics(font);
+    const int start = text.lastIndexOf(QLatin1Char(' ')) + 1;
+    const QString word = text.mid(start);
+    const auto length = metrics.horizontalAdvance(word);
+    if (length <= width || length > width * 1.4)
+        return text;
+    // Break only between graphemes. Keep a file's extension on the same
+    // line as part of the stem, even when KDE adds wrap hints at dots.
+    QTextBoundaryFinder boundaries(QTextBoundaryFinder::Grapheme, word);
+    boundaries.setPosition(word.size() / 2);
+    if (!boundaries.isAtBoundary())
+        boundaries.toNextBoundary();
+    const int split = boundaries.position();
+    if (split < 2 || word.size() - split < 2 ||
+        metrics.horizontalAdvance(word.left(split)) > width ||
+        metrics.horizontalAdvance(word.mid(split)) > width)
+        return text;
+    if (start && limit > 0) {
+        QTextLayout preceding(text.left(start).trimmed(), font);
+        QTextOption options;
+        options.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+        preceding.setTextOption(options);
+        preceding.beginLayout();
+        for (;;) {
+            auto line = preceding.createLine();
+            if (!line.isValid())
+                break;
+            line.setLineWidth(width);
+        }
+        preceding.endLayout();
+        if (preceding.lineCount() + 2 > limit)
+            return text;
+    }
+    return text.insert(start + split, QChar::LineSeparator);
+}
+
+// Compare a bounded neighbourhood of the current row. This is called by
+// Dolphin only for elided labels, never for every entry of a large directory.
+QString distinctFileLabel(const QGraphicsWidget *item, QString text, const QFontMetrics &fm,
+                          int width, const QString &native)
+{
+    if (width <= 0)
+        return native;
+    const auto file = dolphinItemFile(item);
+    if (file.isNull())
+        return native;
+    const auto name = file.text();
+    // For icons Dolphin passes just the last line, with KDE wrap hints.
+    if (item == gridLabelItem)
+        text.remove(QChar(0x200b));
+    if (!name.endsWith(text))
+        return native;
+    const int dot = text.lastIndexOf(QLatin1Char('.'));
+    const QString extension = dot > 0 && !file.isDir() ? text.mid(dot) : QString();
+    const auto stem = text.left(text.size() - extension.size());
+    const int room = width - fm.horizontalAdvance(extension);
+    const int ellipsis = fm.horizontalAdvance(QChar(0x2026));
+    if (room <= ellipsis)
+        return native;
+    int common = 0;
+    struct Neighbour { QString name; int prefix; };
+    Neighbour neighbours[4];
+    int count = 0;
+    for (const int offset : {-2, -1, 1, 2}) {
+        const auto other = dolphinItemFile(item, offset);
+        if (other.isNull())
+            continue;
+        const auto next = other.text();
+        if (next == name)
+            continue;
+        int at = 0;
+        while (at < name.size() && at < next.size() && name.at(at) == next.at(at))
+            ++at;
+        neighbours[count++] = {next, at};
+        common = qMax(common, at);
+    }
+    const int pivot = common - static_cast<int>(name.size() - text.size());
+    const int cut = native.indexOf(QChar(0x2026));
+    if (cut >= 0 && native.endsWith(extension) &&
+        (pivot < cut || pivot >= text.size() - (native.size() - cut - 1)))
+        return native;
+    if (common >= 3 && pivot >= 0 && pivot < stem.size()) {
+        QTextBoundaryFinder boundaries(QTextBoundaryFinder::Grapheme, stem);
+        boundaries.setPosition(pivot);
+        if (!boundaries.isAtBoundary())
+            boundaries.toPreviousBoundary();
+        int at = boundaries.position();
+        // Include the beginning of a short distinguishing word, unless
+        // doing so would push the distinguishing character out of view.
+        int word = at;
+        while (word && stem.at(word - 1).isLetterOrNumber())
+            --word;
+        if (fm.horizontalAdvance(stem.mid(word, at - word)) < room / 4)
+            at = word;
+        const auto tail = stem.mid(at);
+        const auto gap = QLatin1Char(' ');
+        const auto key = tail.section(gap, 0, 0);
+        // Two pairs can share the same ending (e.g. two languages with
+        // a draft and a final version each). Keep both varying words.
+        int earlier = -1;
+        for (int i = 0; i < count; ++i) {
+            const auto &other = neighbours[i];
+            const int pos = other.prefix - static_cast<int>(name.size() - text.size());
+            if (pos >= 0 && pos < at && other.name.endsWith(tail + extension))
+                earlier = qMax(earlier, pos);
+        }
+        if (earlier >= 0 && !key.isEmpty()) {
+            const QString first = stem.mid(earlier).section(gap, 0, 0);
+            const int budget = room - ellipsis - fm.horizontalAdvance(gap) - fm.horizontalAdvance(key);
+            if (budget >= ellipsis + 2 * fm.averageCharWidth() && !first.isEmpty()) {
+                const auto part = fm.elidedText(first, Qt::ElideRight, budget);
+                return QString(QChar(0x2026)) + part + gap + key + extension;
+            }
+        }
+        const int before = room - fm.horizontalAdvance(tail) - fm.horizontalAdvance(gap);
+        if (before >= ellipsis && at)
+            return fm.elidedText(stem.left(at).trimmed(), Qt::ElideRight, before) + gap + tail + extension;
+        // Keep a complete distinguishing word when the rest of the common
+        // suffix would only leave room for a few letters and two ellipses.
+        if (at && key.size() >= 3 && pivot < at + key.size() && fm.horizontalAdvance(key) + ellipsis <= room)
+            return QString(QChar(0x2026)) + key + extension;
+        // Very narrow columns need the first few distinguishing letters
+        // more than a second omission mark.
+        const bool prefix = at && room >= 2 * ellipsis + 3 * fm.averageCharWidth();
+        const auto marker = prefix ? QString(QChar(0x2026)) : QString();
+        return marker + fm.elidedText(tail, Qt::ElideRight, room - fm.horizontalAdvance(marker)) + extension;
+    }
+    if (!extension.isEmpty() && !native.endsWith(extension))
+        return fm.elidedText(stem, Qt::ElideRight, room) + extension;
+    return native;
+}
+
 // The grid keeps Dolphin's configured line limit. Let the selection bar show
 // the whole name, including unbroken filenames, without widening the window.
 class DolphinSelectionName final : public QLabel
@@ -95,7 +285,7 @@ public:
         const bool pressed = cell->state.testFlag(State_Sunken);
         const auto bounds = cell->rect;
         auto line = colors.color(QPalette::Text);
-        line.setAlpha(38);
+        line.setAlpha(31);
         painter->save();
         painter->setClipRect(bounds, Qt::IntersectClip);
         const auto base = colors.base().color();
@@ -121,10 +311,9 @@ public:
         const auto logical = bounds.adjusted(inset, 0, sorting && !first ? -21 : -6, -1);
         const auto textRect = QStyle::visualRect(direction, bounds, logical);
         const auto textColor = pressed ? colors.highlightedText().color()
-                                       : first ? colors.text().color() : colors.placeholderText().color();
+                                       : sorting ? colors.text().color() : colors.placeholderText().color();
         auto headingFont = painter->font();
-        if (first)
-            headingFont.setWeight(QFont::DemiBold);
+        headingFont.setWeight(sorting ? QFont::DemiBold : QFont::Medium);
         painter->setFont(headingFont);
         painter->setPen(textColor);
         if (textRect.width() > 0) {
@@ -134,6 +323,8 @@ public:
         }
         if (sorting) {
             painter->setRenderHint(QPainter::Antialiasing);
+            if (!pressed)
+                painter->setPen(QPen(colors.link().color(), 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
             const int nearTitle = inset + painter->fontMetrics().horizontalAdvance(cell->text) + 10;
             const int offset = first ? qMin(bounds.width() - 10, nearTitle) : bounds.width() - 10;
             const QPointF center(rtl ? bounds.right() - offset : bounds.left() + offset, bounds.center().y());
@@ -148,6 +339,114 @@ private:
     QGraphicsWidget *const header;
     const QGraphicsWidget *const list;
 };
+}
+
+extern "C" __attribute__((visibility("default")))
+void dolphin_grid_spacing(QGraphicsWidget *, const KItemListStyleOption &)
+    asm("_ZN13KItemListView14setStyleOptionERK20KItemListStyleOption");
+void dolphin_grid_spacing(QGraphicsWidget *list, const KItemListStyleOption &option)
+{
+    static const auto set = symbol<decltype(&dolphin_grid_spacing)>(
+        "_ZN13KItemListView14setStyleOptionERK20KItemListStyleOption", RTLD_NEXT);
+    if (!set)
+        return;
+    const int mode = layoutEnabled ? dolphinItemLayout(list) : -1;
+    if (mode == 0) {
+        auto adjusted = option;
+        // Keep the text area independent of the icon. At large font sizes
+        // borrow space from the gap so that two columns still fit at 580 px.
+        if (option.iconSize == 48)
+            adjusted.iconSize = gridIconPixels;
+        if (option.fontMetrics.height() >= 22)
+            adjusted.horizontalMargin = qMin(8, option.horizontalMargin);
+        adjusted.verticalMargin = qMin(12, option.verticalMargin);
+        set(list, adjusted);
+        return;
+    }
+    if (mode == 2 && option.iconSize == 32) {
+        // More breathing room around the filename, with a 38 px row.
+        // The compact density and manually enlarged icons keep KDE sizing.
+        auto adjusted = option;
+        adjusted.iconSize = comfortableIconPixels;
+        adjusted.padding = comfortablePadding;
+        set(list, adjusted);
+        return;
+    }
+    set(list, option);
+}
+
+extern "C" __attribute__((visibility("default")))
+void dolphin_grid_cell(QGraphicsWidget *, const QSizeF &)
+    asm("_ZN13KItemListView11setItemSizeERK6QSizeF");
+void dolphin_grid_cell(QGraphicsWidget *list, const QSizeF &requested)
+{
+    static const auto setSize = symbol<decltype(&dolphin_grid_cell)>("_ZN13KItemListView11setItemSizeERK6QSizeF", RTLD_NEXT);
+    static const auto style = symbol<const KItemListStyleOption &(*)(const QGraphicsWidget *)>("_ZNK13KItemListView11styleOptionEv");
+    auto adjusted = requested;
+    const int mode = layoutEnabled && style ? dolphinItemLayout(list) : -1;
+    if (requested.width() > 0 && mode == 0) {
+        // Allow one more character at large font sizes before wrapping.
+        // Preserve intentionally small cells and all other zoom levels.
+        const auto &opt = style(list);
+        const auto &fm = opt.fontMetrics;
+        const int target = 6 * fm.height() + 2 * opt.padding;
+        if (requested.width() < target && target - requested.width() <= 2 * fm.averageCharWidth())
+            adjusted.setWidth(target);
+        if (opt.iconSize == gridIconPixels) {
+            adjusted.setWidth(qMax(adjusted.width(), qreal(opt.iconSize + 2 * opt.padding)));
+            adjusted.setHeight(opt.iconSize + 3 * opt.padding + fm.lineSpacing());
+        }
+    } else if (mode == 2 && requested.height() > 0) {
+        const auto &opt = style(list);
+        if (opt.iconSize == comfortableIconPixels && opt.padding == comfortablePadding)
+            adjusted.setHeight(2 * opt.padding + qMax(opt.iconSize, opt.fontMetrics.lineSpacing()));
+    }
+    if (setSize)
+        setSize(list, adjusted);
+}
+
+extern "C" __attribute__((visibility("default")))
+void dolphin_grid_label_cache(QGraphicsWidget *)
+    asm("_ZN23KStandardItemListWidget26updateIconsLayoutTextCacheEv");
+void dolphin_grid_label_cache(QGraphicsWidget *item)
+{
+    static const auto update = symbol<decltype(&dolphin_grid_label_cache)>(
+        "_ZN23KStandardItemListWidget26updateIconsLayoutTextCacheEv", RTLD_NEXT);
+    const QScopedValueRollback scope(gridLabelItem, layoutEnabled ? static_cast<const QGraphicsWidget *>(item) : nullptr);
+    if (update)
+        update(item);
+}
+
+extern "C" __attribute__((visibility("default")))
+QString dolphin_grid_label(const QGraphicsWidget *, const QString &)
+    asm("_ZNK23KStandardItemListWidget12escapeStringERK7QString");
+QString dolphin_grid_label(const QGraphicsWidget *item, const QString &text)
+{
+    static const auto escape = symbol<decltype(&dolphin_grid_label)>(
+        "_ZNK23KStandardItemListWidget12escapeStringERK7QString", RTLD_NEXT);
+    auto label = escape ? escape(item, text) : text;
+    const auto *style = item == gridLabelItem ? dolphinLabelStyle(item) : nullptr;
+    if (!style || style->maxTextLines == 1)
+        return label;
+    return balancedGridLabel(std::move(label), dolphinLabelFont(item, *style),
+                             static_cast<int>(item->size().width()) - 2 * style->padding, style->maxTextLines);
+}
+
+extern "C" __attribute__((visibility("default")))
+QString dolphin_elided_label(const QGraphicsWidget *, QString, qreal)
+    asm("_ZNK23KStandardItemListWidget9elideTextE7QStringd");
+QString dolphin_elided_label(const QGraphicsWidget *item, QString text, qreal width)
+{
+    static const auto elide = symbol<decltype(&dolphin_elided_label)>(
+        "_ZNK23KStandardItemListWidget9elideTextE7QStringd", RTLD_NEXT);
+    const auto native = elide ? elide(item, text, width) : text;
+    const auto *style = layoutEnabled && native != text ? dolphinLabelStyle(item) : nullptr;
+    if (!style)
+        return native;
+    const QFontMetrics fm(dolphinLabelFont(item, *style));
+    const int available = static_cast<int>(width);
+    const auto title = distinctFileLabel(item, std::move(text), fm, available, native);
+    return fm.horizontalAdvance(title) <= available ? title : native;
 }
 
 extern "C" __attribute__((visibility("default")))
@@ -167,6 +466,10 @@ qreal dolphin_details_column_padding(const KItemListStyleOption &option)
 {
     static const auto padding = symbol<decltype(&dolphin_details_column_padding)>(
         "_ZN23KStandardItemListWidget13columnPaddingERK20KItemListStyleOption", RTLD_NEXT);
+    // The wider vertical padding of comfortable rows must not consume
+    // space reserved for dates and sizes in a narrow pane.
+    if (layoutEnabled && option.iconSize == comfortableIconPixels && option.padding == comfortablePadding)
+        return 2. * comfortablePadding;
     return padding(option) * (layoutEnabled ? 2. / 3. : 1.);
 }
 

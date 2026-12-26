@@ -366,7 +366,7 @@ private:
         QSize sizeHint() const override
         {
             const auto size = fontMetrics().size(Qt::TextSingleLine | Qt::TextShowMnemonic, text());
-            return QSize(32 + size.width(), qMax(35, size.height() + 14));
+            return QSize(33 + size.width(), qMax(36, size.height() + 14));
         }
 
     protected:
@@ -379,9 +379,9 @@ private:
             QPainter painter(this);
             style()->drawComplexControl(QStyle::CC_ToolButton, &option, &painter, this);
             const auto direction = layoutDirection();
-            const auto iconRect = QStyle::visualRect(direction, rect(), QRect(1, (height() - 18) / 2, 18, 18));
+            const auto iconRect = QStyle::visualRect(direction, rect(), QRect(5, (height() - 20) / 2, 20, 20));
             icon().paint(&painter, iconRect);
-            const auto area = QStyle::visualRect(direction, rect(), rect().adjusted(27, 0, -3, 0));
+            const auto area = QStyle::visualRect(direction, rect(), rect().adjusted(30, 0, -3, 0));
             painter.setPen(isChecked() ? palette().highlightedText().color() : palette().windowText().color());
             // KDE may add a keyboard mnemonic after the button is shown.
             int flags = QStyle::visualAlignment(direction, Qt::AlignLeading | Qt::AlignVCenter);
@@ -537,12 +537,12 @@ private:
         frame->setObjectName(QStringLiteral("DolphinSection"));
         frame->hide();
         auto *body = new QVBoxLayout(frame);
-        body->setContentsMargins(0, 0, 0, 12);
+        body->setContentsMargins(0, 0, 0, 8);
         body->setSpacing(0);
         auto *header = new QWidget(frame);
         header->setObjectName(QStringLiteral("DolphinSectionHeader"));
         auto *heading = new QHBoxLayout(header);
-        heading->setContentsMargins(9, 0, 3, 0);
+        heading->setContentsMargins(5, 0, 3, 0);
         heading->setSpacing(3);
         auto *grip = id == computerId() ? new ComputerGrip(header) : new QToolButton(header);
         grip->setObjectName(QStringLiteral("DolphinSectionGrip"));
@@ -571,7 +571,7 @@ private:
         title->setFlat(true);
         title->setCursor(Qt::PointingHandCursor);
         title->setFocusPolicy(Qt::StrongFocus);
-        title->setMinimumHeight(26);
+        title->setMinimumHeight(qMax(30, title->fontMetrics().height() + 12));
         title->setObjectName(QStringLiteral("DolphinSectionTitle"));
         title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         title->setToolTip(text);
@@ -677,21 +677,19 @@ private:
         header->setProperty("active", false);
         header->setAttribute(Qt::WA_StyledBackground);
         header->setAttribute(Qt::WA_Hover);
-        header->setMinimumHeight(35);
+        header->setMinimumHeight(36);
         auto *heading = section->heading;
-        // The 26 px toggle centres at x=15. Its neighbour starts at x=28,
-        // one pixel before the icon. The tree keeps the same full-width origin.
-        heading->setContentsMargins(2, 0, 3, 0);
+        // Use the same icon and label columns as Places and the drive tree.
+        // The trailing toggle keeps a fixed hit target when the grip appears.
+        heading->setContentsMargins(0, 0, 3, 0);
         heading->setSpacing(0);
-        heading->removeWidget(section->toggle);
-        heading->insertWidget(0, section->toggle);
         section->title->hide();
 
         computerPlace = new ComputerButton(header);
         computerPlace->setObjectName(QStringLiteral("DolphinComputerPlace"));
         computerPlace->setAutoRaise(true);
         computerPlace->setIcon(dolphinSidebarComputerIcon());
-        computerPlace->setIconSize(QSize(18, 18));
+        computerPlace->setIconSize(QSize(20, 20));
         computerPlace->setText(label("This PC"));
         computerPlace->setToolTip(computerPlace->text());
         computerPlace->setAccessibleName(computerPlace->text());
@@ -699,18 +697,18 @@ private:
         computerPlace->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         computerPlace->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
         computerPlace->setCheckable(true);
-        heading->insertWidget(1, computerPlace, 1);
+        heading->insertWidget(0, computerPlace, 1);
         connect(computerPlace, &QToolButton::clicked, this, [this, open] {
             open(dolphinComputerUrl());
             syncComputerHeader();
         });
-        QWidget::setTabOrder(section->toggle, computerPlace);
         QWidget::setTabOrder(computerPlace, headerControls.value(header));
+        QWidget::setTabOrder(headerControls.value(header), section->toggle);
         driveTree = new DolphinDriveTree(original->model(), std::move(open), std::move(newTab), section->frame);
         section->sectionRows = driveTree;
         section->layout->addWidget(driveTree);
-        section->layout->setContentsMargins(0, 0, 0, 6);
-        section->layout->addSpacing(6);
+        section->layout->setContentsMargins(0, 0, 0, 4);
+        section->layout->addSpacing(4);
         computerSeparator = new QFrame(section->frame);
         computerSeparator->setObjectName(QStringLiteral("DolphinComputerSeparator"));
         computerSeparator->setFixedHeight(1);
