@@ -75,6 +75,7 @@
 #include <QTabBar>
 #include <QTabWidget>
 #include <QTextEdit>
+#include <QTextDocument>
 #include <QTextLayout>
 #include <QThreadPool>
 #include <QTimer>
@@ -109,7 +110,6 @@
 namespace {
 
 bool layoutEnabled;
-constexpr auto PreviewConstructor = "_ZN3KIO10PreviewJobC1ERK13KFileItemListRK5QSizePK5QListI7QStringE";
 constexpr auto HistoryIndex = "_ZNK13KUrlNavigator12historyIndexEv";
 thread_local const QWidget **historyNavigatorProbe = nullptr;
 
@@ -145,7 +145,7 @@ struct CompactColumns {
     qreal name;
     qreal size;
     qreal date;
-    bool collapseDate;
+    bool collapseMetadata;
 };
 
 constexpr int navigationFieldHeight = 36;
@@ -166,12 +166,49 @@ static QIcon dolphinLocationIcon(const QUrl &url);
 #include "dolphin-header.h"
 #include "dolphin-window-chrome.h"
 #include "dolphin-search.h"
+#include "dolphin-sort.h"
 #include "dolphin-image-inspector.h"
+
+// Paint outside the buttons whose style can mask a native focus indicator.
+// One transparent window child preserves both toolbar geometry and hit areas.
+class DolphinFocusRing final : public QWidget
+{
+public:
+    explicit DolphinFocusRing(QWidget *owner) : QWidget(owner)
+    {
+        setObjectName(QStringLiteral("DolphinFocusRing"));
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setAttribute(Qt::WA_NoSystemBackground);
+        setFocusPolicy(Qt::NoFocus);
+        hide();
+    }
+
+    void follow(QWidget *button)
+    {
+        if (!button || !button->isVisible() || !button->hasFocus()) {
+            hide();
+            return;
+        }
+        const QRect bounds(button->mapTo(parentWidget(), QPoint()), button->size());
+        setGeometry(bounds.adjusted(-4, -4, 4, 4));
+        show();
+        raise();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(QPen(palette().link(), 2.0));
+        p.drawRoundedRect(QRectF(rect()).adjusted(1, 1, -1, -1), 10, 10);
+    }
+};
 
 class DolphinFocusFeedback final : public QObject
 {
 public:
-    explicit DolphinFocusFeedback(QWidget *window) : QObject(window), window(window)
+    explicit DolphinFocusFeedback(QWidget *window) : QObject(window), window(window), ring(new DolphinFocusRing(window))
     {
         qApp->installEventFilter(this);
         connect(qApp, &QApplication::focusChanged, this, [this](QWidget *, QWidget *now) { updateTarget(now); });
@@ -181,8 +218,12 @@ protected:
     bool eventFilter(QObject *watched, QEvent *event) override
     {
         const auto *widget = qobject_cast<QWidget *>(watched);
-        if (!widget || widget->window() != window)
+        if (!widget || widget == ring || widget->window() != window)
             return false;
+        if (ring && target && (event->type() == QEvent::Move || event->type() == QEvent::Resize ||
+                               event->type() == QEvent::Hide || event->type() == QEvent::Show) &&
+            (widget == target || widget->isAncestorOf(target)) && needsRing(target))
+            ring->follow(target);
         if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::TouchBegin) {
             setKeyboard(false);
         } else if (event->type() == QEvent::KeyPress) {
@@ -199,8 +240,16 @@ protected:
 
 private:
     QWidget *const window;
+    QPointer<DolphinFocusRing> ring;
     QPointer<QWidget> target;
     bool keyboard = false;
+
+    static bool needsRing(const QWidget *widget)
+    {
+        const QString name = widget->objectName();
+        return name == QLatin1String("DolphinNew") || name == QLatin1String("DolphinAddTab") ||
+               name == QLatin1String("DolphinAllTabs");
+    }
 
     void setKeyboard(bool enabled)
     {
@@ -225,6 +274,8 @@ private:
         apply(target, false);
         target = now;
         apply(target, true);
+        if (ring)
+            ring->follow(target && needsRing(target) ? target.data() : nullptr);
     }
 
     static void apply(QWidget *widget, bool enabled)
@@ -466,6 +517,9 @@ private:
     bool inComputer = false;
     bool restoreComputerPreview = false;
     QPointer<DolphinComputerView> computerView;
+    QPointer<QLabel> computerCount;
+    QPointer<QAction> computerCountPlacement;
+    QPointer<QAction> commandGap;
     QPointer<KFilePlacesView> places;
     QPointer<QDockWidget> placesDock;
     QPointer<DolphinSidebar> sidebar;
@@ -486,6 +540,7 @@ private:
     QPointer<QLabel> imageCaption;
     QPointer<DolphinPdfPreview> pdfPreview;
     QPointer<DolphinPdfTitle> pdfTitle;
+    QPointer<QLabel> pdfBadge;
     QUrl lastPreviewedUrl;
     bool hasInteractivePdf = false;
     bool hasImage = false;
@@ -503,7 +558,7 @@ private:
     QList<QWidget *> previewWidgets;
     QList<QSize> previewMinimums;
     QList<QSizePolicy> previewPolicies;
-    int compactHeight = 222;
+    int compactHeight = 0; // A drag overrides the automatic height for this window.
     int previewDragY = 0;
     int previewDragHeight = 0;
     QPointer<QWidget> selectionBar;
@@ -971,11 +1026,16 @@ private:
             sortButton = iconButton(commands, "DolphinSort", "view-sort-ascending-symbolic", "Sort");
             if (auto *menu = sort->menu()) {
                 menu->setProperty("dolphinSortMenu", true);
-                sortButton->setMenu(menu);
+                sortButton->setMenu(DolphinSortMenu::create(menu, sortButton));
             }
             sortButton->setPopupMode(QToolButton::InstantPopup);
             sortPlacement = commands->addWidget(sortButton);
         }
+        computerCount = new QLabel(commands);
+        computerCount->setObjectName(QStringLiteral("DolphinComputerTotal"));
+        computerCount->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+        computerCountPlacement = commands->addWidget(computerCount);
+        computerCountPlacement->setVisible(false);
         setupAppearanceMenu();
         for (auto *action : additional) {
             if (!commands->actions().contains(action))
@@ -986,7 +1046,7 @@ private:
         auto *gap = new QWidget(commands);
         gap->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Ignored);
         gap->setMinimumWidth(0);
-        commands->addWidget(gap);
+        commandGap = commands->addWidget(gap);
         setupOverflowMenu();
 
         auto *searchGap = new QWidget(toolbar);
@@ -1452,6 +1512,12 @@ private:
         auto *row = new QHBoxLayout(titleBar);
         row->setContentsMargins(8, 4, 5, 4);
         row->setSpacing(3);
+        pdfBadge = new QLabel(titleBar);
+        pdfBadge->setObjectName(QStringLiteral("DolphinPdfIcon"));
+        pdfBadge->setFixedSize(22, 24);
+        pdfBadge->setPixmap(QIcon::fromTheme(QStringLiteral("application-pdf")).pixmap(22, 22));
+        pdfBadge->hide();
+        row->addWidget(pdfBadge);
         pdfTitle = new DolphinPdfTitle(titleBar);
         row->addWidget(pdfTitle, 1);
         previewShow = iconButton(titleBar, "DolphinInspectorTab", "document-preview-symbolic", "Preview");
@@ -1490,10 +1556,8 @@ private:
             enlargePreview->setIcon(QIcon::fromTheme(QString::fromLatin1(large ? "view-restore-symbolic" : "view-fullscreen-symbolic")));
             enlargePreview->setAccessibleName(label(large ? "Restore preview size" : "Enlarge preview"));
             enlargePreview->setToolTip(enlargePreview->accessibleName());
-            // The stacked widget normally reserves the size hint of all its
-            // hidden pages. Only relax that hint during an enlarged preview.
             if (fileArea) {
-                fileArea->setMinimumHeight(large ? (inSearch ? 185 : 135) : 0);
+                fileArea->setMinimumHeight(previewReserve(compactPreview));
                 if (compactPreview && previewDock && previewDock->isVisible())
                     window->resizeDocks({previewDock}, {compactPreviewHeight()}, Qt::Vertical);
             }
@@ -1591,15 +1655,45 @@ private:
         }
     }
 
+    int previewReserve(bool below)
+    {
+        if (!below || !previewDock || !previewDock->isVisible())
+            return 0;
+        if (enlargePreview && enlargePreview->isChecked())
+            return inSearch ? 185 : 135;
+        if (!hasInteractivePdf || inSearch)
+            return 0;
+        // The native stack includes the hidden pages in minimumSizeHint().
+        // Keep three rows even when the size is displayed below the name.
+        const auto height = window->fontMetrics().height();
+        int row = qMax(38, height + 14);
+        static const auto controller = symbol<void *(*)(const void *)>("_ZNK18KItemListContainer10controllerEv");
+        static const auto listView = symbol<QGraphicsWidget *(*)(const void *)>("_ZNK19KItemListController4viewEv");
+        if (controller && listView && currentViewMode() == 1) {
+            if (const auto *view = activeFileView()) {
+                for (auto *container : view->findChildren<QAbstractScrollArea *>()) {
+                    if (!container->inherits("KItemListContainer"))
+                        continue;
+                    auto *manager = controller(container);
+                    if (manager && sizeColumnStacked(listView(manager)))
+                        row = 2 * height + 12;
+                    break;
+                }
+            }
+        }
+        return 56 + 3 * row;
+    }
+
     int compactPreviewHeight() const
     {
+        const int preferred = compactHeight ? compactHeight : (hasInteractivePdf ? 312 : 222);
         if (!fileArea)
-            return compactHeight;
+            return preferred;
         const int contentTop = fileArea->mapTo(window, QPoint()).y();
         const bool large = enlargePreview && enlargePreview->isChecked();
-        const int reserve = large ? fileArea->minimumHeight() : fileArea->minimumSizeHint().height();
+        const int reserve = fileArea->minimumHeight() ? fileArea->minimumHeight() : fileArea->minimumSizeHint().height();
         const int available = qMax(0, window->height() - contentTop - reserve - 1);
-        return large ? available : qMin(available, compactHeight);
+        return large ? available : qMin(available, preferred);
     }
 
     void orientPreview(bool narrow)
@@ -1736,6 +1830,9 @@ private:
         const bool details = previewDetails->isChecked();
         const bool showPdf = hasInteractivePdf && pdfPreview && !details;
         const bool showImage = hasImage && imagePreview && !details;
+        const bool badge = showPdf && previewDock->width() >= 402;
+        if (pdfBadge->isHidden() == badge)
+            pdfBadge->setVisible(badge);
         if (pdfTitle->isHidden() == showPdf) {
             pdfTitle->setVisible(showPdf);
             previewShow->setVisible(!showPdf);
@@ -1934,6 +2031,7 @@ private:
         const auto name = QStringLiteral("filenamesearch");
         const bool active = url.scheme() == name;
         auto *view = active || inSearch ? activeFileView() : nullptr;
+        const bool enteringSearch = active && (!inSearch || observedSearchView != view);
         // The panel is shared by the window. Park filters only when leaving
         // the search in another pane or tab, never on Escape in the same view.
         constexpr auto savedFilters = "dolphinSearchFilters";
@@ -1989,16 +2087,17 @@ private:
         if (active != inSearch) {
             inSearch = active;
             contentStack->setCurrentWidget(active ? static_cast<QWidget *>(searchPanel) : nativeArea.data());
-            if (active) {
-                // Dolphin may transfer focus to a hidden native control when
-                // opening the search URL. Restore it after that transition.
-                QTimer::singleShot(0, this, [this] {
-                    if (inSearch && searchInput && searchInput->isVisible() && !QApplication::activePopupWidget())
-                        searchInput->setFocus(Qt::ShortcutFocusReason);
-                });
-            } else if (searchPanel->list->hasFocus() && nativeArea) {
+            if (!active && searchPanel->list->hasFocus() && nativeArea) {
                 nativeArea->setFocus(Qt::OtherFocusReason);
             }
+        }
+        if (enteringSearch) {
+            // Dolphin also focuses its hidden file view when switching
+            // directly between two searches. Keep Escape in the visible UI.
+            QTimer::singleShot(0, this, [this] {
+                if (inSearch && searchInput && searchInput->isVisible() && !QApplication::activePopupWidget())
+                    searchInput->setFocus(Qt::ShortcutFocusReason);
+            });
         }
     }
 
@@ -2151,7 +2250,7 @@ private:
         contentStack->addWidget(tabArea);
         setupSearch(frame);
         auto *model = places && places->model() && places->model()->inherits("KFilePlacesModel") ? places->model() : nullptr;
-        computerView = new DolphinComputerView(model, [this](const QUrl &url) { openUrl(url); },
+        computerView = new DolphinComputerView(model, computerCount, [this](const QUrl &url) { openUrl(url); },
                                                [this](const QUrl &url) { openDriveTab(url); }, frame);
         contentStack->addWidget(computerView);
         if (auto *reload = nativeAction("view_redisplay"))
@@ -2438,6 +2537,10 @@ private:
         if (active == inComputer)
             return;
         inComputer = active;
+        if (computerCountPlacement && commandGap) {
+            commandGap->setVisible(!active);
+            computerCountPlacement->setVisible(active);
+        }
         if (previewDock) {
             if (active) {
                 restoreComputerPreview = previewDock->isVisible();
@@ -2500,6 +2603,11 @@ private:
             }
         }
         toggleRequested = false;
+        if (inComputer && computerCount) {
+            const int indent = placesDock && !placesDock->isFloating() ? qMin(sidebarWidth, window->width() / 2) + 10 : 10;
+            if (computerCount->indent() != indent)
+                computerCount->setIndent(indent);
+        }
         // Keep room for name, size, date and the scrollbars on either side.
         const int listWidth = qMax(420, window->fontMetrics().averageCharWidth() * 48);
         const int rightWidth = qMax(qBound(260, window->width() * 3 / 10, 340), window->fontMetrics().height() * 14);
@@ -2515,7 +2623,12 @@ private:
         auto *view = inSearch || inComputer ? nullptr : activeFileView();
         const int count = view && countSelected ? countSelected(view) : 0;
         const auto selected = singleSelection(view, count);
+        const bool wasPdf = hasInteractivePdf;
         updateInteractivePreview(narrow, inSearch ? searchPanel->selectedUrl() : selected);
+        const int reserve = previewReserve(dockPreviewBelow);
+        const bool changedReserve = fileArea && fileArea->minimumHeight() != reserve;
+        if (changedReserve)
+            fileArea->setMinimumHeight(reserve);
         updateSelection(view, count, selected, narrow);
         updateEmptyFolder();
         if (previewDock) {
@@ -2529,7 +2642,8 @@ private:
             }
             if (!dockPreviewBelow)
                 constrainPreviewPanel(false);
-            if (previewDock->isVisible() && (!previewSized || narrow != compactPreview)) {
+            if (previewDock->isVisible() && (!previewSized || narrow != compactPreview ||
+                    (dockPreviewBelow && !compactHeight && (changedReserve || wasPdf != hasInteractivePdf)))) {
                 const int previousWidth = previewSized && !compactPreview ? previewDock->width() : 0;
                 previewSized = true;
                 compactPreview = narrow;
@@ -2646,26 +2760,6 @@ void styled_dolphin_show(QWidget *widget)
     show(widget);
 }
 
-extern "C" __attribute__((visibility("default"))) void dolphin_preview_job(void *, const void *, const QSize &, const QStringList *)
-    asm("_ZN3KIO10PreviewJobC1ERK13KFileItemListRK5QSizePK5QListI7QStringE");
-void dolphin_preview_job(void *job, const void *items, const QSize &size, const QStringList *plugins)
-{
-    static const auto create = symbol<void (*)(void *, const void *, const QSize &, const QStringList *)>(PreviewConstructor, RTLD_NEXT);
-    Dl_info caller{};
-    // On this installed build, this executable's sole call site is the information panel.
-    // File-grid requests originate in libdolphinprivate and retain the user's plugin list.
-    if (layoutEnabled && plugins && dladdr(__builtin_extract_return_addr(__builtin_return_address(0)), &caller) &&
-        QFileInfo(QString::fromLocal8Bit(caller.dli_fname)).fileName() == QLatin1String("dolphin")) {
-        auto panelPlugins = *plugins;
-        const auto pdf = QStringLiteral("gsthumbnail");
-        if (!panelPlugins.contains(pdf))
-            panelPlugins << pdf;
-        create(job, items, size, &panelPlugins);
-        return;
-    }
-    create(job, items, size, plugins);
-}
-
 extern "C" __attribute__((visibility("default"))) void dolphin_draw_selection(
     QGraphicsWidget *, QPainter *, QWidget *, QStyle::State)
     asm("_ZN15KItemListWidget19drawItemStyleOptionEP8QPainterP7QWidget6QFlagsIN6QStyle9StateFlagEE");
@@ -2769,6 +2863,8 @@ void dolphin_apply_column_widths(QGraphicsWidget *list)
     const auto width = list->size().width();
     if (!layoutEnabled || width < 260 || width >= compactListWidth || !list->inherits("DolphinItemListView") ||
         !rolesOf || !headerOf || !left || !right) {
+        if (layoutEnabled)
+            stackSizeColumn(list, false);
         apply(list);
         return;
     }
@@ -2779,6 +2875,7 @@ void dolphin_apply_column_widths(QGraphicsWidget *list)
     const bool size = roles.contains("size");
     // Keep Dolphin's sizing for any additional columns the user has enabled.
     if (!header || roles.value(0) != "text" || roles.size() != 1 + date + size || (!date && !size)) {
+        stackSizeColumn(list, false);
         apply(list);
         return;
     }
@@ -2806,7 +2903,7 @@ void dolphin_apply_column_widths(QGraphicsWidget *list)
     const auto countSample = available < 340 ? label("1 item") : label("99 items");
     const auto sizeTextWidth = qMax(metrics.horizontalAdvance(label("99.9 GiB")),
                                     metrics.horizontalAdvance(countSample));
-    const qreal sizeWidth = size ? qMax(minimumWidth, sizeTextWidth + metadataSpace) : 0;
+    qreal sizeWidth = size ? qMax(minimumWidth, sizeTextWidth + metadataSpace) : 0;
     qreal dateWidth = date ? qMax(minimumWidth, metrics.horizontalAdvance(sample) + metadataSpace) : 0;
     // Leave room for the disclosure, icon, extension and a readable name.
     // Collapse the last metadata column only in the default automatic layout.
@@ -2814,12 +2911,20 @@ void dolphin_apply_column_widths(QGraphicsWidget *list)
     const int minName = 76 + 18 * metrics.averageCharWidth();
     if (date && size && available - sizeWidth - dateWidth < minName)
         dateWidth = 0;
+    // At large font sizes a narrow pane cannot keep a meaningful prefix,
+    // distinguishing word and extension alongside a separate size column.
+    stackSizeColumn(list, size && list->layoutDirection() == Qt::LeftToRight &&
+                           available - sizeWidth < minName + 2 * metrics.averageCharWidth() &&
+                           dolphinItemLayout(list) == 2 && dolphinItemPaintAvailable());
+    if (sizeColumnStacked(list))
+        sizeWidth = 0;
     const auto nameWidth = available - sizeWidth - dateWidth;
     if (nameWidth < minimumWidth) {
+        stackSizeColumn(list, false);
         apply(list);
         return;
     }
-    const CompactColumns widths{nameWidth, sizeWidth, dateWidth, date && dateWidth == 0};
+    const CompactColumns widths{nameWidth, sizeWidth, dateWidth, (date && dateWidth == 0) || (size && sizeWidth == 0)};
     const QScopedValueRollback scope(compactColumns, &widths);
     apply(list);
 }
@@ -2849,7 +2954,7 @@ qreal dolphin_column_minimum(const void *header)
 {
     static const auto minimum = symbol<decltype(&dolphin_column_minimum)>(
         "_ZNK21KItemListHeaderWidget18minimumColumnWidthEv", RTLD_NEXT);
-    if (compactColumns && compactColumns->collapseDate)
+    if (compactColumns && compactColumns->collapseMetadata)
         return 0;
     return minimum ? minimum(header) : 0;
 }
@@ -2861,6 +2966,13 @@ using ItemRoleText = QString (*)(const QGraphicsWidget *, const QByteArray &, co
 QString dolphinRoleText(const QGraphicsWidget *item, const QByteArray &role, const void *values, ItemRoleText native)
 {
     const auto *list = item->parentWidget();
+    if (layoutEnabled && role == "size" && fileItemLayout(item) == 2) {
+        // Keep Dolphin's localized size (including item counts for folders)
+        // with the display cache. Painting never needs to query the file.
+        const auto text = native ? native(item, role, values) : QString();
+        const_cast<QGraphicsWidget *>(item)->setProperty(sizeLabelKey, text);
+        return text;
+    }
     if (layoutEnabled && role == "modificationtime" && list && list->size().width() >= 260 &&
         list->size().width() < compactListWidth && fileItemLayout(item) == 2) {
         static const auto headerOf = symbol<const void *(*)(const QGraphicsWidget *)>("_ZNK13KItemListView6headerEv");

@@ -108,7 +108,10 @@ void dolphin_media_preview(void *job, const KFileItem &item, const QPixmap &pixm
     const auto mime = item.currentMimeType();
     const auto media = mime.isValid() ? mime.name() : QMimeDatabase().mimeTypeForFile(
         item.name(), QMimeDatabase::MatchExtension).name();
-    if (!media.startsWith(QLatin1String("image/")) && !media.startsWith(QLatin1String("video/"))) {
+    // Only decorate pages supplied by the existing KIO preview job. This
+    // preserves KDE's plugin settings, cache and remote preview policy.
+    const bool page = media == QLatin1String("application/pdf");
+    if (!page && !media.startsWith(QLatin1String("image/")) && !media.startsWith(QLatin1String("video/"))) {
         original(job, item, pixmap);
         return;
     }
@@ -117,12 +120,18 @@ void dolphin_media_preview(void *job, const KFileItem &item, const QPixmap &pixm
     rounded.fill(Qt::transparent);
     QPainter painter(&rounded);
     painter.setRenderHint(QPainter::Antialiasing);
-    const qreal radius = qMin(9.0, logical.height() * .16);
+    const qreal radius = page ? 3.0 : qMin(9.0, logical.height() * .16);
     painter.setPen(Qt::NoPen);
     painter.setBrush(Qt::white);
     painter.drawRoundedRect(QRectF(QPointF(), logical), radius, radius);
     painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
     painter.drawPixmap(QPointF(), pixmap);
+    if (page) {
+        painter.setCompositionMode(QPainter::CompositionMode_SourceAtop);
+        painter.setBrush(Qt::NoBrush);
+        painter.setPen(QColor(0, 0, 0, 46));
+        painter.drawRoundedRect(QRectF(QPointF(), logical).adjusted(.5, .5, -.5, -.5), radius, radius);
+    }
     painter.end();
     original(job, item, rounded);
 }

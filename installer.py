@@ -279,6 +279,14 @@ def install():
         if current_state.is_file():
             copy(RECORD, saved)
             previous = read_json(saved / "etat.json")
+            # Earlier kits overrode the native thumbnail plugin list. Give
+            # ownership back to Dolphin, retaining any later user edits.
+            legacy_previews = [entry for entry in previous["reglages"]
+                               if entry[:2] == [["PreviewSettings"], "Plugins"]]
+            if legacy_previews:
+                edit_config(legacy_previews, restore=True)
+                previous["reglages"] = [entry for entry in previous["reglages"]
+                                        if entry not in legacy_previews]
         else:
             original_keys = []
             config = TARGETS["config"]

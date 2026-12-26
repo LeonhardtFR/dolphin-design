@@ -100,9 +100,20 @@ private:
         if (room <= fm.horizontalAdvance(marker))
             return normal;
         const auto key = fm.elidedText(name.mid(first, last - first).trimmed(), Qt::ElideMiddle, room);
-        const auto head = name.section(QLatin1Char(' '), 0, 0);
-        const auto full = head + marker + QLatin1Char(' ') + key + suffix;
-        return head.size() <= first && fm.horizontalAdvance(full) <= width ? full : marker + key + suffix;
+        const auto tail = marker + QLatin1Char(' ') + key + suffix;
+        auto head = name.left(first).trimmed();
+        while (!head.isEmpty()) {
+            if (head.endsWith(QChar(0x2014)) || head.endsWith(QLatin1Char('-')))
+                head.chop(1);
+            head = head.trimmed();
+            if (fm.horizontalAdvance(head + QLatin1Char(' ') + tail) <= width)
+                return head + QLatin1Char(' ') + tail;
+            const int space = head.lastIndexOf(QLatin1Char(' '));
+            if (space <= 0)
+                break;
+            head.truncate(space);
+        }
+        return marker + key + suffix;
     }
 
     void updateText()
@@ -142,7 +153,7 @@ public:
         controls->setObjectName(QStringLiteral("DolphinPdfControls"));
         auto *row = new QBoxLayout(QBoxLayout::LeftToRight, controls);
         row->setContentsMargins(2, 2, 2, 2);
-        row->setSpacing(10);
+        row->setSpacing(6);
         pageLabel->setAlignment(Qt::AlignCenter);
         pageLabel->setMinimumWidth(35);
         zoomLabel->setObjectName(QStringLiteral("DolphinPdfFit"));
@@ -151,13 +162,17 @@ public:
         zoomLabel->setToolTip(label("Fit to window"));
         zoomLabel->setAccessibleName(zoomLabel->toolTip());
         for (const auto &group : {QList<QWidget *>{previous, pageLabel, next}, QList<QWidget *>{minus, zoomLabel, plus}}) {
-            auto *buttons = new QHBoxLayout;
+            auto *box = new QWidget(controls);
+            box->setObjectName(QStringLiteral("DolphinPdfControlGroup"));
+            box->setAttribute(Qt::WA_StyledBackground);
+            auto *buttons = new QHBoxLayout(box);
+            buttons->setContentsMargins(4, 3, 4, 3);
             buttons->setSpacing(3);
             buttons->addStretch();
             for (auto *part : group)
                 buttons->addWidget(part);
             buttons->addStretch();
-            row->addLayout(buttons);
+            row->addWidget(box);
         }
         connect(previous, &QToolButton::clicked, this, [this] { advance(-1); });
         connect(next, &QToolButton::clicked, this, [this] { advance(1); });
@@ -313,7 +328,7 @@ private:
         const auto frame = viewer->size() - QSize(6, 6);
         if (points.isEmpty() || frame.isEmpty())
             return;
-        const auto *screen = QApplication::primaryScreen();
+        const auto *screen = viewer->screen();
         const qreal resolution = screen ? screen->logicalDotsPerInch() / 72.0 : 1.0;
         const qreal fit = qMin(frame.width() / points.width(), frame.height() / points.height()) / resolution;
         const qreal factor = fit * zoomPercent / 100.0;

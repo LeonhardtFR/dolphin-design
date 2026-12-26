@@ -39,7 +39,8 @@ def main(root, build):
     data = json.loads(manifest.read_text())
     data["libraries"]["dolphin"] = "0" * 64
     manifest.write_text(json.dumps(data))
-    (config / "dolphinrc").write_text("[UiSettings]\nColorScheme=BreezeDark\n[IconsMode]\nMaximumTextLines=4\n")
+    (config / "dolphinrc").write_text("[UiSettings]\nColorScheme=BreezeDark\n[IconsMode]\nMaximumTextLines=4\n"
+                                      "[PreviewSettings]\nPlugins=gsthumbnail,imagethumbnail\n")
     (config / "dolphin-favoris.ini").write_text("[General]\npaths=demo\n")
     (config / "dolphin-lecteurs.ini").write_text("[Ouverture]\n")
     sections = config / "dolphin-sections.ini"
@@ -55,6 +56,7 @@ def main(root, build):
     groups = "[CollapsedGroups]\ninternal=true\nnetwork=false\nusb=true\n"
     drives.write_text(groups)
     assert "MaximumTextLines=4" in (config / "dolphinrc").read_text()
+    assert "Plugins=gsthumbnail,imagethumbnail" in (config / "dolphinrc").read_text()
     before = (config / "dolphinrc").read_bytes()
     run(sys.executable, script, "install")
     assert before == (config / "dolphinrc").read_bytes()

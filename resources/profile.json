@@ -109,13 +109,6 @@
     },
     {
       "groups": [
-        "PreviewSettings"
-      ],
-      "key": "Plugins",
-      "value": "audiothumbnail,blenderthumbnail,comicbookthumbnail,cursorthumbnail,directorythumbnail,djvuthumbnail,ebookthumbnail,exrthumbnail,ffmpegthumbs,fontthumbnail,imagethumbnail,jpegthumbnail,kraorathumbnail,mobithumbnail,opendocumentthumbnail,rawthumbnail,svgthumbnail,windowsexethumbnail,windowsimagethumbnail"
-    },
-    {
-      "groups": [
         "General"
       ],
       "key": "HomeUrl",

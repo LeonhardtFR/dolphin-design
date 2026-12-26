@@ -38,7 +38,7 @@ public:
         setObjectName(QStringLiteral("DolphinLocationTrail"));
         setAttribute(Qt::WA_StyledBackground);
         row->setContentsMargins(9, 1, 9, 1);
-        row->setSpacing(4);
+        row->setSpacing(1);
         row->setAlignment(Qt::AlignLeading);
         hide();
     }
@@ -92,6 +92,13 @@ protected:
         if (!button)
             return false;
         const auto url = button->property("dolphinCrumbUrl").toUrl();
+        if (event->type() == QEvent::FocusIn && button->property("dolphinShortParent").toBool()) {
+            const auto reason = static_cast<QFocusEvent *>(event)->reason();
+            if (reason == Qt::TabFocusReason || reason == Qt::BacktabFocusReason)
+                QToolTip::showText(button->mapToGlobal(button->rect().bottomLeft()), button->toolTip(), button);
+        } else if (event->type() == QEvent::FocusOut && button->property("dolphinShortParent").toBool()) {
+            QToolTip::hideText();
+        }
         if (event->type() == QEvent::MouseButtonRelease &&
             static_cast<QMouseEvent *>(event)->button() == Qt::MiddleButton && !compactSearch) {
             QMetaObject::invokeMethod(parentWidget(), "tabRequested", Qt::DirectConnection, Q_ARG(QUrl, url));
@@ -113,9 +120,9 @@ protected:
     }
 
 private:
-    static constexpr int separatorWidth = 11;
+    static constexpr int separatorWidth = 9;
     static constexpr int menuWidth = 29;
-    static constexpr int textPadding = 12;
+    static constexpr int textPadding = 10;
 
     class Separator final : public QWidget
     {
@@ -204,10 +211,16 @@ private:
         button->setFont(buttonFont);
         const QFontMetrics metrics(textFont);
         auto title = crumb.title;
-        if (metrics.horizontalAdvance(title) > available - textPadding)
-            title = metrics.elidedText(title, Qt::ElideMiddle, qMax(0, available - textPadding));
+        if (metrics.horizontalAdvance(title) > available - textPadding) {
+            title = metrics.elidedText(title, current ? Qt::ElideMiddle : Qt::ElideRight,
+                                       qMax(0, available - textPadding));
+            if (!current)
+                button->setProperty("dolphinShortParent", true);
+        }
         button->setText(title.replace(QLatin1Char('&'), QStringLiteral("&&")));
-        button->setToolTip(crumb.url == dolphinComputerUrl() ? crumb.title : crumb.url.toDisplayString(QUrl::PreferLocalFile));
+        const auto tip = crumb.url == dolphinComputerUrl() || button->property("dolphinShortParent").toBool()
+            ? crumb.title : crumb.url.toDisplayString(QUrl::PreferLocalFile);
+        button->setToolTip(Qt::mightBeRichText(tip) ? QStringLiteral("<qt>%1</qt>").arg(tip.toHtmlEscaped()) : tip);
         button->setAccessibleName(crumb.title);
         button->setAutoRaise(true);
         button->setFixedSize(available, buttonHeight());
@@ -287,7 +300,21 @@ private:
                 remaining -= overflowWidth;
                 while (first < widths.size() && total > remaining)
                     total -= widths.at(first++) + join;
-                addOverflow(parts, first);
+                // If even the immediate parent was removed, spend the spare
+                // space on a meaningful prefix. Never shrink the current name.
+                if (first == widths.size()) {
+                    const int room = remaining - currentWidth - join;
+                    if (room >= textPadding + metrics.averageCharWidth() * 6 + metrics.horizontalAdvance(QChar(0x2026))) {
+                        widths[--first] = room;
+                        if (!first) {
+                            remaining += overflowWidth;
+                            widths[first] = qMin(remaining - currentWidth - join,
+                                                metrics.horizontalAdvance(parts.first().title) + textPadding + 1);
+                        }
+                    }
+                }
+                if (first > 0)
+                    addOverflow(parts, first);
             }
             for (int i = first; i < widths.size(); ++i) {
                 addCrumb(parts.at(i), false, measuredFont, widths.at(i));

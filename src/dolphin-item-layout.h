@@ -1,3 +1,4 @@
+#include <QStaticText>
 #include <QTextBoundaryFinder>
 
 // The launcher checks the installed Dolphin and Qt ABI before loading these hooks.
@@ -55,6 +56,32 @@ int dolphinItemLayout(const QGraphicsWidget *list)
 {
     static const auto layout = symbol<int (*)(const void *)>("_ZNK21KStandardItemListView10itemLayoutEv");
     return layout && list && list->inherits("DolphinItemListView") ? layout(list) : -1;
+}
+
+// Changing the cell height while Dolphin is sizing the header would recurse
+// into the same layout pass. Refresh once, after all pending widths settle.
+constexpr auto stackSizeKey = "dolphinStackSize";
+constexpr auto sizeLabelKey = "dolphinSizeLabel";
+void stackSizeColumn(QGraphicsWidget *list, bool enabled)
+{
+    static const auto update = symbol<void (*)(QGraphicsWidget *)>("_ZN19DolphinItemListView14updateGridSizeEv");
+    if (!update || list->property(stackSizeKey).toBool() == enabled)
+        return;
+    list->setProperty(stackSizeKey, enabled);
+    QTimer::singleShot(0, list, [list, enabled] {
+        if (dolphinItemLayout(list) == 2 && list->property(stackSizeKey).toBool() == enabled)
+            update(list);
+    });
+}
+
+bool sizeColumnStacked(const QGraphicsWidget *list)
+{
+    if (!list || !list->property(stackSizeKey).toBool())
+        return false;
+    static const auto headerOf = symbol<const void *(*)(const QGraphicsWidget *)>("_ZNK13KItemListView6headerEv");
+    static const auto automatic = symbol<bool (*)(const void *)>("_ZNK15KItemListHeader23automaticColumnResizingEv");
+    const auto *header = headerOf ? headerOf(list) : nullptr;
+    return header && automatic && automatic(header);
 }
 
 const KItemListStyleOption *dolphinLabelStyle(const QGraphicsWidget *item)
@@ -185,12 +212,18 @@ QString distinctFileLabel(const QGraphicsWidget *item, QString text, const QFont
             if (pos >= 0 && pos < at && other.name.endsWith(tail + extension))
                 earlier = qMax(earlier, pos);
         }
+        auto withContext = [&](int start, const QString &variant) {
+            const int budget = room - fm.horizontalAdvance(variant) - fm.horizontalAdvance(gap) - 2;
+            if (item != gridLabelItem && budget >= ellipsis + 3 * fm.averageCharWidth())
+                return fm.elidedText(stem.left(start).trimmed(), Qt::ElideRight, budget) + gap + variant + extension;
+            return QString(QChar(0x2026)) + variant + extension;
+        };
         if (earlier >= 0 && !key.isEmpty()) {
             const QString first = stem.mid(earlier).section(gap, 0, 0);
             const int budget = room - ellipsis - fm.horizontalAdvance(gap) - fm.horizontalAdvance(key);
             if (budget >= ellipsis + 2 * fm.averageCharWidth() && !first.isEmpty()) {
                 const auto part = fm.elidedText(first, Qt::ElideRight, budget);
-                return QString(QChar(0x2026)) + part + gap + key + extension;
+                return withContext(earlier, part + gap + key);
             }
         }
         const int before = room - fm.horizontalAdvance(tail) - fm.horizontalAdvance(gap);
@@ -199,7 +232,7 @@ QString distinctFileLabel(const QGraphicsWidget *item, QString text, const QFont
         // Keep a complete distinguishing word when the rest of the common
         // suffix would only leave room for a few letters and two ellipses.
         if (at && key.size() >= 3 && pivot < at + key.size() && fm.horizontalAdvance(key) + ellipsis <= room)
-            return QString(QChar(0x2026)) + key + extension;
+            return withContext(at, key);
         // Very narrow columns need the first few distinguishing letters
         // more than a second omission mark.
         const bool prefix = at && room >= 2 * ellipsis + 3 * fm.averageCharWidth();
@@ -211,6 +244,125 @@ QString distinctFileLabel(const QGraphicsWidget *item, QString text, const QFont
     return native;
 }
 
+// QGraphicsScene may dispatch paint through QGraphicsWidget or its
+// QGraphicsItem base. Scope the adaptation to this delegate's first static
+// text (the filename). Selection, editing and additional columns stay native.
+constexpr auto delegatePaint = "_ZThn16_N23KStandardItemListWidget5paintEP8QPainterPK24QStyleOptionGraphicsItemP7QWidget";
+constexpr auto widgetPaint = "_ZN23KStandardItemListWidget5paintEP8QPainterPK24QStyleOptionGraphicsItemP7QWidget";
+constexpr auto drawStaticLabel = "_ZN8QPainter14drawStaticTextERK7QPointFRK11QStaticText";
+bool dolphinItemPaintAvailable()
+{
+    static const bool available = symbol<void *>(widgetPaint, RTLD_NEXT) &&
+                                  symbol<void *>(drawStaticLabel, RTLD_NEXT);
+    return available;
+}
+
+struct FilePaint {
+    QPainter *painter;
+    QGraphicsWidget *item;
+    bool stacked;
+};
+thread_local FilePaint filePaint{};
+FilePaint fileLabelPaint(QGraphicsWidget *item, QPainter *painter)
+{
+    auto *list = item->parentWidget();
+    const int mode = layoutEnabled ? dolphinItemLayout(list) : -1;
+    const bool stacked = mode == 2 && sizeColumnStacked(list);
+    return {mode == 0 || stacked ? painter : nullptr, item, stacked};
+}
+
+// Use the theme's link ink, never its selection background. Preserve
+// native inverted text on themes with a high-contrast selection.
+void accentVariant(QPainter *painter, const QGraphicsWidget *item, const QPointF &at, const QString &tail)
+{
+    static const auto selected = symbol<bool (*)(const QGraphicsWidget *)>("_ZNK15KItemListWidget10isSelectedEv");
+    const auto palette = item->palette();
+    if (selected && selected(item) &&
+        qAbs(palette.highlightedText().color().lightness() - palette.text().color().lightness()) > 120)
+        return;
+    const int dot = tail.lastIndexOf(QLatin1Char('.'));
+    painter->save();
+    painter->setPen(palette.link().color());
+    painter->drawText(at, dot > 0 ? tail.left(dot) : tail);
+    painter->restore();
+}
+}
+
+extern "C" __attribute__((visibility("default")))
+void dolphin_widget_paint(QGraphicsWidget *, QPainter *, const QStyleOptionGraphicsItem *, QWidget *)
+    asm("_ZN23KStandardItemListWidget5paintEP8QPainterPK24QStyleOptionGraphicsItemP7QWidget");
+void dolphin_widget_paint(QGraphicsWidget *item, QPainter *painter, const QStyleOptionGraphicsItem *option, QWidget *widget)
+{
+    static const auto paint = symbol<decltype(&dolphin_widget_paint)>(widgetPaint, RTLD_NEXT);
+    const QScopedValueRollback scope(filePaint, fileLabelPaint(item, painter));
+    paint(item, painter, option, widget);
+}
+
+extern "C" __attribute__((visibility("default")))
+void dolphin_file_paint(QGraphicsItem *, QPainter *, const QStyleOptionGraphicsItem *, QWidget *)
+    asm("_ZThn16_N23KStandardItemListWidget5paintEP8QPainterPK24QStyleOptionGraphicsItemP7QWidget");
+void dolphin_file_paint(QGraphicsItem *base, QPainter *painter, const QStyleOptionGraphicsItem *option, QWidget *widget)
+{
+    static const auto paint = symbol<decltype(&dolphin_file_paint)>(delegatePaint, RTLD_NEXT);
+    const QScopedValueRollback scope(filePaint, fileLabelPaint(static_cast<QGraphicsWidget *>(base), painter));
+    paint(base, painter, option, widget);
+}
+
+extern "C" __attribute__((visibility("default")))
+void dolphin_paint_label(QPainter *, const QPointF &, const QStaticText &)
+    asm("_ZN8QPainter14drawStaticTextERK7QPointFRK11QStaticText");
+void dolphin_paint_label(QPainter *painter, const QPointF &position, const QStaticText &text)
+{
+    static const auto draw = symbol<decltype(&dolphin_paint_label)>(drawStaticLabel, RTLD_NEXT);
+    if (painter != filePaint.painter) {
+        draw(painter, position, text);
+        return;
+    }
+    filePaint.painter = nullptr;
+    auto *item = filePaint.item;
+    const auto title = text.text();
+    if (filePaint.stacked && !title.isEmpty()) {
+        const auto size = item->property(sizeLabelKey).toString();
+        const QFontMetrics fm(painter->font());
+        auto font = painter->font();
+        if (font.pointSizeF() > 0)
+            font.setPointSizeF(qMax(8., font.pointSizeF() * .84));
+        const QFontMetrics secondary(font);
+        const auto top = (item->size().height() - fm.height() - secondary.height() - 1.) / 2;
+        if (!size.isEmpty() && top >= 1.) {
+            draw(painter, QPointF(position.x(), top), text);
+            const int pos = title.indexOf(QStringLiteral("… "));
+            if (pos > 0 && !title.isRightToLeft()) {
+                const QFontMetricsF metrics(painter->font());
+                const auto x = position.x() + metrics.horizontalAdvance(title.left(pos + 2));
+                accentVariant(painter, item, QPointF(x, top + metrics.ascent()), title.mid(pos + 2));
+            }
+            painter->save();
+            painter->setFont(font);
+            painter->setOpacity(.78 * painter->opacity());
+            const int width = qMax(0, int(item->size().width() - position.x()) - 6);
+            QStaticText info(secondary.elidedText(size, Qt::ElideRight, width));
+            info.setTextFormat(Qt::PlainText);
+            draw(painter, QPointF(position.x(), top + fm.height() + 1), info);
+            painter->restore();
+            return;
+        }
+    }
+    draw(painter, position, text);
+    const int split = title.indexOf(QChar::LineSeparator);
+    if (filePaint.stacked || split <= 0 || title.at(split - 1) != QChar(0x2026) ||
+        item->layoutDirection() != Qt::LeftToRight || title.isRightToLeft())
+        return;
+    // Both lines were fitted in the cache. Use the existing glyph metrics
+    // to accent just the variant, preserving the original extension color.
+    const auto tail = title.mid(split + 1).remove(QChar(0x200b));
+    const QFontMetricsF fm(painter->font());
+    const qreal x = position.x() + (text.textWidth() - fm.horizontalAdvance(tail)) / 2;
+    if (x >= position.x() && !tail.isEmpty())
+        accentVariant(painter, item, QPointF(x, position.y() + qCeil(fm.height()) + fm.ascent()), tail);
+}
+
+namespace {
 // The grid keeps Dolphin's configured line limit. Let the selection bar show
 // the whole name, including unbroken filenames, without widening the window.
 class DolphinSelectionName final : public QLabel
@@ -369,6 +521,18 @@ void dolphin_grid_spacing(QGraphicsWidget *list, const KItemListStyleOption &opt
         auto adjusted = option;
         adjusted.iconSize = comfortableIconPixels;
         adjusted.padding = comfortablePadding;
+        if (sizeColumnStacked(list)) {
+            // A full-size icon keeps the horizontal gap to the stacked
+            // title small. Dolphin also uses this padding to place icons.
+            adjusted.iconSize = option.iconSize;
+            adjusted.padding = qMax(comfortablePadding, option.fontMetrics.height() + 4 - adjusted.iconSize / 2);
+        }
+        set(list, adjusted);
+        return;
+    }
+    if (mode == 2 && sizeColumnStacked(list)) {
+        auto adjusted = option;
+        adjusted.padding = qMax(option.padding, option.fontMetrics.height() + 5 - qMax(option.iconSize, option.fontMetrics.height()) / 2);
         set(list, adjusted);
         return;
     }
@@ -398,7 +562,7 @@ void dolphin_grid_cell(QGraphicsWidget *list, const QSizeF &requested)
         }
     } else if (mode == 2 && requested.height() > 0) {
         const auto &opt = style(list);
-        if (opt.iconSize == comfortableIconPixels && opt.padding == comfortablePadding)
+        if ((opt.iconSize == comfortableIconPixels && opt.padding == comfortablePadding) || sizeColumnStacked(list))
             adjusted.setHeight(2 * opt.padding + qMax(opt.iconSize, opt.fontMetrics.lineSpacing()));
     }
     if (setSize)
@@ -428,8 +592,20 @@ QString dolphin_grid_label(const QGraphicsWidget *item, const QString &text)
     const auto *style = item == gridLabelItem ? dolphinLabelStyle(item) : nullptr;
     if (!style || style->maxTextLines == 1)
         return label;
-    return balancedGridLabel(std::move(label), dolphinLabelFont(item, *style),
-                             static_cast<int>(item->size().width()) - 2 * style->padding, style->maxTextLines);
+    const auto font = dolphinLabelFont(item, *style);
+    const int width = static_cast<int>(item->size().width()) - 2 * style->padding;
+    const QFontMetrics fm(font);
+    if (style->maxTextLines >= 2 && width > 0 && fm.horizontalAdvance(label) > width * 2) {
+        // Put the shared beginning on line one and the differing word(s)
+        // next to the real extension on line two. No changes to the model.
+        const auto suffix = distinctFileLabel(item, label, fm, width + fm.horizontalAdvance(QChar(0x2026)) - 2,
+                                               fm.elidedText(label, Qt::ElideMiddle, width));
+        if (suffix.startsWith(QChar(0x2026)) && fm.horizontalAdvance(suffix.mid(1)) <= width) {
+            const auto first = fm.elidedText(label, Qt::ElideRight, width - 2);
+            return first + QChar(QChar::LineSeparator) + suffix.mid(1);
+        }
+    }
+    return balancedGridLabel(std::move(label), font, width, style->maxTextLines);
 }
 
 extern "C" __attribute__((visibility("default")))
@@ -468,7 +644,7 @@ qreal dolphin_details_column_padding(const KItemListStyleOption &option)
         "_ZN23KStandardItemListWidget13columnPaddingERK20KItemListStyleOption", RTLD_NEXT);
     // The wider vertical padding of comfortable rows must not consume
     // space reserved for dates and sizes in a narrow pane.
-    if (layoutEnabled && option.iconSize == comfortableIconPixels && option.padding == comfortablePadding)
+    if (layoutEnabled && option.padding >= comfortablePadding)
         return 2. * comfortablePadding;
     return padding(option) * (layoutEnabled ? 2. / 3. : 1.);
 }

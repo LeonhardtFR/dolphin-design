@@ -43,7 +43,7 @@ public:
             path.replace(QLatin1Char('/'), label(" › "));
             return parentLabel + label(" › ") + path;
         }
-        case Size: return item.isDir() ? QVariant() : QVariant(QLocale().formattedDataSize(item.size()));
+        case Size: return item.isDir() ? QVariant() : QVariant(QLocale().formattedDataSize(item.size(), 1));
         case Url: return item.url();
         case Directory: return item.isDir();
         default: return {};
@@ -85,10 +85,23 @@ public:
                 continue;
             visible.append(i);
         }
+        // Only collapse repeated paths when the *visible* results share the
+        // actual URL. Equal display names need not refer to the same folder.
+        commonParent.clear();
+        for (const int row : std::as_const(visible)) {
+            const auto parent = items.at(row).url().adjusted(QUrl::RemoveFilename | QUrl::StripTrailingSlash);
+            if (commonParent.isEmpty()) {
+                commonParent = parent;
+            } else if (parent != commonParent) {
+                commonParent.clear();
+                break;
+            }
+        }
         endResetModel();
     }
 
     const KFileItemList &allItems() const { return items; }
+    QUrl commonParent;
     void setScope(const QUrl &scope) { base = scope; }
     void setQuery(const QString &term) { query = term; }
 
@@ -123,6 +136,8 @@ public:
 
     QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &) const override
     {
+        if (singleLine)
+            return {150, qMax(49, option.fontMetrics.height() + 22)};
         return {150, qMax(60, 2 * option.fontMetrics.height() + 18)};
     }
 
@@ -145,7 +160,7 @@ public:
         }
         const auto icon = qvariant_cast<QIcon>(index.data(Qt::DecorationRole));
         icon.paint(painter, QRect(rect.left() + 11, rect.center().y() - 13, 26, 26));
-        const QRect title = rect.adjusted(textInset, 6, -trailingInset - sizeColumn, -rect.height() / 2);
+        const QRect title = rect.adjusted(textInset, 6, -trailingInset - sizeColumn, singleLine ? -6 : -rect.height() / 2);
         if (sizeColumn) {
             const auto size = index.data(DolphinSearchResults::Size).toString();
             painter->setFont(option.font);
@@ -159,7 +174,7 @@ public:
         if (!query.isEmpty()) {
             QList<QTextLayout::FormatRange> marks;
             QTextCharFormat match;
-            match.setForeground(option.palette.color(QPalette::Link));
+            match.setForeground(selected ? text : option.palette.color(QPalette::Link));
             match.setFontWeight(QFont::DemiBold);
             for (int at = name.indexOf(query, 0, Qt::CaseInsensitive); at >= 0;
                  at = name.indexOf(query, at + query.size(), Qt::CaseInsensitive))
@@ -175,6 +190,14 @@ public:
             painter->setPen(text);
             titleLayout.draw(painter, QPointF(title.left(), title.center().y() - line.height() / 2));
             painter->restore();
+        }
+        if (singleLine) {
+            if (!selected && index.row() + 1 < index.model()->rowCount()) {
+                painter->setPen(dolphinMixColor(base, text, .10));
+                painter->drawLine(rect.left()+9, rect.bottom()+1, rect.right()-9, rect.bottom()+1);
+            }
+            painter->restore();
+            return;
         }
         const QRect path = rect.adjusted(textInset, rect.height() / 2, -trailingInset, -6);
         QFont small = option.font;
@@ -207,6 +230,7 @@ private:
     QStringList titles;
     int cachedWidth = -1;
     int sizeColumn = 0;
+    bool singleLine = false;
 
     static int commonPrefix(const QString &a, const QString &b)
     {
@@ -241,15 +265,16 @@ private:
     void prepareTitles()
     {
         titles.clear();
-        const auto *model = view->model();
+        const auto *model = static_cast<const DolphinSearchResults *>(view->model());
         if (!model)
             return;
+        singleLine = !model->commonParent.isEmpty();
         cachedWidth = viewport->width();
         auto font = view->font();
         font.setWeight(QFont::DemiBold); // include the highlighted query in the width budget
         const QFontMetrics fm(font, viewport);
         const int available = cachedWidth - 8 - textInset - trailingInset;
-        const int sizeWidth = fm.horizontalAdvance(QLocale().formattedDataSize(1023LL * 1024 * 1024)) + 18;
+        const int sizeWidth = fm.horizontalAdvance(QLocale().formattedDataSize(1023LL * 1024 * 1024, 1)) + 18;
         sizeColumn = available >= sizeWidth + 18 * fm.averageCharWidth() ? sizeWidth : 0;
         const int width = qMax(0, available - sizeColumn);
         QHash<QString, QList<int>> groups;
@@ -284,6 +309,24 @@ private:
     }
 };
 
+// Union gives the scroll area's viewport a window-colored background.
+// Paint the panel's base once per exposed area, including below the last row.
+class DolphinSearchList final : public QListView
+{
+public:
+    explicit DolphinSearchList(QWidget *parent) : QListView(parent)
+    {
+        viewport()->setAttribute(Qt::WA_OpaquePaintEvent);
+    }
+
+protected:
+    void paintEvent(QPaintEvent *event) override
+    {
+        QPainter(viewport()).fillRect(event->rect(), parentWidget()->palette().base());
+        QListView::paintEvent(event);
+    }
+};
+
 class DolphinSearchPanel : public QWidget
 {
 public:
@@ -295,45 +338,36 @@ public:
         column->setContentsMargins(10, 7, 10, 5);
         column->setSpacing(5);
         filters = new QGridLayout;
-        filters->setSpacing(4);
-        filters->setColumnStretch(5, 1);
+        filters->setSpacing(6);
         column->addLayout(filters);
-        scope = combo("Search scope", {"This folder", "Home folder"});
+        scope = combo("Search scope", {"This folder", "Home folder"}, false);
+        scope->setItemIcon(0, QIcon::fromTheme(QStringLiteral("folder")));
+        scope->setItemIcon(1, QIcon::fromTheme(QStringLiteral("folder-home")));
+        scope->setIconSize(QSize(18, 18));
         type = combo("Type", {"Type", "Folders", "Pictures", "Videos", "Audio", "PDF", "Other"});
         date = combo("Date modified", {"Date", "7 days", "30 days"});
         size = combo("Size", {"Size", "< 1 MB", "≥ 1 MB", "≥ 100 MB"});
+        auto *summary = new QHBoxLayout;
+        summary->setSpacing(6);
+        count = new QLabel(this);
+        count->setObjectName(QStringLiteral("DolphinSearchCount"));
+        summary->addWidget(count);
+        commonPath = new DolphinElidedLabel(Qt::ElideMiddle, this);
+        commonPath->setObjectName(QStringLiteral("DolphinSearchFolder"));
+        commonPath->installEventFilter(this);
+        summary->addWidget(commonPath, 1);
         clear = new QToolButton(this);
         clear->setObjectName(QStringLiteral("DolphinSearchClearFilters"));
         clear->setAutoRaise(true);
         clear->setFocusPolicy(Qt::StrongFocus);
-        clear->setIcon(QIcon::fromTheme(QStringLiteral("edit-clear-symbolic")));
+        clear->setText(label("Clear all"));
         clear->setToolTip(label("Clear filters"));
         clear->setAccessibleName(clear->toolTip());
-        arrangeFilters(false);
+        summary->addWidget(clear);
+        column->addLayout(summary);
         connect(clear, &QToolButton::clicked, this, [this] { clearFilters(); });
-        chipRow = new QWidget(this);
-        auto *chipsLayout = new QHBoxLayout(chipRow);
-        chipsLayout->setContentsMargins(0, 0, 0, 0);
-        chipsLayout->setSpacing(5);
-        for (auto *box : {type, date, size}) {
-            auto *chip = new QToolButton(chipRow);
-            chip->setObjectName(QStringLiteral("DolphinSearchChip"));
-            chip->setProperty("filterName", box->accessibleName());
-            chip->setFocusPolicy(Qt::StrongFocus);
-            chipsLayout->addWidget(chip);
-            chips.append(chip);
-            connect(chip, &QToolButton::clicked, this, [box] {
-                box->setCurrentIndex(0);
-                box->setFocus(Qt::OtherFocusReason);
-            });
-        }
-        chipsLayout->addStretch(1);
-        column->addWidget(chipRow);
         updateChips();
-        count = new QLabel(this);
-        count->setObjectName(QStringLiteral("DolphinSearchCount"));
-        column->addWidget(count);
-        list = new QListView(this);
+        list = new DolphinSearchList(this);
         list->setAccessibleName(label("Search results"));
         list->setObjectName(QStringLiteral("DolphinSearchResults"));
         list->setUniformItemSizes(true);
@@ -392,6 +426,11 @@ public:
         complete = finished;
         updateChips();
         model.setItems(std::move(items), type->currentIndex(), date->currentIndex(), size->currentIndex());
+        folderName = model.commonParent.isEmpty() ? QString() :
+            model.index(0).data(DolphinSearchResults::DisplayPath).toString();
+        updateCommonPath();
+        commonPath->setToolTip(model.commonParent.toDisplayString(QUrl::PreferLocalFile));
+        count->setToolTip(commonPath->toolTip());
         const auto index = model.indexFor(selected);
         if (index.isValid()) {
             list->setCurrentIndex(index);
@@ -411,19 +450,17 @@ public:
     }
 
 protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (watched == commonPath && (event->type() == QEvent::Resize || event->type() == QEvent::FontChange))
+            updateCommonPath();
+        return QWidget::eventFilter(watched, event);
+    }
+
     bool event(QEvent *event) override
     {
-        // A live font or theme change can alter the controls without resizing
-        // the panel. Reserve Clear up front so setting a filter does not move it.
-        if (clear && (event->type() == QEvent::Resize || event->type() == QEvent::LayoutRequest)) {
-            const auto margins = layout()->contentsMargins();
-            int space = margins.left() + margins.right() + clear->sizeHint().width();
-            for (auto *box : {scope, type, date, size})
-                space += box->sizeHint().width() + filters->horizontalSpacing();
-            const bool wrap = width() < space;
-            if (wrap != wrappedFilters)
-                arrangeFilters(wrap);
-        }
+        if (clear && (event->type() == QEvent::Resize || event->type() == QEvent::LayoutRequest))
+            arrangeFilters();
         return QWidget::event(event);
     }
 
@@ -431,52 +468,118 @@ private:
     DolphinSearchResults model;
     QGridLayout *filters;
     QToolButton *clear = nullptr;
-    QWidget *chipRow;
+    DolphinElidedLabel *commonPath;
+    QString folderName;
     QList<QToolButton *> chips;
-    bool wrappedFilters = false;
+    int filterColumns = 0;
     QComboBox *type;
     QComboBox *date;
     QComboBox *size;
     QLabel *count;
     bool complete = false;
 
+    void updateCommonPath()
+    {
+        // Keep short names intact. Longer paths need at least eight readable
+        // characters beside the count and Clear all; the tooltip always works.
+        const auto prefix = QStringLiteral("·  ");
+        const auto full = folderName.isEmpty() ? QString() : prefix + folderName;
+        const auto visible = commonPath->fontMetrics().elidedText(full, Qt::ElideMiddle, commonPath->contentsRect().width());
+        commonPath->setText(visible == full || visible.size() >= prefix.size() + 8 + 1 ? full : QString());
+    }
+
     void updateChips()
     {
         bool anyFilter = false;
         int index = 0;
-        for (const auto *box : {type, date, size}) {
+        for (auto *box : {type, date, size}) {
             auto *chip = chips.at(index++);
             const bool active = box->currentIndex() != 0;
+            auto *group = box->parentWidget();
+            if (group->property("active").toBool() != active) {
+                group->setProperty("active", active);
+                for (auto *widget : {group, static_cast<QWidget *>(box)}) {
+                    widget->style()->unpolish(widget);
+                    widget->style()->polish(widget);
+                }
+            }
             chip->setVisible(active);
             if (active) {
-                chip->setText(label("%1  ×").arg(box->currentText()));
                 chip->setAccessibleName(label("Remove %1 filter").arg(box->currentText()));
                 chip->setToolTip(chip->accessibleName());
                 anyFilter = true;
             }
         }
-        chipRow->setVisible(anyFilter);
         clear->setVisible(anyFilter);
+        arrangeFilters();
     }
 
-    void arrangeFilters(bool wrap)
+    void arrangeFilters()
     {
-        wrappedFilters = wrap;
-        filters->addWidget(scope, 0, 0);
-        filters->addWidget(type, 0, 1);
-        filters->addWidget(date, wrap ? 1 : 0, wrap ? 0 : 2);
-        filters->addWidget(size, wrap ? 1 : 0, wrap ? 1 : 3);
-        filters->addWidget(clear, wrap ? 1 : 0, wrap ? 2 : 4);
+        const auto controls = {scope, type, date, size};
+        const auto margins = layout()->contentsMargins();
+        const int room = qMax(0, width() - margins.left() - margins.right());
+        const int gap = filters->horizontalSpacing();
+        int required = 3 * gap;
+        std::array<int, 4> widths{};
+        int i = 0;
+        for (auto *box : controls) {
+            const int extra = box == scope ? 24 : box->currentIndex() ? 26 : 0;
+            const int target = box->fontMetrics().horizontalAdvance(box->currentText()) + 26 + extra;
+            widths[i++] = target;
+            required += target;
+        }
+        const int columns = required > room ? 2 : 4;
+        i = 0;
+        for (auto *box : controls) {
+            auto *group = box->parentWidget();
+            const int limit = columns == 4 ? room : qMax(60, (room - gap) / 2);
+            const int target = qMin(widths[i++], limit);
+            if (group->minimumWidth() != target)
+                group->setFixedWidth(target);
+        }
+        if (columns == filterColumns)
+            return;
+        filterColumns = columns;
+        filters->setColumnStretch(2, columns == 2 ? 1 : 0);
+        filters->setColumnStretch(4, columns == 4 ? 1 : 0);
+        i = 0;
+        for (auto *box : controls) {
+            filters->addWidget(box->parentWidget(), i / columns, i % columns);
+            ++i;
+        }
     }
 
-    QComboBox *combo(const char *title, std::initializer_list<const char *> choices)
+    QComboBox *combo(const char *title, std::initializer_list<const char *> choices, bool removable = true)
     {
-        auto *box = new QComboBox(this);
+        auto *group = new QWidget(this);
+        group->setObjectName(QStringLiteral("DolphinSearchFilter"));
+        auto *row = new QHBoxLayout(group);
+        row->setContentsMargins(0, 0, 0, 0);
+        row->setSpacing(0);
+        auto *box = new QComboBox(group);
+        box->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         box->setAccessibleName(label(title));
         box->setToolTip(label(title));
         box->setSizeAdjustPolicy(QComboBox::AdjustToContents);
         for (auto *choice : choices)
             box->addItem(label(choice));
+        row->addWidget(box, 1);
+        if (removable) {
+            auto *chip = new QToolButton(group);
+            chip->setObjectName(QStringLiteral("DolphinSearchChip"));
+            chip->setProperty("filterName", box->accessibleName());
+            chip->setFocusPolicy(Qt::StrongFocus);
+            chip->setFixedSize(26, 30);
+            chip->setIcon(QIcon::fromTheme(QStringLiteral("window-close-symbolic")));
+            chip->setIconSize(QSize(14, 14));
+            row->addWidget(chip);
+            chips.append(chip);
+            connect(chip, &QToolButton::clicked, this, [box] {
+                box->setCurrentIndex(0);
+                box->setFocus(Qt::OtherFocusReason);
+            });
+        }
         return box;
     }
 };

@@ -11,7 +11,9 @@ public:
         // Branches are painted below. Native indentation would still shrink
         // visualItemRect() and its hit target to nothing on deeply nested rows.
         setIndentation(0);
-        setUniformRowHeights(true);
+        // A folded linear path keeps its model indexes and file watchers.
+        // Only intervening ancestors have a zero-height row in that state.
+        setUniformRowHeights(false);
         // Selection mirrors the open location. Right-click and the disclosure
         // controls may change focus without changing that location.
         setSelectionMode(QAbstractItemView::NoSelection);
@@ -48,6 +50,7 @@ public:
             fit();
         });
         connect(this, &QTreeWidget::itemCollapsed, this, [this](QTreeWidgetItem *item) {
+            revealed.remove(item);
             if (const auto it = nodes.constFind(item); it != nodes.cend())
                 expanded.remove(it->id);
             updateSelection();
@@ -61,6 +64,10 @@ public:
             const auto it = nodes.constFind(item);
             if (it == nodes.cend())
                 return;
+            if (folded.contains(item)) {
+                reveal(item);
+                return;
+            }
             const auto &node = it.value();
             const auto global = viewport()->mapToGlobal(point);
             if (node.drive) {
@@ -127,8 +134,10 @@ protected:
         if (event->type() != QEvent::FontChange)
             return;
         const QSize hint(0, rowHeight());
-        for (auto it = nodes.cbegin(); it != nodes.cend(); ++it)
-            it.key()->setSizeHint(0, hint);
+        for (auto it = nodes.cbegin(); it != nodes.cend(); ++it) {
+            if (!skipped.contains(it.key()))
+                it.key()->setSizeHint(0, hint);
+        }
         fit();
     }
 
@@ -148,13 +157,32 @@ protected:
     void mousePressEvent(QMouseEvent *event) override
     {
         if (event->button() == Qt::LeftButton) {
-            branchPressed = toggleBranch(event->position().toPoint());
+            const auto point = event->position().toPoint();
+            auto *item = itemAt(point);
+            if (folded.contains(item)) {
+                branchPressed = true;
+                reveal(item);
+            } else {
+                branchPressed = toggleBranch(point);
+            }
             if (branchPressed) {
                 event->accept();
                 return;
             }
         }
         QTreeWidget::mousePressEvent(event);
+    }
+
+    QModelIndex moveCursor(CursorAction action, Qt::KeyboardModifiers modifiers) override
+    {
+        const auto candidate = QTreeWidget::moveCursor(action, modifiers);
+        auto *item = itemFromIndex(candidate);
+        if (!skipped.contains(item))
+            return candidate;
+        const bool backwards = action == MoveUp || action == MovePageUp || action == MovePrevious;
+        while (item && skipped.contains(item))
+            item = backwards ? itemAbove(item) : itemBelow(item);
+        return item ? indexFromItem(item) : currentIndex();
     }
 
     void mouseReleaseEvent(QMouseEvent *event) override
@@ -182,11 +210,17 @@ protected:
         }
         if (item && event->modifiers() == Qt::NoModifier && (key == Qt::Key_Left || key == Qt::Key_Right)) {
             const bool expand = (key == Qt::Key_Right) != isRightToLeft();
-            if (expand && item->isExpanded() && item->childCount() && nodes.contains(item->child(0)))
+            if (folded.contains(item)) {
+                if (expand)
+                    reveal(item);
+                else
+                    setCurrentItem(item->parent(), 0, QItemSelectionModel::NoUpdate);
+            } else if (expand && item->isExpanded() && item->childCount() && nodes.contains(item->child(0)))
                 setCurrentItem(item->child(0), 0, QItemSelectionModel::NoUpdate);
-            else if (!expand && !item->isExpanded() && item->parent())
-                setCurrentItem(item->parent(), 0, QItemSelectionModel::NoUpdate);
-            else if (canExpand(item))
+            else if (!expand && !item->isExpanded() && item->parent()) {
+                auto *parent = item->parent();
+                setCurrentItem(skipped.value(parent, parent), 0, QItemSelectionModel::NoUpdate);
+            } else if (canExpand(item))
                 item->setExpanded(expand);
             event->accept();
             return;
@@ -197,8 +231,9 @@ protected:
     void drawRow(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
     {
         auto *item = itemFromIndex(index);
-        if (!item)
+        if (!item || skipped.contains(item))
             return;
+        const int parentCount = folded.value(item);
         const auto node = nodes.constFind(item);
         const bool current = node != nodes.cend() && item->isSelected();
         const bool hovered = node != nodes.cend() && hoverIndex == index;
@@ -209,9 +244,11 @@ protected:
         const auto base = QApplication::palette().alternateBase().color();
         painter->fillRect(row, base);
         painter->setRenderHint(QPainter::Antialiasing);
-        if (current || hovered || focused) {
+        if (current || hovered || focused || parentCount) {
             QColor fill = Qt::transparent;
-            if (current) {
+            if (parentCount) {
+                fill = dolphinMixColor(base, palette().link().color(), hovered ? .18 : .08);
+            } else if (current) {
                 const auto active = location.adjusted(QUrl::NormalizePathSegments | QUrl::StripTrailingSlash);
                 fill = dolphinMixColor(base, palette().highlight().color(), node->url == active ? 1. : .72);
             } else if (hovered) {
@@ -227,7 +264,7 @@ protected:
         if (canExpand(item)) {
             painter->save();
             painter->translate(center, y);
-            if (item->isExpanded())
+            if (item->isExpanded() && !parentCount)
                 painter->rotate(90);
             else if (isRightToLeft())
                 painter->rotate(180);
@@ -245,14 +282,22 @@ protected:
             return QStyle::visualRect(layoutDirection(), row, rect);
         };
         const auto iconRect = visual(QRect(left, y - 9, 20, 20));
-        item->icon(0).paint(painter, iconRect);
+        if (parentCount) {
+            painter->setPen(palette().link().color());
+            painter->drawText(iconRect, Qt::AlignCenter, QStringLiteral("…"));
+        } else {
+            item->icon(0).paint(painter, iconRect);
+        }
         const int textStart = left + (item->icon(0).isNull() ? 0 : labelOffset);
         const int trailing = canExpand(item) ? disclosureWidth : 6;
         if (row.width() > textStart + trailing) {
             const auto textRect = visual(row.adjusted(textStart, 0, -trailing, 0));
             painter->setFont(font());
             painter->setPen(node == nodes.cend() ? palette().placeholderText().color() : palette().text().color());
-            const auto name = fontMetrics().elidedText(item->text(0), Qt::ElideRight, textRect.width());
+            if (parentCount)
+                painter->setPen(palette().link().color());
+            const auto text = parentCount ? label("%1 parents").arg(parentCount) : item->text(0);
+            const auto name = fontMetrics().elidedText(text, Qt::ElideRight, textRect.width());
             painter->drawText(textRect, Qt::AlignLeading | Qt::AlignVCenter | Qt::TextSingleLine, name);
         }
         painter->restore();
@@ -279,14 +324,15 @@ private:
 
     int iconInset(const QTreeWidgetItem *item) const
     {
-        // Share the remaining space among the first three levels, then cap
-        // the inset so folders keep a readable label at any depth.
+        // The parent summary is a disclosure, not another folder level.
         const int nameWidth = qMax(72, 4 * fontMetrics().height());
         const int budget = qMax(0, viewport()->width() - rootInset - labelOffset - disclosureWidth - nameWidth);
-        const int step = qBound(6, budget / 3, 16);
+        const int step = qBound(5, budget / 4, 10);
         int inset = 0;
-        for (auto *parent = item->parent(); parent && inset < budget; parent = parent->parent())
-            inset += step;
+        for (auto *parent = item->parent(); parent && inset < budget; parent = parent->parent()) {
+            if (!folded.contains(parent) && !skipped.contains(parent))
+                inset += step;
+        }
         return rootInset + qMin(inset, budget);
     }
 
@@ -310,6 +356,9 @@ private:
     QPersistentModelIndex hoverIndex;
     bool branchPressed = false;
     QSet<QString> expanded;
+    QHash<QTreeWidgetItem *, int> folded;
+    QHash<QTreeWidgetItem *, QTreeWidgetItem *> skipped;
+    QSet<QTreeWidgetItem *> revealed;
     QHash<QTreeWidgetItem *, QPointer<KIO::ListJob>> lists;
     QPersistentModelIndex mounting;
     bool rebuilding = false;
@@ -340,6 +389,10 @@ private:
 
     void activate(QTreeWidgetItem *item, const DolphinDriveAction &open)
     {
+        if (folded.contains(item)) {
+            reveal(item);
+            return;
+        }
         const auto it = nodes.constFind(item);
         if (it == nodes.cend())
             return;
@@ -379,6 +432,9 @@ private:
             job->kill();
         for (auto *child : item->takeChildren()) {
             discardChildren(child);
+            revealed.remove(child);
+            skipped.remove(child);
+            folded.remove(child);
             const auto node = nodes.take(child);
             if (node.url.isLocalFile() && watcher.directories().contains(node.url.toLocalFile()))
                 watcher.removePath(node.url.toLocalFile());
@@ -418,6 +474,9 @@ private:
         if (!watched.isEmpty())
             watcher.removePaths(watched);
         nodes.clear();
+        skipped.clear();
+        folded.clear();
+        revealed.clear();
         clear();
         shown = available;
         // Keep the Places order within each kind. Legacy group preferences
@@ -439,25 +498,78 @@ private:
         }
         rebuilding = false;
         updateSelection();
-        setFixedHeight(visibleHeight(invisibleRootItem()));
+        fit();
     }
 
-    int visibleHeight(const QTreeWidgetItem *parent) const
+    void reveal(QTreeWidgetItem *item)
     {
-        int height = 0;
-        for (int i = 0; i < parent->childCount(); ++i) {
-            auto *child = parent->child(i);
-            height += child->sizeHint(0).height();
-            if (child->isExpanded())
-                height += visibleHeight(child);
+        revealed.insert(item);
+        fit();
+        setCurrentItem(item, 0, QItemSelectionModel::NoUpdate);
+    }
+
+    int measure(QTreeWidgetItem *item, int &rows, QHash<QTreeWidgetItem *, int> &runs) const
+    {
+        ++rows;
+        if (!item->isExpanded() || !item->childCount())
+            return 0;
+        int depth = 0;
+        for (int i = 0; i < item->childCount(); ++i) {
+            auto *child = item->child(i);
+            depth = qMax(depth, measure(child, rows, runs) + (nodes.contains(child) ? 1 : 0));
         }
-        return height;
+        // Compress only a straight run, never the drive or a branching folder.
+        // Keep at least the last four levels and all parallel branches available.
+        auto *parent = item->parent();
+        if (depth < 5 || !parent || (parent->parent() && parent->childCount() == 1) || revealed.contains(item))
+            return depth;
+        int length = 0;
+        auto *next = item;
+        while (length < depth - 3 && next->isExpanded() && next->childCount() == 1 &&
+               !next->isSelected() && (!keyboardNavigation() || next != currentItem())) {
+            ++length;
+            next = next->child(0);
+        }
+        if (length > 1)
+            runs.insert(item, length);
+        return depth;
     }
 
     void fit()
     {
-        if (!rebuilding)
-            setFixedHeight(visibleHeight(invisibleRootItem()));
+        if (rebuilding)
+            return;
+        int rows = 0;
+        QHash<QTreeWidgetItem *, int> runs;
+        for (int i = 0; i < topLevelItemCount(); ++i)
+            measure(topLevelItem(i), rows, runs);
+        if (folded != runs) {
+            for (auto *item : skipped.keys())
+                item->setSizeHint(0, QSize(0, rowHeight()));
+            skipped.clear();
+            for (auto *item : folded.keys()) {
+                item->setData(0, Qt::AccessibleTextRole, QVariant());
+                const auto path = dolphinDriveLocation(nodes.value(item).url);
+                item->setToolTip(0, item->text(0) + QLatin1Char('\n') + path);
+            }
+            folded = runs;
+            for (auto it = folded.cbegin(); it != folded.cend(); ++it) {
+                auto *item = it.key();
+                QStringList names{item->text(0)};
+                for (int i = 1; i < it.value(); ++i) {
+                    item = item->child(0);
+                    names.append(item->text(0));
+                    skipped.insert(item, it.key());
+                    item->setSizeHint(0, QSize(0, 0));
+                }
+                const auto text = label("Show %1 parent folders").arg(it.value()) + QLatin1Char('\n') +
+                                  names.join(QStringLiteral(" › "));
+                it.key()->setToolTip(0, text);
+                it.key()->setData(0, Qt::AccessibleTextRole, text);
+            }
+            viewport()->update();
+        }
+        setFixedHeight((rows - skipped.size()) * rowHeight());
     }
 
     void updateSelection()
@@ -493,8 +605,12 @@ private:
         if ((selection.isEmpty() && !best) || (selection.size() == 1 && selection.constFirst() == best))
             return;
         clearSelection();
-        if (best)
+        if (best) {
             best->setSelected(true);
+            // A tab switch or breadcrumb can target a grouped ancestor directly.
+            if (folded.contains(best) || skipped.contains(best))
+                fit();
+        }
     }
 
     void load(QTreeWidgetItem *item)

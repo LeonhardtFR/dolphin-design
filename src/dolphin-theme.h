@@ -55,7 +55,8 @@ QString dolphinAccentStyle(const QPalette &palette)
     const auto chrome = dolphinActiveTabColor(palette);
     const auto field = palette.base().color();
     const auto activeRow = dolphinMixColor(palette.highlight().color(), palette.link().color(), dark ? .07 : .025);
-    const auto thumb = dolphinMixColor(palette.alternateBase().color(), palette.text().color(), dark ? .25 : .24);
+    // Keep the idle thumb distinguishable from the sidebar in all three schemes.
+    const auto thumb = dolphinMixColor(palette.alternateBase().color(), palette.text().color(), dark ? .39 : .53);
     return QStringLiteral(
         "QToolBar#DolphinCommands > QToolButton#DolphinNew:enabled { background: %1; color: %7; }"
         "QToolButton#DolphinComputerRail:checked { background: %5; }"
