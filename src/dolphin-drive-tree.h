@@ -69,13 +69,20 @@ public:
                 return;
             }
             const auto &node = it.value();
+            const auto drive = rootDrive(item);
+            if (!drive || !dolphinDriveCurrent(*drive))
+                return;
             const auto global = viewport()->mapToGlobal(point);
             if (node.drive) {
                 dolphinDriveMenu(this, global, *node.drive, navigate, openTab);
             } else if (openTab) {
                 auto *menu = new QMenu(this);
                 menu->setAttribute(Qt::WA_DeleteOnClose);
-                menu->addAction(label("Open in new tab"), this, [this, url = node.url] { openTab(url); });
+                const QPersistentModelIndex row(indexFromItem(item));
+                menu->addAction(label("Open in new tab"), this, [this, url = node.url, row, drive] {
+                    if (row.isValid() && dolphinDriveCurrent(*drive))
+                        openTab(url);
+                });
                 menu->popup(global);
             }
         });
@@ -89,14 +96,20 @@ public:
         refresh.setSingleShot(true);
         refresh.setInterval(45);
         connect(&refresh, &QTimer::timeout, this, [this] { rebuild(); });
+        mountWatch.setInterval(3000);
+        connect(&mountWatch, &QTimer::timeout, this, [this] {
+            if (isVisible() && mounts != readDolphinMounts())
+                rebuild();
+        });
         if (places) {
-            const auto schedule = [this] { if (isVisible()) refresh.start(); };
+            const auto schedule = [this] { if (isVisible() && !refresh.isActive()) refresh.start(); };
             connect(places, &QAbstractItemModel::dataChanged, this, schedule);
             connect(places, &QAbstractItemModel::rowsInserted, this, schedule);
             connect(places, &QAbstractItemModel::rowsRemoved, this, schedule);
             connect(places, &QAbstractItemModel::rowsMoved, this, schedule);
             connect(places, &QAbstractItemModel::modelReset, this, schedule);
             connect(places, &QAbstractItemModel::layoutChanged, this, schedule);
+            connect(places, &QObject::destroyed, this, schedule);
             if (auto *source = qobject_cast<KFilePlacesModel *>(places))
                 connect(source, &KFilePlacesModel::reloaded, this, schedule);
         }
@@ -125,7 +138,15 @@ protected:
     void showEvent(QShowEvent *event) override
     {
         QTreeWidget::showEvent(event);
+        mountWatch.start();
         rebuild();
+    }
+
+    void hideEvent(QHideEvent *event) override
+    {
+        mountWatch.stop();
+        refresh.stop();
+        QTreeWidget::hideEvent(event);
     }
 
     void changeEvent(QEvent *event) override
@@ -347,6 +368,8 @@ private:
     const DolphinDriveAction navigate;
     const DolphinDriveAction openTab;
     QTimer refresh;
+    QTimer mountWatch;
+    DolphinMounts mounts;
     QFileSystemWatcher watcher;
     QTimer refreshFiles;
     QSet<QString> changedDirectories;
@@ -387,6 +410,13 @@ private:
         return true;
     }
 
+    std::optional<DolphinDrive> rootDrive(QTreeWidgetItem *item) const
+    {
+        while (item && item->parent())
+            item = item->parent();
+        return nodes.value(item).drive;
+    }
+
     void activate(QTreeWidgetItem *item, const DolphinDriveAction &open)
     {
         if (folded.contains(item)) {
@@ -401,7 +431,7 @@ private:
                 if (isVisible() && source == location)
                     open(url);
             });
-        } else {
+        } else if (const auto drive = rootDrive(item); drive && dolphinDriveCurrent(*drive)) {
             open(it->url);
         }
     }
@@ -460,11 +490,9 @@ private:
 
     void rebuild()
     {
-        const auto available = dolphinDriveEntries(places);
-        if (!contentsDirty && shown.size() == available.size() &&
-            std::equal(shown.begin(), shown.end(), available.begin(), [](const DolphinDrive &a, const DolphinDrive &b) {
-                return a.index == b.index && a.root == b.root && a.name == b.name && a.kind == b.kind && a.needsMount == b.needsMount;
-            }))
+        mounts = readDolphinMounts();
+        const auto available = dolphinDriveEntries(places, mounts);
+        if (!contentsDirty && shown == available)
             return;
         rebuilding = true;
         contentsDirty = false;
@@ -492,7 +520,8 @@ private:
                     mounting = QPersistentModelIndex();
                 }
                 auto *item = addNode(invisibleRootItem(), drive.name, dolphinSidebarDriveIcon(drive), {drive.root, id, drive});
-                if (!drive.needsMount && expanded.contains(id))
+                item->setDisabled(drive.busy);
+                if (!drive.busy && !drive.needsMount && expanded.contains(id))
                     item->setExpanded(true);
             }
         }
@@ -615,6 +644,9 @@ private:
 
     void load(QTreeWidgetItem *item)
     {
+        const auto drive = rootDrive(item);
+        if (!drive || !dolphinDriveCurrent(*drive))
+            return;
         auto &node = nodes[item];
         if (node.loaded || lists.contains(item))
             return;
@@ -625,7 +657,7 @@ private:
         }
         if (!node.url.isValid())
             return;
-        if (node.url.isLocalFile() && !watcher.directories().contains(node.url.toLocalFile()))
+        if (drive->kind != DolphinDrive::Network && node.url.isLocalFile() && !watcher.directories().contains(node.url.toLocalFile()))
             watcher.addPath(node.url.toLocalFile());
         if (item->childCount() > 0)
             delete item->takeChild(0);
@@ -634,6 +666,9 @@ private:
         placeholder->setSizeHint(0, QSize(0, rowHeight()));
         auto *job = KIO::listDir(node.url, KIO::HideProgressInfo, KIO::ListJob::ListFlags{});
         lists.insert(item, job);
+        if (drive->kind == DolphinDrive::Network || drive->kind == DolphinDrive::Removable) {
+            QTimer::singleShot(15000, job, [job] { job->kill(KJob::EmitResult); });
+        }
         auto folders = std::make_shared<QSet<QString>>();
         connect(job, &KIO::ListJob::entries, this, [folders](KIO::Job *, const KIO::UDSEntryList &entries) {
             for (const auto &entry : entries) {
@@ -643,8 +678,15 @@ private:
                     folders->insert(name);
             }
         });
-        connect(job, &KJob::result, this, [this, item, placeholder, job, folders] {
+        connect(job, &KJob::result, this, [this, item, placeholder, job, folders, drive] {
+            if (lists.value(item) != job || !nodes.contains(item))
+                return;
             lists.remove(item);
+            if (!dolphinDriveCurrent(*drive)) {
+                contentsDirty = true;
+                refresh.start();
+                return;
+            }
             if (job->error()) {
                 placeholder->setText(0, label("Folder unavailable"));
                 fit();

@@ -1,4 +1,5 @@
 constexpr auto graphiteScheme = "DolphinGraphiteV3";
+constexpr auto explorerScheme = "DolphinExplorer11";
 
 QObject *dolphinThemeManager()
 {
@@ -13,6 +14,13 @@ QString activeDolphinTheme()
     return manager && active ? active(manager) : QString();
 }
 
+bool explorerTheme()
+{
+    // The manager changes immediately, while dolphinrc can lag behind a live switch.
+    // Comparing the ID also handles a custom accent or an identical system palette.
+    return activeDolphinTheme() == QLatin1String(explorerScheme);
+}
+
 QColor dolphinActiveTabColor(const QPalette &palette)
 {
     return palette.window().color();
@@ -21,7 +29,8 @@ QColor dolphinActiveTabColor(const QPalette &palette)
 // Keep the command's glyph and text readable even with a custom system accent.
 QColor dolphinCommandInk(const QPalette &palette)
 {
-    const QColor fill = palette.link().color();
+    const auto custom = designPreferences().value("accent").toString();
+    const QColor fill = custom.isEmpty() ? palette.link().color() : QColor(custom);
     const auto linear = [](qreal c) {
         return c <= .04045 ? c / 12.92 : std::pow((c + .055) / 1.055, 2.4);
     };
@@ -49,13 +58,14 @@ QIcon dolphinNewIcon(const QColor &ink, qreal scale)
 QString dolphinAccentStyle(const QPalette &palette)
 {
     const bool dark = palette.base().color().lightnessF() < .5;
-    const auto accentFill = palette.link().color();
+    const auto custom = designPreferences().value("accent").toString();
+    const auto accentFill = custom.isEmpty() ? palette.link().color() : QColor(custom);
     const auto ink = dolphinCommandInk(palette);
     const auto accentHover = dolphinMixColor(accentFill, ink.lightnessF() < .5 ? Qt::white : Qt::black, .16);
     const auto chrome = dolphinActiveTabColor(palette);
     const auto field = palette.base().color();
     const auto activeRow = dolphinMixColor(palette.highlight().color(), palette.link().color(), dark ? .07 : .025);
-    // Keep the idle thumb distinguishable from the sidebar in all three schemes.
+    // Keep the idle thumb distinguishable from the sidebar in every scheme.
     const auto thumb = dolphinMixColor(palette.alternateBase().color(), palette.text().color(), dark ? .39 : .53);
     return QStringLiteral(
         "QToolBar#DolphinCommands > QToolButton#DolphinNew:enabled { background: %1; color: %7; }"
@@ -73,12 +83,55 @@ QString dolphinAccentStyle(const QPalette &palette)
              ink.name(), dark ? QStringLiteral("#b4313e") : QStringLiteral("#bd3643"));
 }
 
+// Keep the user's choice on the primary button. For text and focus rings,
+// move very faint accents towards the theme's text color until legible.
+static double designLuminance(QColor c)
+{
+    const auto linear = [](double x) { return x <= .04045 ? x / 12.92 : std::pow((x + .055) / 1.055, 2.4); };
+    return .2126 * linear(c.redF()) + .7152 * linear(c.greenF()) + .0722 * linear(c.blueF());
+}
+
+static QColor designReadableAccent(QColor requested, QColor base, QColor text)
+{
+    const auto background = designLuminance(base);
+    for (int step = 0; step < 20; ++step) {
+        const auto candidate = dolphinMixColor(requested, text, step / 20.);
+        const auto lum = designLuminance(candidate);
+        if ((qMax(lum, background) + .05) / (qMin(lum, background) + .05) >= 4.5)
+            return candidate;
+    }
+    return text;
+}
+
 void refreshDolphinStyle()
 {
     static std::optional<QPalette> paintedPalette;
-    const auto palette = qApp->palette();
-    if (palette == paintedPalette)
+    static QPalette basePalette;
+    static QString lastColor;
+    static bool lastExplorer = false;
+    const auto native = qApp->palette();
+    const auto requested = designPreferences().value("accent").toString();
+    const bool explorer = explorerTheme();
+    if (native == paintedPalette && lastColor == requested && lastExplorer == explorer)
         return;
+    if (native != paintedPalette)
+        basePalette = native;
+    auto palette = basePalette;
+    if (designColorValid(requested)) {
+        const auto color = QColor(requested);
+        for (auto group : {QPalette::Active, QPalette::Inactive}) {
+            const auto background = basePalette.color(group, QPalette::Base);
+            const auto foreground = basePalette.color(group, QPalette::Text);
+            const auto ink = designReadableAccent(color, background, foreground);
+            palette.setColor(group, QPalette::Link, ink);
+            palette.setColor(group, QPalette::Accent, color);
+            palette.setColor(group, QPalette::Highlight, dolphinMixColor(background, ink, .31));
+            palette.setColor(group, QPalette::HighlightedText, foreground);
+        }
+    }
+    lastColor = requested;
+    if (palette != native)
+        qApp->setPalette(palette);
     const auto stylesheet = qApp->styleSheet();
     if (stylesheet.isEmpty())
         return;
@@ -108,7 +161,9 @@ void refreshDolphinStyle()
              tint(QPalette::Button, QPalette::ButtonText),
              tint(QPalette::Highlight, QPalette::HighlightedText));
     paintedPalette = palette;
-    qApp->setStyleSheet(base + marker + hover + dolphinAccentStyle(palette));
+    lastExplorer = explorer;
+    qApp->setStyleSheet(base + marker + hover + dolphinAccentStyle(palette)
+                        + (explorer ? explorerStyle(palette) : QString()));
 }
 
 class DolphinPaletteWatcher final : public QObject
@@ -142,6 +197,8 @@ private:
 
 void addDolphinThemeMenu(QMenu *appearance)
 {
+    static const auto *watcher = new DolphinPaletteWatcher;
+    Q_UNUSED(watcher)
     static const auto find = symbol<QModelIndex (*)(const QObject *, const QString &)>(
         "_ZNK19KColorSchemeManager16indexForSchemeIdERK7QString");
     static const auto activate = symbol<void (*)(QObject *, const QString &)>(
@@ -150,14 +207,12 @@ void addDolphinThemeMenu(QMenu *appearance)
     if (!manager || !find || !activate || !find(manager, QString::fromLatin1(graphiteScheme)).isValid())
         return;
 
-    static const auto *watcher = new DolphinPaletteWatcher;
-    Q_UNUSED(watcher)
     auto *menu = appearance->addMenu(QIcon::fromTheme(QStringLiteral("preferences-desktop-color")), label("Theme"));
     menu->setObjectName(QStringLiteral("DolphinThemeMenu"));
     auto *group = new QActionGroup(menu);
-    for (const auto &[id, title] : std::array<std::pair<const char *, const char *>, 4>{
+    for (const auto &[id, title] : std::array<std::pair<const char *, const char *>, 5>{
              {{graphiteScheme, "Graphite dark"}, {"DolphinArdoise", "Slate"},
-              {"DolphinPorcelaine", "Porcelain"}, {"", "System"}}}) {
+              {"DolphinPorcelaine", "Porcelain"}, {explorerScheme, "Explorer 11"}, {"", "System"}}}) {
         const auto scheme = QString::fromLatin1(id);
         const auto entry = find(manager, scheme);
         if (!entry.isValid())

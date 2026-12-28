@@ -40,6 +40,8 @@ def main(root, build):
     data["libraries"]["dolphin"] = "0" * 64
     manifest.write_text(json.dumps(data))
     (config / "dolphinrc").write_text("[UiSettings]\nColorScheme=BreezeDark\n[IconsMode]\nMaximumTextLines=4\n"
+                                      "IconSize=68\n[General]\nHomeUrl=/original\nRememberOpenedTabs=true\n"
+                                      "ConfirmClosingMultipleTabs=true\n[Icons]\nTheme=breeze\n"
                                       "[PreviewSettings]\nPlugins=gsthumbnail,imagethumbnail\n")
     (config / "dolphin-favoris.ini").write_text("[General]\npaths=demo\n")
     (config / "dolphin-lecteurs.ini").write_text("[Ouverture]\n")
@@ -49,6 +51,18 @@ def main(root, build):
     for old, new in (("favoris", "favorites"), ("lecteurs", "drives")):
         assert (config / f"dolphin-{old}.ini").read_bytes() == (config / f"dolphin-{new}.ini").read_bytes()
     assert "favoris=true" in sections.read_text()
+    applications = home / "data/applications"
+    desktop = applications / "org.kde.dolphin.desktop"
+    for action in ("safe", "enable"):
+        assert f'installer.py" {action}' in (applications / f"dolphin-design-{action}.desktop").read_text()
+    for setting in ("IconSize=68", "HomeUrl=/original", "RememberOpenedTabs=true", "ConfirmClosingMultipleTabs=true"):
+        assert setting in (config / "dolphinrc").read_text()
+    desktop.write_text(desktop.read_text().replace("[Desktop Entry]", "[Desktop Entry]\nX-Custom=keep", 1))
+    marker = config / "dolphin-design-safe-mode"
+    run(sys.executable, script, "safe")
+    assert marker.is_file()
+    assert "ColorScheme=BreezeDark" in (config / "dolphinrc").read_text()
+    assert "Theme=breeze" in (config / "dolphinrc").read_text()
     # An upgrade must not undo changes made in Dolphin between installations.
     preferences = "[Sidebar]\nexpanded=false\n[Replie]\nfavoris=true\n"
     sections.write_text(preferences)
@@ -59,8 +73,13 @@ def main(root, build):
     assert "Plugins=gsthumbnail,imagethumbnail" in (config / "dolphinrc").read_text()
     before = (config / "dolphinrc").read_bytes()
     run(sys.executable, script, "install")
+    assert marker.is_file()
     assert before == (config / "dolphinrc").read_bytes()
     assert sections.read_text() == preferences and drives.read_text() == groups
+    run(sys.executable, script, "enable")
+    assert not marker.exists()
+    assert "ColorScheme=DolphinGraphiteV3" in (config / "dolphinrc").read_text()
+    assert "Theme=DolphinColorIcons" in (config / "dolphinrc").read_text()
     wrapper = home / ".local/bin/dolphin"
     # Force the launcher to revalidate the simulated update outside the installer.
     (home / "cache/dolphin-design/runtime.json").unlink(missing_ok=True)
@@ -68,6 +87,10 @@ def main(root, build):
     assert "removed" in run(sys.executable, home / "data/dolphin-design-kit/installer.py",
                             "uninstall", DOLPHIN_DESIGN_LANGUAGE="en")
     assert not wrapper.exists()
+    assert "X-Custom=keep" in desktop.read_text() and str(wrapper) not in desktop.read_text()
+    assert any((home / "state/dolphin-design/backups").glob("*/edits/application"))
+    assert not (applications / "dolphin-design-safe.desktop").exists()
+    assert not (applications / "dolphin-design-enable.desktop").exists()
     assert "ColorScheme=BreezeDark" in (config / "dolphinrc").read_text()
     return 0
 

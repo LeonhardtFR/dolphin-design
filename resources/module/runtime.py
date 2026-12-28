@@ -1,5 +1,6 @@
 """Local compatibility checks and per-process launcher for Dolphin Design."""
 
+from contextlib import ExitStack
 import hashlib
 import json
 import os
@@ -8,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import sysconfig
 import tempfile
 
 MODULE = Path(__file__).resolve().parent
@@ -40,14 +42,28 @@ def digest(path):
 def clean_environment():
     env = dict(os.environ, LC_ALL="C", QT_QPA_PLATFORM="offscreen")
     for key in ("LD_PRELOAD", "DOLPHIN_LAYOUT_PARENT_PRELOAD", "DOLPHIN_INHERITED_PRELOAD",
-                "DOLPHIN_DESIGN_TRANSLATIONS", "DOLPHIN_DESIGN_PROBE"):
+                "DOLPHIN_DESIGN_TRANSLATIONS", "DOLPHIN_DESIGN_PROBE", "SESSION_MANAGER",
+                "DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET"):
         env.pop(key, None)
     return env
 
 
+def check_environment(home):
+    # Even --version initializes parts of Qt. Checks must never rewrite the
+    # user's settings, register on their session bus or reuse a live window.
+    env = clean_environment()
+    for key in ("HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR"):
+        env[key] = home if key in ("HOME", "XDG_RUNTIME_DIR") else str(Path(home) / key)
+    env["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={home}/absent"
+    return env
+
+
 def series(binary):
-    output = subprocess.check_output([binary, "--version"], env=clean_environment(), text=True, timeout=6)
-    match = re.search(r"\b(\d+\.\d+)\.\d+", output)
+    with tempfile.TemporaryDirectory(prefix="dolphin-version-") as home:
+        output = subprocess.check_output([binary, "--version"], env=check_environment(home),
+                                         cwd=home, text=True, timeout=6)
+    # A Qt diagnostic can itself contain a version number.
+    match = re.search(r"^dolphin\s+(\d+\.\d+)\.\d+\b", output, re.I | re.M)
     if not match:
         raise RuntimeError("Unknown Dolphin version.")
     return match[1]
@@ -94,27 +110,34 @@ def union_requested():
 
 
 def style_context():
-    return [os.getenv(key, "") for key in ("QT_STYLE_OVERRIDE", "UNION_STYLE_NAME")]
+    # Qt loads widget styles at run time, so ldd cannot see their updates.
+    search = os.getenv("QT_PLUGIN_PATH", "")
+    multiarch = sysconfig.get_config_var("MULTIARCH") or ""
+    roots = {Path("/usr/lib64/qt6/plugins"), Path("/usr/lib/qt6/plugins"),
+             Path("/usr/lib") / multiarch / "qt6/plugins"}
+    roots.update(Path(item) for item in search.split(os.pathsep) if item)
+    plugins = {str(path): stamp(path) for root in roots for path in (root / "styles").glob("*.so")
+               if path.is_file()}
+    return [os.getenv("QT_STYLE_OVERRIDE", ""), os.getenv("UNION_STYLE_NAME", ""), search, plugins]
 
 
 def probe(binary, module, style):
     # A separate home and disconnected session bus keep the check away from running windows.
     with tempfile.TemporaryDirectory(prefix="dolphin-check-") as home:
-        env = clean_environment()
+        env = check_environment(home)
         # The isolated home has no KDE settings. Exercise the same Union
         # plugin as the real session without copying any personal configuration.
         if union_requested():
             env["QT_STYLE_OVERRIDE"] = "Union"
-        for key in ("HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR"):
-            env[key] = home if key in ("HOME", "XDG_RUNTIME_DIR") else str(Path(home) / key)
-        env.update(DBUS_SESSION_BUS_ADDRESS=f"unix:path={home}/absent", DOLPHIN_DESIGN_PROBE="1")
+        env["DOLPHIN_DESIGN_PROBE"] = "1"
         # Use file descriptors even when the checkout path contains spaces.
         with (module / MODULES[0]).open("rb") as layout, (module / MODULES[1]).open("rb") as icons:
             fds = (layout.fileno(), icons.fileno())
             overlay(env, module, [f"/proc/self/fd/{fd}" for fd in fds])
             result = subprocess.run([binary, "-stylesheet", style, "--new-window", home],
                                     env=env, cwd=home, capture_output=True, timeout=10, pass_fds=fds)
-        if result.returncode or b"DOLPHIN_DESIGN_OK" not in result.stdout.splitlines():
+        if (result.returncode or b"DOLPHIN_DESIGN_OK" not in result.stdout.splitlines()
+                or b"cannot be preloaded" in result.stderr):
             raise RuntimeError("Dolphin startup check failed.")
 
 
@@ -125,14 +148,26 @@ def manifest(module):
 
 
 def validate(binary, module, expected, force=False):
+    # Refuse incomplete manifests even when a forced probe would otherwise
+    # skip reading the reference library hashes.
+    libraries = expected["libraries"]
+    if (not isinstance(libraries, dict) or "dolphin" not in libraries
+            or any(not isinstance(value, str) or not re.fullmatch(r"[a-f0-9]{64}", value)
+                   for value in libraries.values())):
+        raise RuntimeError("Invalid compatibility manifest.")
+    watched = [binary, module / "style.qss", *(module / name for name in MODULES)]
+    before = {path: stamp(path) for path in watched}
     for name in MODULES:
         if digest(module / name) != expected["modules"][name]:
             raise RuntimeError("Module checksum mismatch.")
     if series(binary) != expected["series"]:
         raise RuntimeError("Dolphin release series changed.")
     paths = dependencies(binary, module)
-    if force or expected["libraries"] != {name: digest(path) for name, path in paths.items()}:
+    before.update({path: stamp(path) for path in paths.values() if path not in before})
+    if force or libraries != {name: digest(path) for name, path in paths.items()}:
         probe(binary, module, module / "style.qss")
+    if any(stamp(path) != value for path, value in before.items()):
+        raise RuntimeError("Dolphin or its libraries changed during the startup check.")
     return list(paths.values())
 
 
@@ -172,32 +207,48 @@ def remember(binary, module, paths):
 def compatible(binary, module, force=False):
     files = watched_files(binary, module)
     manifest_file = module / "compatibility.json"
+    probe_needed = True
     if not force and not os.getenv("LD_LIBRARY_PATH"):
         try:
             cache = json.loads(CACHE.read_text())
-            if (isinstance(cache, dict) and cache.pop("@style", None) == style_context()
-                    and all(str(file) in cache for file in files)
-                    and all(stamp(Path(path)) == value for path, value in cache.items())):
-                return
+            if isinstance(cache, dict) and cache.pop("@style", None) == style_context():
+                if (all(str(file) in cache for file in files)
+                        and all(stamp(Path(path)) == value for path, value in cache.items())):
+                    return
+                probe_needed = any(cache.get(str(file)) != stamp(file) for file in files
+                                   if file.parent == module)
         except ERRORS:
             pass
-    # A style switch or an updated plugin may leave Dolphin's own binaries unchanged.
-    paths = validate(binary, module, json.loads(manifest_file.read_text()), force or union_requested())
+    # A failed forced check must invalidate an earlier successful cache entry.
+    # Missing caches, new styles and changed modules always get a fresh probe.
+    try:
+        paths = validate(binary, module, json.loads(manifest_file.read_text()), probe_needed or union_requested())
+    except ERRORS:
+        try:
+            CACHE.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
     remember(binary, module, paths)
 
 
 def launch(args):
     binary = executable()
+    if (kde_settings().parent / "dolphin-design-safe-mode").exists() or sys.version_info < (3, 11):
+        return os.execv(binary, [binary, *args])
     try:
         compatible(binary, MODULE)
-        files = [str(MODULE / name) for name in MODULES]
-        if re.search(r"[\s:]", str(MODULE)):
-            fds = [os.open(path, os.O_RDONLY) for path in files]
-            for fd in fds:
-                os.set_inheritable(fd, True)
-            files = [f"/proc/self/fd/{fd}" for fd in fds]
-        env = overlay(dict(os.environ), MODULE, files)
-        os.execve(binary, [binary, "-stylesheet", MODULE / "style.qss", *args], env)
+        # If execve fails, close every inherited descriptor before the native
+        # retry. In particular a path containing spaces uses /proc/self/fd.
+        with ExitStack() as stack:
+            files = [str(MODULE / name) for name in MODULES]
+            if re.search(r"[\s:]", str(MODULE)):
+                fds = [stack.enter_context(open(path, "rb")).fileno() for path in files]
+                for fd in fds:
+                    os.set_inheritable(fd, True)
+                files = [f"/proc/self/fd/{fd}" for fd in fds]
+            env = overlay(dict(os.environ), MODULE, files)
+            os.execve(binary, [binary, "-stylesheet", MODULE / "style.qss", *args], env)
     except ERRORS as error:
         print(f"Dolphin Design: {error}", file=sys.stderr)
         os.execv(binary, [binary, *args])

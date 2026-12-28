@@ -1,3 +1,32 @@
+static QString dolphinFavoriteName(const QString &path)
+{
+    if (path == QDir::homePath())
+        return label("Home");
+    const auto name = QFileInfo(path).fileName();
+    return name.isEmpty() ? path : name;
+}
+
+class DolphinFavoriteButton final : public QPushButton
+{
+public:
+    using QPushButton::QPushButton;
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QStyleOptionButton option;
+        initStyleOption(&option);
+        const auto bounds = style()->subElementRect(QStyle::SE_PushButtonContents, &option, this);
+        const int room = qMax(0, bounds.width() - (option.icon.isNull() ? 0 : option.iconSize.width() + 6));
+        // Elide the literal name before quoting Qt's mnemonic marker.
+        const auto name = accessibleName();
+        if (fontMetrics().horizontalAdvance(name) > room)
+            option.text = fontMetrics().elidedText(name, Qt::ElideMiddle, room).replace("&", "&&");
+        QPainter painter(this);
+        style()->drawControl(QStyle::CE_PushButton, &option, &painter, this);
+    }
+};
+
 class DolphinSidebar : public QObject
 {
 public:
@@ -71,7 +100,7 @@ public:
             });
             return button;
         };
-        auto *computerRail = addLink("computer-symbolic", "This PC", dolphinComputerUrl());
+        computerRail = addLink("computer-symbolic", "This PC", dolphinComputerUrl());
         computerRail->setObjectName(QStringLiteral("DolphinComputerRail"));
         computerRail->setIcon(dolphinSidebarComputerIcon());
         auto *star = railButton(railTools, "starred-symbolic", "Favorites");
@@ -81,7 +110,7 @@ public:
             for (const auto &path : favorites()) {
                 const auto icon = dolphinLocationIcon(QUrl::fromLocalFile(path));
                 auto *item = menu->addAction(icon.isNull() ? QIcon::fromTheme(QStringLiteral("folder")) : icon,
-                                             path == QDir::homePath() ? label("Home") : QFileInfo(path).fileName());
+                                             dolphinFavoriteName(path).replace("&", "&&"));
                 item->setToolTip(path);
                 connect(item, &QAction::triggered, menu, [open, path] { open(QUrl::fromLocalFile(path)); });
             }
@@ -217,12 +246,26 @@ public:
 
     void syncLocation(const QUrl &url)
     {
-        if (location != url) {
+        const bool shared = unifiedNavigation();
+        if (location != url || unified != shared) {
+            unified = shared;
             location = url;
             for (const auto &[link, button] : railLinks)
                 button->setChecked(location == link);
-            if (computerPlace)
+            if (computerPlace) {
+                // The overview already shows every drive. Allow the tree to be
+                // expanded here without changing its state in normal folders.
+                auto *section = sections.value(computerId());
+                if (!unified && location == dolphinComputerUrl()) {
+                    computerCollapsedBefore = section->collapsed;
+                    section->toggle->setChecked(true);
+                } else if (computerCollapsedBefore.has_value()) {
+                    section->toggle->setChecked(*computerCollapsedBefore);
+                    computerCollapsedBefore.reset();
+                }
                 syncComputerHeader();
+                updateComputerSeparator();
+            }
             if (driveTree)
                 driveTree->syncLocation(location);
             for (auto *section : sections) {
@@ -231,6 +274,25 @@ public:
             }
             schedule();
         }
+        // Rows can be rebuilt in place (including when the last pin is
+        // removed). Count the rows, not their visibility in a folded group.
+        // Outside This PC the empty heading still offers "Pin current folder".
+        if (auto *favorites = sections.value(favoritesId()); favorites && favorites->sectionRows) {
+            const auto *rows = favorites->sectionRows->layout();
+            const bool show = unified || location != dolphinComputerUrl() || (rows && rows->count() > 0);
+            if (favorites->frame->isHidden() == show) {
+                favorites->frame->setVisible(show);
+                updateComputerSeparator();
+            }
+        }
+    }
+
+    void setComputerCount(int count)
+    {
+        if (count == computerCount)
+            return;
+        computerCount = count;
+        syncComputerCount();
     }
 
     void reloadDrives()
@@ -392,6 +454,26 @@ private:
         }
     };
 
+    // Keep a single mouse target and a single focus stop. In the overview
+    // the count occupies the disclosure slot until the user interacts with it.
+    class ComputerToggle final : public QToolButton
+    {
+    public:
+        using QToolButton::QToolButton;
+
+    protected:
+        void paintEvent(QPaintEvent *event) override
+        {
+            if (text().isEmpty() || underMouse() || hasFocus() || isDown()) {
+                QToolButton::paintEvent(event);
+                return;
+            }
+            QPainter painter(this);
+            painter.setPen(palette().highlightedText().color());
+            painter.drawText(rect(), Qt::AlignCenter, text());
+        }
+    };
+
     class ComputerGrip final : public QToolButton
     {
     public:
@@ -465,6 +547,10 @@ private:
     QMap<QString, Section *> sections;
     QPointer<DolphinDriveTree> driveTree;
     QPointer<QToolButton> computerPlace;
+    QPointer<QToolButton> computerRail;
+    bool unified = false;
+    std::optional<bool> computerCollapsedBefore;
+    int computerCount = -1;
     QFrame *computerSeparator = nullptr;
     QTimer groupTimer;
     QTimer autoScroll;
@@ -577,7 +663,7 @@ private:
         title->setToolTip(text);
         heading->addWidget(title, 1);
         heading->addWidget(grip);
-        auto *toggle = new QToolButton(header);
+        auto *toggle = id == computerId() ? new ComputerToggle(header) : new QToolButton(header);
         toggle->setObjectName(QStringLiteral("DolphinSectionToggle"));
         toggle->setIconSize(QSize(12, 12));
         toggle->setFixedSize(26, 26);
@@ -599,9 +685,11 @@ private:
         describeToggle(section);
         connect(toggle, &QToolButton::toggled, this, [this, section, id](bool collapsed) {
             section->collapsed = collapsed;
-            QSettings prefs(settingsPath(), QSettings::IniFormat);
-            prefs.setValue(collapseKey(id), collapsed);
-            prefs.sync();
+            if (id != computerId() || !computerCollapsedBefore.has_value()) {
+                QSettings prefs(settingsPath(), QSettings::IniFormat);
+                prefs.setValue(collapseKey(id), collapsed);
+                prefs.sync();
+            }
             QWidget *focus = QApplication::focusWidget();
             describeToggle(section);
             updateSectionPresentation(section);
@@ -656,10 +744,31 @@ private:
         updateSectionPresentation(section);
     }
 
+    void syncComputerCount()
+    {
+        if (!computerPlace || !computerRail)
+            return;
+        auto *toggle = sections.value(computerId())->toggle;
+        const bool show = location == dolphinComputerUrl() && computerCount >= 0;
+        const auto count = show ? QLocale().toString(computerCount) : QString();
+        const auto description = !show ? QString() : computerCount == 1
+            ? label("1 drive") : label("%1 drives").arg(count);
+        toggle->setText(count);
+        toggle->setFixedWidth(qMax(26, toggle->fontMetrics().horizontalAdvance(count) + 10));
+        toggle->setAccessibleDescription(description);
+        const auto title = label("This PC");
+        const auto hint = show ? title + QStringLiteral(" · ") + description : title;
+        for (auto *button : {computerPlace.data(), computerRail.data()}) {
+            button->setAccessibleDescription(description);
+            button->setToolTip(hint);
+        }
+    }
+
     void syncComputerHeader()
     {
         const bool active = location == dolphinComputerUrl();
         computerPlace->setChecked(active);
+        syncComputerCount();
         auto *header = computerPlace->parentWidget();
         if (header->property("active").toBool() == active)
             return;
@@ -832,7 +941,8 @@ private:
     void updateComputerSeparator()
     {
         const auto visible = visibleIds();
-        computerSeparator->setVisible(!visible.isEmpty() && visible.constLast() != computerId());
+        computerSeparator->setVisible((unified || location != dolphinComputerUrl()) && !visible.isEmpty()
+                                      && visible.constLast() != computerId());
     }
 
     void arrange()

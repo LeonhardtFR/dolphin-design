@@ -242,7 +242,7 @@ private:
         activated = commit;
         releaseProgress = progress();
         releaseAlpha = 0.3 + 0.7 * releaseProgress;
-        const int duration = hint->style()->styleHint(QStyle::SH_Widget_Animation_Duration, nullptr, hint);
+        const int duration = !designFlag("animations") ? 0 : hint->style()->styleHint(QStyle::SH_Widget_Animation_Duration, nullptr, hint);
         if (commit)
             motion->reset();
         if (!hint->isVisible() || duration <= 0) {
@@ -314,7 +314,7 @@ private:
             auto *viewport = pane->viewport();
             outline = QRect(viewport->mapTo(content, QPoint()), viewport->size());
             caption = destination(direction > 0);
-            reducedMotion = hint->style()->styleHint(QStyle::SH_Widget_Animation_Duration, nullptr, hint) <= 0;
+            reducedMotion = !designFlag("animations") || hint->style()->styleHint(QStyle::SH_Widget_Animation_Duration, nullptr, hint) <= 0;
             if (!reducedMotion)
                 motion->capture(viewport, outline);
         } else if (y >= axisThreshold && y > x) {

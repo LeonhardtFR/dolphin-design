@@ -1,3 +1,58 @@
+// The native view remains responsible for file operations and their permissions.
+// If this Dolphin build cannot mirror the entire selection, keep its own search.
+struct DolphinSearchApi {
+    using Location = QUrl (*)(const void *);
+    using Items = KFileItemList (*)(const void *);
+    using Action = void (*)(void *);
+    using Select = void (*)(void *, const QList<QUrl> &);
+    using Current = void (*)(void *, const QUrl &);
+    const Location url = symbol<Location>("_ZNK11DolphinView3urlEv");
+    const Items items = symbol<Items>("_ZNK11DolphinView5itemsEv");
+    const Items selected = symbol<Items>("_ZNK11DolphinView13selectedItemsEv");
+    const Action clear = symbol<Action>("_ZN11DolphinView14clearSelectionEv");
+    const Select select = symbol<Select>("_ZN11DolphinView18markUrlsAsSelectedERK5QListI4QUrlE");
+    const Current current = symbol<Current>("_ZN11DolphinView16markUrlAsCurrentERK4QUrl");
+    const Action apply = symbol<Action>("_ZN11DolphinView15updateViewStateEv");
+    const Action notify = symbol<Action>("_ZN11DolphinView26emitSelectionChangedSignalEv");
+
+    bool available() const
+    {
+        return url && items && selected && clear && select && current && apply &&
+               symbol<void *>("_ZNK11DolphinView8isActiveEv");
+    }
+
+    bool mirror(QWidget *view, const QList<QUrl> &urls) const
+    {
+        const QSet<QUrl> wanted(urls.cbegin(), urls.cend());
+        const auto matches = [&] {
+            const auto actual = selected(view);
+            if (actual.size() != urls.size() || wanted.size() != urls.size())
+                return false;
+            QSet<QUrl> found;
+            found.reserve(actual.size());
+            for (const auto &file : actual)
+                found.insert(file.url());
+            return found == wanted;
+        };
+        if (matches())
+            return true;
+        clear(view);
+        select(view, urls);
+        current(view, urls.isEmpty() ? QUrl() : urls.first());
+        if (!urls.isEmpty())
+            apply(view);
+        const bool ok = matches();
+        if (!ok) {
+            // A file disappeared while the result list was being refreshed.
+            // Never run an operation on a subset or leave deferred selections.
+            clear(view);
+            select(view, {});
+            current(view, {});
+        }
+        return ok;
+    }
+};
+
 class DolphinSearchResults : public QAbstractListModel
 {
 public:
@@ -105,15 +160,9 @@ public:
     void setScope(const QUrl &scope) { base = scope; }
     void setQuery(const QString &term) { query = term; }
 
-    QModelIndex indexFor(const QUrl &url) const
+    QUrl urlAt(int row) const
     {
-        if (url.isValid()) {
-            for (int row = 0; row < visible.size(); ++row) {
-                if (items.at(visible.at(row)).url() == url)
-                    return index(row);
-            }
-        }
-        return {};
+        return items.at(visible.at(row)).url();
     }
 
 private:
@@ -330,7 +379,8 @@ protected:
 class DolphinSearchPanel : public QWidget
 {
 public:
-    explicit DolphinSearchPanel(QWidget *parent) : QWidget(parent), model(this)
+    DolphinSearchPanel(QWidget *parent, std::function<void()> changed)
+        : QWidget(parent), model(this), selectionUpdated(std::move(changed))
     {
         setObjectName(QStringLiteral("DolphinSearchPanel"));
         setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
@@ -372,13 +422,17 @@ public:
         list->setObjectName(QStringLiteral("DolphinSearchResults"));
         list->setUniformItemSizes(true);
         list->setMouseTracking(true);
-        list->setSelectionMode(QAbstractItemView::SingleSelection);
+        list->setSelectionMode(QAbstractItemView::ExtendedSelection);
         list->setModel(&model);
         list->setItemDelegate(new DolphinSearchRow(list));
         list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         list->setContextMenuPolicy(Qt::CustomContextMenu);
         list->setFrameShape(QFrame::NoFrame);
         column->addWidget(list, 1);
+        connect(list->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this] {
+            if (!restoring)
+                publishSelection();
+        });
         for (auto *box : {type, date, size}) {
             connect(box, qOverload<int>(&QComboBox::currentIndexChanged), this, [this] {
                 setResults(model.allItems(), complete);
@@ -414,31 +468,90 @@ public:
     QComboBox *scope;
     QListView *list;
 
+    const QList<QUrl> &selectedUrls() const { return selection; }
+
     QUrl selectedUrl() const
     {
-        const auto selected = list->selectionModel()->selectedIndexes();
-        return selected.isEmpty() ? QUrl() : selected.first().data(DolphinSearchResults::Url).toUrl();
+        return selection.size() == 1 ? selection.first() : QUrl();
+    }
+
+    void selectVisible(bool invert)
+    {
+        if (model.rowCount() == 0)
+            return;
+        const QItemSelection all(model.index(0), model.index(model.rowCount() - 1));
+        list->selectionModel()->select(all, invert ? QItemSelectionModel::Toggle : QItemSelectionModel::ClearAndSelect);
     }
 
     void setResults(KFileItemList items, bool finished)
     {
-        const auto selected = selectedUrl();
+        // A model reset clears the Qt selection silently. Restore by URL, not
+        // by row, and notify Dolphin once even if the last match was filtered out.
+        const auto current = list->currentIndex().data(DolphinSearchResults::Url).toUrl();
+        const QSet<QUrl> keep(selection.cbegin(), selection.cend());
         complete = finished;
         updateChips();
-        model.setItems(std::move(items), type->currentIndex(), date->currentIndex(), size->currentIndex());
+        {
+            const QScopedValueRollback guard(restoring, true);
+            model.setItems(std::move(items), type->currentIndex(), date->currentIndex(), size->currentIndex());
+            restoreSelection(keep, current);
+        }
         folderName = model.commonParent.isEmpty() ? QString() :
             model.index(0).data(DolphinSearchResults::DisplayPath).toString();
         updateCommonPath();
         commonPath->setToolTip(model.commonParent.toDisplayString(QUrl::PreferLocalFile));
         count->setToolTip(commonPath->toolTip());
-        const auto index = model.indexFor(selected);
-        if (index.isValid()) {
-            list->setCurrentIndex(index);
-            list->selectionModel()->select(index, QItemSelectionModel::ClearAndSelect);
+        publishSelection();
+    }
+
+private:
+    DolphinSearchResults model;
+    std::function<void()> selectionUpdated;
+    QList<QUrl> selection;
+    bool restoring = false;
+
+    void restoreSelection(const QSet<QUrl> &keep, const QUrl &current)
+    {
+        if (keep.isEmpty() && !current.isValid())
+            return;
+        QItemSelection ranges;
+        QModelIndex cursor;
+        int first = -1;
+        for (int i = 0; i < model.rowCount(); ++i) {
+            const auto url = model.urlAt(i);
+            if (url == current)
+                cursor = model.index(i);
+            if (keep.contains(url)) {
+                if (first < 0)
+                    first = i;
+            } else if (first >= 0) {
+                ranges.select(model.index(first), model.index(i - 1));
+                first = -1;
+            }
         }
+        if (first >= 0)
+            ranges.select(model.index(first), model.index(model.rowCount() - 1));
+        if (!ranges.isEmpty()) {
+            list->selectionModel()->select(ranges, QItemSelectionModel::ClearAndSelect);
+            if (!cursor.isValid())
+                cursor = ranges.first().topLeft();
+        }
+        if (cursor.isValid())
+            list->selectionModel()->setCurrentIndex(cursor, QItemSelectionModel::NoUpdate);
+    }
+
+    void publishSelection()
+    {
+        selection.clear();
+        const auto indexes = list->selectionModel()->selectedIndexes();
+        selection.reserve(indexes.size());
+        for (const auto &index : indexes)
+            selection.append(model.urlAt(index.row()));
         const int rows = model.rowCount();
         const int total = model.allItems().size();
-        if (!finished) {
+        if (!selection.isEmpty()) {
+            count->setText(label("%1 selected").arg(selection.size()));
+        } else if (!complete) {
             count->setText(label("Searching…"));
         } else if (rows == 0) {
             count->setText(label("No results"));
@@ -447,6 +560,7 @@ public:
         } else {
             count->setText(rows == 1 ? label("1 result") : label("%1 results").arg(rows));
         }
+        selectionUpdated();
     }
 
 protected:
@@ -465,7 +579,6 @@ protected:
     }
 
 private:
-    DolphinSearchResults model;
     QGridLayout *filters;
     QToolButton *clear = nullptr;
     DolphinElidedLabel *commonPath;

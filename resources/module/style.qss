@@ -722,14 +722,15 @@ QToolButton#DolphinComputerPlace[dolphinKeyboardFocus="true"]:focus,
 QToolButton#DolphinComputerRail[dolphinKeyboardFocus="true"]:focus { border-color: palette(link); }
 QFrame#DolphinComputerView, QWidget#DolphinComputerPage,
 QWidget#DolphinComputerPage > QWidget { background: palette(base); border: 0; }
-QLabel#DolphinComputerTotal, QLabel#DolphinComputerHeading, QLabel#DolphinComputerTitle {
+QLabel#DolphinComputerName {
     background: transparent;
     color: palette(window-text);
     font-weight: 600;
 }
 QLabel#DolphinComputerHeading { padding-left: 4px; }
-QFrame#DolphinComputerRule { background: palette(mid); border: 0; }
-QLabel#DolphinComputerCount, QLabel#DolphinComputerPercent,
+QFrame#DolphinComputerRule { background: palette(button); border: 0; }
+QLabel#DolphinComputerTotal, QLabel#DolphinComputerCount, QLabel#DolphinComputerPercent,
+QLabel#DolphinComputerDevice, QLabel#DolphinComputerUnmounted,
 QLabel#DolphinComputerFree, QLabel#DolphinComputerDescription {
     background: transparent;
     color: palette(placeholder-text);
@@ -751,7 +752,7 @@ QPushButton#DolphinComputerCard[dolphinKeyboardFocus="true"]:focus { border-colo
 QToolButton#DolphinComputerOptions {
     border: 1px solid transparent;
     border-radius: 8px;
-    background: palette(button);
+    background: transparent;
 }
 QToolButton#DolphinComputerOptions:hover,
 QToolButton#DolphinComputerOptions:pressed { color: palette(highlighted-text); background: palette(highlight); }
@@ -1034,3 +1035,109 @@ QWidget#DolphinSortOrder > QToolButton {
 QWidget#DolphinSortOrder > QToolButton:hover { background: palette(button); }
 QWidget#DolphinSortOrder > QToolButton:checked { background: palette(highlight); color: palette(highlighted-text); }
 QWidget#DolphinSortOrder > QToolButton:focus { border-color: palette(link); }
+
+/* Vertical spacing comes from the toolbar layout, including at 125% scale. */
+KToolBar#mainToolBar, QToolBar#DolphinCommands, QToolBar#DolphinTabBand {
+    padding-top: 0;
+    padding-bottom: 0;
+}
+QWidget#DolphinPreviewHandle:focus {
+    background: palette(link);
+    border-radius: 3px;
+}
+QFrame#DesignFeatures {
+    background: palette(base);
+    border-radius: 9px;
+}
+QFrame#DesignFeatures QCheckBox { spacing: 7px; padding: 2px; }
+QDialog#DolphinDesignSettings QComboBox,
+QDialog#DolphinDesignSettings QSpinBox { min-height: 26px; }
+QDialog#DolphinDesignSettings QPushButton { min-height: 23px; }
+QDialog#DolphinQuickLook QPlainTextEdit { border: 0; padding: 8px; }
+/* QToolBarLayout reserves the largest padding on both axes. Keep this
+   smaller than the vertical space left by the narrowest toolbar. */
+KToolBar#mainToolBar, QToolBar#DolphinCommands { padding: 2px; }
+
+/* This PC uses the tab and navigation rows only. */
+QToolBar#DolphinTabBand QLineEdit#DolphinComputerFilter {
+    background: palette(window);
+    color: palette(text);
+    selection-background-color: palette(highlight);
+    selection-color: palette(highlighted-text);
+    placeholder-text-color: palette(placeholder-text);
+    border: 1px solid palette(midlight);
+    border-radius: 7px;
+    padding: 1px 5px;
+}
+QToolBar#DolphinTabBand QLineEdit#DolphinComputerFilter:focus { border-color: palette(link); }
+QToolBar#DolphinTabBand QToolButton#DolphinAllTabs[computerMode="true"] {
+    background: transparent;
+    color: palette(window-text);
+}
+QToolBar#DolphinTabBand QToolButton#DolphinAllTabs[computerMode="true"]:hover { background: palette(button); }
+KToolBar#mainToolBar[computerMode="true"] {
+    background: palette(base);
+    border-top: 1px solid palette(button);
+    border-bottom: 1px solid palette(button);
+}
+QWidget#DolphinComputerTrail, QWidget#DolphinFileArea[computerMode="true"] {
+    background: palette(base);
+}
+QWidget#DolphinComputerTools > QToolButton {
+    background: transparent;
+    color: palette(window-text);
+    border-radius: 6px;
+    border: 1px solid transparent;
+    padding: 3px;
+    min-height: 20px;
+}
+QWidget#DolphinComputerTools > QToolButton:hover { background: palette(button); }
+QWidget#DolphinComputerTools > QToolButton:checked {
+    background: palette(highlight);
+    color: palette(highlighted-text);
+}
+QWidget#DolphinComputerTools > QToolButton#DolphinComputerMore::menu-indicator { image: none; width: 0; }
+QWidget#DolphinComputerTools > QToolButton#DolphinComputerSort { padding-right: 13px; }
+QWidget#DolphinComputerTools > QToolButton#DolphinComputerSort::menu-indicator {
+    subcontrol-origin: padding;
+    subcontrol-position: center right;
+    width: 10px;
+    height: 10px;
+    right: 2px;
+}
+QLabel#DolphinComputerUnmounted { font-style: italic; }
+QToolButton#DolphinComputerMount, QToolButton#DolphinComputerEject {
+    padding: 0;
+    background: transparent;
+    color: palette(window-text);
+    border: 1px solid palette(placeholder-text);
+    border-radius: 6px;
+}
+QToolButton#DolphinComputerMount:enabled:hover, QToolButton#DolphinComputerEject:enabled:hover {
+    background: palette(highlight);
+    color: palette(highlighted-text);
+}
+QWidget#DolphinComputerTools > QToolButton[dolphinKeyboardFocus="true"]:focus,
+QToolButton#DolphinComputerMount[dolphinKeyboardFocus="true"]:focus,
+QToolButton#DolphinComputerEject[dolphinKeyboardFocus="true"]:focus { border-color: palette(link); }
+
+/* When toolbars are shared, This PC occupies the folder search slot. */
+KToolBar#mainToolBar QLineEdit#DolphinComputerFilter {
+    color: palette(text);
+    selection-background-color: palette(highlight);
+    selection-color: palette(highlighted-text);
+    placeholder-text-color: palette(placeholder-text);
+    background: palette(base);
+    border: 1px solid palette(mid);
+    padding: 1px 6px;
+    min-height: 32px;
+    max-height: 32px;
+    border-radius: 10px;
+}
+KToolBar#mainToolBar QLineEdit#DolphinComputerFilter:focus { border-color: palette(link); }
+KToolBar#mainToolBar[computerMode="false"] QWidget#DolphinComputerTrail {
+    background: transparent;
+}
+KToolBar#mainToolBar[computerMode="false"] QWidget#DolphinComputerTrail QFrame#DolphinComputerRule {
+    background: transparent;
+}

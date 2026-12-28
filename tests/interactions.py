@@ -1,0 +1,30 @@
+"""Offscreen interaction test in an empty session. No access to live Dolphin."""
+
+from pathlib import Path
+import os
+import sys
+import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import preview
+
+
+def main():
+    module, driver = map(Path, sys.argv[1:])
+    with tempfile.TemporaryDirectory(prefix="dolphin-design-qa-") as directory:
+        home = Path(directory)
+        env = preview.make_profile(home)
+        env.update(QT_QPA_PLATFORM="offscreen", XDG_RUNTIME_DIR=directory, DOLPHIN_DESIGN_QA=directory,
+                   DOLPHIN_DESIGN_LANGUAGE="en", LC_ALL="C", LANGUAGE="en")
+        files = preview.samples(home)
+        for i in range(4):
+            path = home / f"Album {i}"
+            path.mkdir()
+            files.insert(0, path)
+        code = preview.start(home, module, env, files, driver=driver)
+        if code or not (home / ".success").is_file():
+            raise SystemExit(f"Interaction test failed (Dolphin status {code})")
+
+
+if __name__ == "__main__":
+    main()

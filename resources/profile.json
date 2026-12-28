@@ -106,34 +106,6 @@
       ],
       "key": "ToolButtonStyle",
       "value": "IconOnly"
-    },
-    {
-      "groups": [
-        "General"
-      ],
-      "key": "HomeUrl",
-      "value": "{home}"
-    },
-    {
-      "groups": [
-        "General"
-      ],
-      "key": "ModifiedStartupSettings",
-      "value": "true"
-    },
-    {
-      "groups": [
-        "General"
-      ],
-      "key": "RememberOpenedTabs",
-      "value": "false"
-    },
-    {
-      "groups": [
-        "General"
-      ],
-      "key": "ConfirmClosingMultipleTabs",
-      "value": "false"
     }
   ]
 }

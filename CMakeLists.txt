@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(DolphinDesign VERSION 1.4.0 LANGUAGES C CXX)
+project(DolphinDesign VERSION 2.2.1 LANGUAGES C CXX)
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
     message(FATAL_ERROR "Dolphin Design requires Linux and a native installation of Dolphin.")
@@ -47,6 +47,24 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
+    # Separate test driver, never staged with the user-facing modules.
+    add_library(design-interactions MODULE tests/interactions.cpp)
+    target_include_directories(design-interactions PRIVATE $<TARGET_PROPERTY:layout,INCLUDE_DIRECTORIES>)
+    target_link_libraries(design-interactions PRIVATE $<TARGET_PROPERTY:layout,LINK_LIBRARIES>)
+    foreach(suite IN ITEMS tab-state drives)
+        add_executable(test-${suite} tests/${suite}.cpp)
+        target_include_directories(test-${suite} PRIVATE $<TARGET_PROPERTY:layout,INCLUDE_DIRECTORIES>)
+        target_link_libraries(test-${suite} PRIVATE $<TARGET_PROPERTY:layout,LINK_LIBRARIES>)
+        add_test(NAME ${suite} COMMAND test-${suite})
+        set_tests_properties(${suite} PROPERTIES TIMEOUT 20)
+    endforeach()
+    add_test(NAME interactions COMMAND "${Python3_EXECUTABLE}" -B tests/interactions.py
+        "$<TARGET_FILE_DIR:layout>" "$<TARGET_FILE:design-interactions>" WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    add_test(NAME network COMMAND "${Python3_EXECUTABLE}" -B tests/network.py
+        "$<TARGET_FILE_DIR:layout>" "$<TARGET_FILE:design-interactions>" WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    add_test(NAME sessions COMMAND "${Python3_EXECUTABLE}" -B tests/sessions.py
+        "$<TARGET_FILE_DIR:layout>" "$<TARGET_FILE:design-interactions>" WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    set_tests_properties(interactions network sessions PROPERTIES TIMEOUT 40)
     add_test(NAME regression COMMAND "${Python3_EXECUTABLE}" -B -m unittest discover -s tests -v
         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
     add_test(NAME dolphin-smoke COMMAND "${Python3_EXECUTABLE}" -B resources/module/runtime.py

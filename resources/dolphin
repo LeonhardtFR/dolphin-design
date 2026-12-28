@@ -1,4 +1,8 @@
 #!/bin/sh
+# Recovery must work even when Python or a module fails to load.
+if [ -e "${XDG_CONFIG_HOME:-"$HOME/.config"}/dolphin-design-safe-mode" ]; then
+    exec /usr/bin/dolphin "$@"
+fi
 module=${XDG_DATA_HOME:-"$HOME/.local/share"}/dolphin/appearance/design-installe
 if [ -r "$module/runtime.py" ] && command -v python3 >/dev/null; then
     exec python3 -I "$module/runtime.py" --launch "$@"

@@ -23,14 +23,13 @@ class PaletteTests(unittest.TestCase):
         return 0.2126 * r + 0.7152 * g + 0.0722 * b
 
     def test_text_contrast(self):
-        for theme in ("GraphiteV3", "Slate", "Porcelain"):
+        for theme in sorted(installer.PAYLOAD.glob("Dolphin*.colors")):
             palette = ConfigParser(interpolation=None)
-            palette.read(installer.PAYLOAD / f"Dolphin{theme}.colors", encoding="utf-8")
-            for surface in ("View", "Window", "Selection"):
+            palette.read(theme, encoding="utf-8")
+            for surface in ("View", "Window", "Selection", "Button", "Header", "Tooltip"):
                 colors = palette["Colors:" + surface]
                 background = self.luminance(colors["BackgroundNormal"])
-                roles = ("Normal",) if surface == "Selection" else ("Normal", "Inactive", "Link")
-                for role in roles:
+                for role in ("Normal", "Inactive", "Link"):
                     with self.subTest(theme=theme, surface=surface, role=role):
                         foreground = self.luminance(colors["Foreground" + role])
                         dark, light = sorted((background, foreground))
@@ -38,6 +37,11 @@ class PaletteTests(unittest.TestCase):
 
 
 class TranslationTests(unittest.TestCase):
+    def test_explorer_label(self):
+        for language, title in (("en", "Explorer 11"), ("fr", "Explorateur 11")):
+            with patch.dict(os.environ, {"DOLPHIN_DESIGN_LANGUAGE": language}):
+                self.assertEqual(installer.tr("Explorer 11"), title)
+
     def test_language_priority(self):
         for env, expected in [
             ({"LANG": "fr_FR.UTF-8"}, "fr"),
@@ -80,7 +84,8 @@ class UpdateTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.enterContext(patch.dict(os.environ, {"LD_LIBRARY_PATH": "", "XDG_CONFIG_HOME": str(self.root),
-                                                  "QT_STYLE_OVERRIDE": "", "UNION_STYLE_NAME": ""}))
+                                                 "QT_PLUGIN_PATH": str(self.root / "plugins"),
+                                                 "QT_STYLE_OVERRIDE": "", "UNION_STYLE_NAME": ""}))
         self.binary = self.root / "dolphin"
         self.lib = self.root / "libQt6Core.so.6"
         for name in (*runtime.MODULES, "style.qss", "runtime.py", "fr.json", self.binary, self.lib):
@@ -93,6 +98,8 @@ class UpdateTests(unittest.TestCase):
         with patch.object(runtime, "executable", return_value=self.binary):
             installer.write_json(self.root / "compatibility.json", runtime.manifest(self.root))
         self.check()
+        self.probe.assert_called_once()
+        self.probe.reset_mock()
         self.libs.reset_mock()
 
     def check(self):
@@ -135,6 +142,26 @@ class UpdateTests(unittest.TestCase):
         self.check()
         self.check()
         self.probe.assert_called_once()
+
+    def test_widget_style_update_probed_even_if_qt_unchanged(self):
+        plugin = self.root / "plugins/styles/UnionWidgetsStyle.so"
+        plugin.parent.mkdir(parents=True)
+        plugin.write_bytes(b"version 1")
+        self.check()
+        self.check()
+        plugin.write_bytes(b"updated version")
+        self.check()
+        self.check()
+        self.assertEqual(self.probe.call_count, 2)
+
+    def test_failed_forced_check_invalidates_old_success(self):
+        self.probe.side_effect = RuntimeError("failed")
+        with self.assertRaises(RuntimeError):
+            runtime.compatible(self.binary, self.root, force=True)
+        self.assertFalse(runtime.CACHE.exists())
+        with self.assertRaises(RuntimeError):
+            self.check()
+        self.assertEqual(self.probe.call_count, 2)
 
     def test_failed_probe_is_not_cached_as_success(self):
         self.lib.write_bytes(b"changed")

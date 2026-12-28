@@ -7,6 +7,15 @@
 #include <QApplication>
 #include <QCache>
 #include <QCheckBox>
+#include <QColorDialog>
+#include <QFormLayout>
+#include <QFontDatabase>
+#include <QGraphicsView>
+#include <QGroupBox>
+#include <QLockFile>
+#include <QPlainTextEdit>
+#include <QSaveFile>
+#include <QSpinBox>
 #include <QClipboard>
 #include <QComboBox>
 #include <QContextMenuEvent>
@@ -39,6 +48,7 @@
 #include <QIcon>
 #include <QImageReader>
 #include <QInputDialog>
+#include <QItemSelectionModel>
 #include <QLabel>
 #include <QKeyEvent>
 #include <QLineEdit>
@@ -62,6 +72,7 @@
 #include <QScreen>
 #include <QScopedValueRollback>
 #include <QSettings>
+#include <QSet>
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QSignalMapper>
@@ -99,6 +110,7 @@
 #include <QPdfView>
 #include <kfileitem.h>
 #include <kio/global.h>
+#include <kio/filesystemfreespacejob.h>
 #include <kio/listjob.h>
 #include <kio/statjob.h>
 #include <cstdlib>
@@ -153,6 +165,9 @@ constexpr int compactListWidth = 560;
 thread_local const CompactColumns *compactColumns = nullptr;
 
 
+#include "dolphin-preferences.h"
+#include "dolphin-explorer.h"
+static bool dolphinMotionEnabled(const QWidget *widget);
 #include "dolphin-elided-label.h"
 #include "dolphin-drives.h"
 #include "dolphin-computer.h"
@@ -168,6 +183,8 @@ static QIcon dolphinLocationIcon(const QUrl &url);
 #include "dolphin-search.h"
 #include "dolphin-sort.h"
 #include "dolphin-image-inspector.h"
+#include "dolphin-design-dialog.h"
+#include "dolphin-quick-look.h"
 
 // Paint outside the buttons whose style can mask a native focus indicator.
 // One transparent window child preserves both toolbar geometry and hit areas.
@@ -294,7 +311,7 @@ private:
 // interactive, without taking or retaining a screenshot of the old folder.
 static bool dolphinMotionEnabled(const QWidget *widget)
 {
-    if (!widget->isVisible() || widget->window()->isMinimized() ||
+    if (!designFlag("animations") || !widget->isVisible() || widget->window()->isMinimized() ||
         widget->style()->styleHint(QStyle::SH_Widget_Animation_Duration, nullptr, widget) <= 0)
         return false;
     // Some styles report their default duration even with KDE animations off.
@@ -374,9 +391,29 @@ public:
         connect(&searchRefresh, &QTimer::timeout, this, [this] { updateSearchResults(); });
         setupTabs();
         setupCommandBar();
+        // Some releases create the Places model in the first showEvent.
+        // Leave the native dock intact until it can actually be shared.
+        if (places)
+            places->installEventFilter(this);
         setupFavorites();
         setupPreview();
         setupSelection();
+        new DolphinQuickLookKeys(window, [this](QWidget *focus) -> QUrl {
+            if (inComputer)
+                return {};
+            if (inSearch && searchPanel && (focus == searchPanel->list || searchPanel->list->isAncestorOf(focus)))
+                return searchPanel->selectedUrl();
+            auto *view = activeFileView();
+            if (!view || !view->isAncestorOf(focus))
+                return {};
+            for (auto *parent = focus; parent && parent != view; parent = parent->parentWidget()) {
+                if (parent->inherits("KItemListContainer")) {
+                    static const auto count = symbol<int (*)(const void *)>("_ZNK11DolphinView18selectedItemsCountEv");
+                    return singleSelection(view, count ? count(view) : 0);
+                }
+            }
+            return {};
+        });
         if (tabs && fileFrame) {
             connect(tabs, &QTabWidget::currentChanged, this, [this](int index) {
                 if (index < 0 || !fileFrame || !tabs || tabs->count() < 2 || !dolphinMotionEnabled(fileFrame))
@@ -392,12 +429,53 @@ public:
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override
     {
+        if (watched == places && !sidebar && event->type() == QEvent::Show)
+            refresh.start();
+        if (watched == window && (event->type() == QEvent::PaletteChange ||
+                (event->type() == QEvent::LayoutRequest && sharedChrome != unifiedNavigation())))
+            refresh.start();
         if (watched == window && resizeEdges[0] &&
             (event->type() == QEvent::WindowStateChange || event->type() == QEvent::PaletteChange))
             syncWindowChrome();
-        if (watched == nativeFind && event->type() == QEvent::Shortcut && searchInput) {
+        if (watched == nativePaste && event->type() == QEvent::Shortcut &&
+            (inComputer || currentLocation() == dolphinComputerUrl()))
+            return true;
+        if (inSearch && searchPanel && event->type() == QEvent::Shortcut &&
+            (watched == nativeSelectAll || watched == nativeInvert) &&
+            !qobject_cast<QLineEdit *>(QApplication::focusWidget())) {
+            searchPanel->selectVisible(watched == nativeInvert);
+            return true;
+        }
+        // Drive cards have their own view. Do not silently change the hidden folder.
+        if (inComputer && event->type() == QEvent::Shortcut &&
+            (watched == nativeGrid || watched == nativeDetails || watched == nativeCompact)) {
+            if (watched != nativeCompact)
+                chooseView(watched == nativeDetails);
+            return true;
+        }
+        if (watched == nativeFind && event->type() == QEvent::Shortcut && searchInput && (customSearch || inComputer)) {
             focusSearch();
             return true;
+        }
+        if (watched == computerFilter && event->type() == QEvent::KeyPress &&
+            static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape) {
+            const bool dismiss = computerFilter->text().isEmpty() || (sharedChrome && window->width() < 690);
+            computerFilter->clear();
+            if (dismiss && computerView) {
+                searchExpanded = false;
+                computerView->setFocus(Qt::ShortcutFocusReason);
+                refresh.start();
+            }
+            return true;
+        }
+        if ((watched == searchInput || watched == computerFilter) && event->type() == QEvent::FocusOut) {
+            // Give the paths back to the panes after a click or Tab, without
+            // discarding a draft when the user returns with the Find shortcut.
+            const auto reason = static_cast<QFocusEvent *>(event)->reason();
+            if (watched == searchInput && locationReplacedBySearch && !inSearch &&
+                (reason == Qt::MouseFocusReason || reason == Qt::TabFocusReason || reason == Qt::BacktabFocusReason))
+                searchExpanded = false;
+            refresh.start();
         }
         if (watched == searchInput && event->type() == QEvent::KeyPress &&
             static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape) {
@@ -422,6 +500,16 @@ protected:
             }
         }
         if (watched == previewHandle && compactPreview) {
+            if (event->type() == QEvent::KeyPress) {
+                const auto key = static_cast<QKeyEvent *>(event)->key();
+                if (key == Qt::Key_Up || key == Qt::Key_Down) {
+                    const int height = previewDock->height();
+                    enlargePreview->setChecked(false);
+                    compactHeight = qMax(122, height + (key == Qt::Key_Up ? 24 : -24));
+                    window->resizeDocks({previewDock}, {compactPreviewHeight()}, Qt::Vertical);
+                    return true;
+                }
+            }
             if (event->type() == QEvent::MouseButtonPress) {
                 const auto *mouse = static_cast<QMouseEvent *>(event);
                 if (mouse->button() == Qt::LeftButton) {
@@ -464,9 +552,12 @@ private:
     QTimer searchRefresh;
     QSignalMapper loadingStarted;
     QSignalMapper loadingFinished;
+    QSignalMapper nativeSearchChanges;
     QPointer<QToolBar> toolbar;
     QPointer<QToolBar> commands;
     QPointer<QSplitter> navigatorSplit;
+    QPointer<QAction> navigatorPlacement;
+    bool locationReplacedBySearch = false;
     QPointer<QObject> collection;
     QPointer<QTabWidget> tabs;
     QPointer<QToolBar> tabBand;
@@ -505,21 +596,46 @@ private:
     QPointer<QToolButton> enlargePreview;
     bool searchExpanded = false;
     QPointer<QSlider> zoom;
-    QPointer<QAction> nativeFind;
+    QPointer<QAction> nativeFind, nativeGrid, nativeDetails, nativeCompact;
+    QList<QPointer<QAction>> suspendedSplitActions;
+    QPointer<QAction> nativeSelectAll;
+    QPointer<QAction> nativeInvert;
+    QPointer<QAction> nativePaste;
+    bool pasteWasEnabled = false;
+    struct ComputerAction {
+        QPointer<QAction> action;
+        bool enabled;
+    };
+    QList<ComputerAction> computerActions;
     QPointer<QLineEdit> searchInput;
     QPointer<QWidget> nativeArea;
     QPointer<DolphinSearchPanel> searchPanel;
     QStackedLayout *contentStack = nullptr;
-    QUrl selectedSearchUrl;
+    const DolphinSearchApi searchApi;
+    const bool customSearch = designFlag("search") && searchApi.available();
+    bool syncingSearch = false;
     QUrl observedSearchUrl;
     QPointer<QWidget> observedSearchView;
     bool inSearch = false;
     bool inComputer = false;
     bool restoreComputerPreview = false;
     QPointer<DolphinComputerView> computerView;
-    QPointer<QLabel> computerCount;
-    QPointer<QAction> computerCountPlacement;
-    QPointer<QAction> commandGap;
+    QPointer<QLineEdit> computerFilter;
+    QPointer<QToolButton> computerSort;
+    QPointer<QToolButton> driveGrid, driveList;
+    QPointer<QMenu> folderSortMenu;
+    QPointer<QWidget> navigationFilterHost;
+    QPointer<QAction> navigationFilterPlacement;
+    QPointer<QHBoxLayout> titleRow;
+    QPointer<QToolButton> footerGrid, footerList;
+    QList<QAction *> explorerEdits;
+    std::optional<bool> renderedComputer;
+    bool sharedChrome = false;
+    bool explorer = false;
+    QPointer<QAction> computerTools;
+    int driveCount = 0;
+    int visibleDrives = 0;
+    QString driveSummary;
     QPointer<KFilePlacesView> places;
     QPointer<QDockWidget> placesDock;
     QPointer<DolphinSidebar> sidebar;
@@ -530,14 +646,14 @@ private:
     QPointer<QWidget> previewMetadata;
     QPointer<QToolButton> previewDetails;
     QPointer<QAction> previewAction;
-    QPointer<QAction> splitAction;
+    QPointer<QAction> splitAction, splitShortcut;
     QPointer<QToolButton> gridButton;
     QPointer<QToolButton> listButton;
     QPointer<QToolButton> previewOpen;
     QPointer<QToolButton> previewShow;
     QPointer<QToolButton> previewMore;
     QPointer<DolphinImageInspector> imagePreview;
-    QPointer<QLabel> imageCaption;
+    QPointer<DolphinImageCaption> imageCaption;
     QPointer<DolphinPdfPreview> pdfPreview;
     QPointer<DolphinPdfTitle> pdfTitle;
     QPointer<QLabel> pdfBadge;
@@ -625,9 +741,10 @@ private:
         return false;
     }
 
+    template<class Button = QToolButton>
     QToolButton *iconButton(QWidget *parent, const char *name, const char *icon, const char *title)
     {
-        auto *button = new QToolButton(parent);
+        auto *button = new Button(parent);
         button->setObjectName(QString::fromLatin1(name));
         button->setIcon(QIcon::fromTheme(QString::fromLatin1(icon)));
         button->setIconSize(QSize(16, 16));
@@ -711,6 +828,21 @@ private:
         window->setWindowFlag(Qt::FramelessWindowHint, true);
         auto *drag = new DolphinTitleDragArea(header, window, [this] { toggleWindowSize(); });
         row->addWidget(drag, 1);
+        computerFilter = new QLineEdit(header);
+        computerFilter->setObjectName(QStringLiteral("DolphinComputerFilter"));
+        computerFilter->setPlaceholderText(label("Filter drives"));
+        computerFilter->setAccessibleName(computerFilter->placeholderText());
+        computerFilter->addAction(QIcon::fromTheme(QStringLiteral("system-search-symbolic")), QLineEdit::LeadingPosition);
+        computerFilter->setClearButtonEnabled(true);
+        computerFilter->setMaxLength(256);
+        computerFilter->installEventFilter(this);
+        computerFilter->hide();
+        connect(computerFilter, &QLineEdit::textChanged, this, [this](const QString &text) {
+            if (computerView)
+                computerView->setFilter(text);
+        });
+        titleRow = row;
+        row->addWidget(computerFilter);
         minimizeButton = iconButton(header, "DolphinWindowMinimize", "window-minimize", "Minimize window");
         maximizeButton = iconButton(header, "DolphinWindowMaximize", "window-maximize", "Maximize window");
         closeWindowButton = iconButton(header, "DolphinWindowClose", "window-close", "Close window");
@@ -737,8 +869,20 @@ private:
 
     void focusSearch()
     {
-        if (inComputer)
+        if (inComputer && computerFilter) {
+            if (sharedChrome) {
+                searchExpanded = true;
+                updateNavigation();
+            }
+            computerFilter->setFocus(Qt::ShortcutFocusReason);
+            computerFilter->selectAll();
             return;
+        }
+        if (!customSearch) {
+            if (nativeFind)
+                nativeFind->trigger();
+            return;
+        }
         searchExpanded = true;
         updateNavigation();
         searchInput->setFocus(Qt::ShortcutFocusReason);
@@ -769,7 +913,23 @@ private:
             }
         }
         const bool narrow = window->width() < 690;
-        const bool inlineSearch = !inComputer && (!narrow || searchExpanded || inSearch);
+        // A click in a wide field bypasses focusSearch(). Keep the same editor
+        // and its draft through a resize, even while the window loses activation.
+        const auto *editor = inComputer ? computerFilter.data() : searchInput.data();
+        const bool editing = editor && (window->focusWidget() == editor || !editor->text().isEmpty());
+        const bool expanded = searchExpanded || editing;
+        // The two native paths plus the editor cannot fit on a narrow split.
+        // Temporarily give the paths' slot to the active editor. Keep a draft
+        // without hiding navigation when focus has moved to the other pane.
+        const bool tightSplit = narrow && splitVisible() && navigatorPlacement;
+        const bool showDraft = editing && (!tightSplit || window->focusWidget() == editor);
+        const bool inlineSearch = customSearch && !inComputer && (!narrow || searchExpanded || showDraft || inSearch);
+        const bool replacePaths = tightSplit && inlineSearch;
+        if (replacePaths != locationReplacedBySearch) {
+            locationReplacedBySearch = replacePaths;
+            if (navigatorPlacement)
+                navigatorPlacement->setVisible(!replacePaths);
+        }
         const auto *extraPath = navigatorSplit && navigatorSplit->count() > 1 ? navigatorSplit->widget(1) : nullptr;
         const bool labelSearch = narrow && window->width() >= 560 && (!extraPath || extraPath->isHidden());
         const auto searchStyle = labelSearch ? Qt::ToolButtonTextBesideIcon : Qt::ToolButtonIconOnly;
@@ -779,16 +939,50 @@ private:
                                               : navigationFieldHeight;
         if (searchShortcut->width() != shortcutWidth)
             searchShortcut->setFixedWidth(shortcutWidth);
-        const int width = narrow ? qBound(108, window->width() * 3 / 8 + 6, 225) :
-            qBound(175, window->width() / 5, 230);
-        if (searchInput->minimumWidth() != width)
+        const int width = replacePaths ? qMax(108, window->width() - 150) :
+            narrow ? qBound(108, window->width() * 3 / 8 + 6, 225) :
+            explorer ? qBound(190, window->width() / 4, 310) : qBound(175, window->width() / 5, 230);
+        const bool driveField = sharedChrome && inComputer && (!narrow || expanded);
+        if (sharedChrome && computerFilter) {
+            if (navigationFilterHost->minimumWidth() != width)
+                navigationFilterHost->setFixedWidth(width);
+            if (computerFilter->minimumWidth() != width)
+                computerFilter->setFixedWidth(width);
+            const auto full = computerFilter->accessibleName();
+            computerFilter->setPlaceholderText(width < computerFilter->fontMetrics().horizontalAdvance(full) + 52 ?
+                                                label("Filter") : full);
+        }
+        if (explorer && !inComputer) {
+            const auto url = currentLocation();
+            const auto folder = (inSearch ? searchBase(url) : url).fileName();
+            const auto hint = folder.isEmpty() ? label("Find") : label("Search in %1").arg(folder);
+            searchInput->setPlaceholderText(searchInput->fontMetrics().elidedText(hint, Qt::ElideMiddle, width - 46));
+        } else if (searchInput->placeholderText() != label("Find")) {
+            searchInput->setPlaceholderText(label("Find"));
+        }
+        // A fixed width from the previous resize can overflow before this
+        // deferred layout pass, which also takes focus away from the editor.
+        if (replacePaths) {
+            if (searchInput->minimumWidth() != 108)
+                searchInput->setMinimumWidth(108);
+            if (searchInput->maximumWidth() != QWIDGETSIZE_MAX)
+                searchInput->setMaximumWidth(QWIDGETSIZE_MAX);
+        } else if (searchInput->minimumWidth() != width || searchInput->maximumWidth() != width) {
             searchInput->setFixedWidth(width);
+        }
         if (searchEditPlacement->isVisible() != inlineSearch)
             searchEditPlacement->setVisible(inlineSearch);
-        searchButtonPlacement->setVisible(!inlineSearch && !inComputer);
-        searchGapPlacement->setVisible(!inComputer);
+        navigationFilterPlacement->setVisible(driveField);
+        if (sharedChrome) {
+            const auto shortcut = inComputer ? label("Filter drives") : label("Find (Ctrl+F)");
+            searchShortcut->setAccessibleName(shortcut);
+            searchShortcut->setToolTip(shortcut);
+            searchShortcut->setText(inComputer ? label("Filter") : label("Find"));
+        }
+        searchButtonPlacement->setVisible(!inlineSearch && !driveField && (!inComputer || sharedChrome));
+        searchGapPlacement->setVisible(!inComputer || sharedChrome);
         if (searchClose)
-            searchClose->setVisible(searchExpanded || inSearch);
+            searchClose->setVisible(expanded || inSearch);
 
         auto *navigator = activeNavigator();
         if (!navigator)
@@ -814,13 +1008,15 @@ private:
         }
         const auto *secondary = navigatorSplit ? navigatorSplit->widget(1) : nullptr;
         const auto url = currentLocation();
-        const bool searching = url.scheme() == QLatin1String("filenamesearch");
+        const bool searching = customSearch && url.scheme() == QLatin1String("filenamesearch");
         static const auto editable = symbol<bool (*)(const void *)>("_ZNK13KUrlNavigator13isUrlEditableEv");
         static const auto badge = symbol<QWidget *(*)(const void *)>("_ZNK13KUrlNavigator11badgeWidgetEv");
         const auto *indicator = badge ? badge(navigator) : nullptr;
         locationTrail->sync(searching ? searchBase(url) : url,
                             (!secondary || secondary->isHidden() || inComputer) && editable && !editable(navigator) &&
                                 (!indicator || !indicator->isVisible() || searching || inComputer), searching || inComputer);
+        if (inComputer)
+            locationTrail->setDriveTotal(driveSummary);
     }
 
     void setupTabs()
@@ -838,7 +1034,8 @@ private:
         // Keep the bottom of the active tab flush with the navigation band.
         row->setContentsMargins(9, 9, 9, 0);
         row->setSpacing(4);
-        headerTabs = new DolphinHeaderTabs(header, tabs);
+        headerTabs = new DolphinHeaderTabs(header, tabs,
+            [this](const QUrl &url) { openUrl(url); }, [this] { refresh.start(); });
         headerTabs->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
         headerTabs->setFixedHeight(headerTabs->preferredHeight());
         row->addWidget(headerTabs, 0, Qt::AlignBottom);
@@ -871,53 +1068,62 @@ private:
     void syncHeaderTabs()
     {
         // The layout also reserves the system buttons and the minimum window drag area.
-        const int available = qMax(92, window->width() - 189);
-        headerTabs->sync(available, window->width() < 690);
+        const bool tabFilter = inComputer && !sharedChrome;
+        const int filterWidth = tabFilter ? qBound(96, window->width() / 4, 236) : 0;
+        if (tabFilter) {
+            if (computerFilter->width() != filterWidth)
+                computerFilter->setFixedWidth(filterWidth);
+            const auto full = computerFilter->accessibleName();
+            const bool shortPrompt = filterWidth < computerFilter->fontMetrics().horizontalAdvance(full) + 52;
+            const auto prompt = shortPrompt ? label("Filter") : full;
+            if (computerFilter->placeholderText() != prompt)
+                computerFilter->setPlaceholderText(prompt);
+        }
+        const int available = qMax(92, window->width() - 189 - (tabFilter ? filterWidth + 4 : 0));
+        headerTabs->sync(available, window->width() < 690, currentLocation());
         const int height = headerTabs->preferredHeight();
-        if (tabBand->minimumHeight() != height + 9) {
+        const int extra = designPreferences().value("padding").toInt();
+        const bool slim = designSlim(window);
+        const bool tight = sharedChrome || inComputer;
+        const int top = (slim ? 4 : tight ? 5 : 9) + extra;
+        if (tabFilter && computerFilter->height() != qMin(30, height - 4))
+            computerFilter->setFixedHeight(qMin(30, height - 4));
+        if (tabBand->minimumHeight() != height + top || headerTabs->height() != height) {
+            headerTabs->parentWidget()->layout()->setContentsMargins(9, top, 9, 0);
             headerTabs->setFixedHeight(height);
-            tabBand->setFixedHeight(height + 9);
+            tabBand->setFixedHeight(height + top);
         }
-        if (headerTabs->hasOverflow()) {
-            const int count = headerTabs->extraCount();
-            const auto description = label("All tabs (%1 hidden)").arg(count);
-            allTabsButton->setText(QStringLiteral("+%1").arg(count));
-            allTabsButton->setAccessibleName(description);
-            allTabsButton->setToolTip(description);
+        // QToolBarLayout uses its left margin to position the row vertically.
+        // Set all four edges together so the last pixels are never clipped.
+        for (auto *bar : {toolbar.data(), commands.data()}) {
+            if (!bar || !bar->layout())
+                continue;
+            const int inset = slim ? 2 : tight ? 3 : 7;
+            const QMargins margins(inset, inset, inset, inset);
+            if (bar->layout()->contentsMargins() != margins)
+                bar->layout()->setContentsMargins(margins);
         }
-        allTabsButton->setVisible(headerTabs->hasOverflow());
+        const int nav = navigationFieldHeight + (slim ? 6 : tight ? 8 : 16) + extra;
+        if (toolbar && toolbar->minimumHeight() != nav)
+            toolbar->setFixedHeight(nav);
+        const int actions = (slim ? 39 : sharedChrome ? 41 : 49) + extra;
+        if (commands && commands->minimumHeight() != actions)
+            commands->setFixedHeight(actions);
+        headerTabs->configureMenuButton(allTabsButton);
+        const int switchWidth = tight && allTabsButton->text().isEmpty() ? 28 : 52;
+        if (allTabsButton->width() != switchWidth)
+            allTabsButton->setFixedWidth(switchWidth);
         headerTabs->fitVisibleTabs();
     }
 
     void showAllTabs()
     {
-        if (!tabs || !headerTabs->hasOverflow())
+        if (!tabs || !headerTabs)
             return;
         auto *menu = allTabsMenu.data();
         auto *button = allTabsButton.data();
         menu->clear();
-        menu->addSection(label("Open tabs"));
-        QAction *current = nullptr;
-        for (int index = 0; index < tabs->count(); ++index) {
-            const QPointer<QWidget> page = tabs->widget(index);
-            auto *action = menu->addAction(headerTabs->tabIcon(index), headerTabs->tabText(index));
-            action->setToolTip(headerTabs->tabToolTip(index));
-            if (index == tabs->currentIndex()) {
-                action->setCheckable(true);
-                action->setChecked(true);
-                action->setIcon(QIcon::fromTheme(QStringLiteral("dialog-ok-apply-symbolic"), action->icon()));
-                auto font = menu->font();
-                font.setWeight(QFont::DemiBold);
-                action->setFont(font);
-                current = action;
-            }
-            connect(action, &QAction::triggered, menu, [this, page] {
-                if (tabs && page && tabs->indexOf(page) >= 0) {
-                    tabs->setCurrentWidget(page);
-                    syncHeaderTabs();
-                }
-            });
-        }
+        auto *current = headerTabs->fillMenu(menu);
         const int left = button->width() - qMax(menu->minimumWidth(), menu->sizeHint().width());
         menu->popup(button->mapToGlobal(QPoint(left, button->height() + 3)));
         menu->setActiveAction(current);
@@ -957,6 +1163,7 @@ private:
                 additional.append(action);
         }
         auto *location = toolbarAction("url_navigators");
+        navigatorPlacement = location;
         navigatorSplit = qobject_cast<QSplitter *>(toolbar->widgetForAction(location));
         if (navigatorSplit) {
             navigatorSplit->setFixedHeight(navigationFieldHeight);
@@ -986,7 +1193,7 @@ private:
         if (auto *create = nativeAction("new_menu")) {
             create->setIconText(label("New"));
             // Only hide our placement on This PC. The native action also lives in other menus.
-            createButton = new QToolButton(commands);
+            createButton = new ExplorerMenuButton(commands);
             createButton->setDefaultAction(create);
             createButton->setAutoRaise(true);
             createPlacement = commands->addWidget(createButton);
@@ -1021,21 +1228,29 @@ private:
                 clipboardPlacements.append(commands->addWidget(button));
             }
         }
+        for (auto *id : {"renamefile", "movetotrash"}) {
+            if (auto *action = nativeAction(id)) {
+                auto *button = new QToolButton(commands);
+                button->setObjectName(QStringLiteral("DolphinClipboard"));
+                button->setDefaultAction(action);
+                button->setAutoRaise(true);
+                button->setFixedSize(30, 30);
+                auto *slot = commands->addWidget(button);
+                slot->setVisible(false);
+                explorerEdits.append(slot);
+            }
+        }
         addDivider();
         if (auto *sort = nativeAction("sort")) {
-            sortButton = iconButton(commands, "DolphinSort", "view-sort-ascending-symbolic", "Sort");
+            sortButton = iconButton<ExplorerMenuButton>(commands, "DolphinSort", "view-sort-ascending-symbolic", "Sort");
             if (auto *menu = sort->menu()) {
                 menu->setProperty("dolphinSortMenu", true);
-                sortButton->setMenu(DolphinSortMenu::create(menu, sortButton));
+                folderSortMenu = DolphinSortMenu::create(menu, sortButton);
+                sortButton->setMenu(folderSortMenu);
             }
             sortButton->setPopupMode(QToolButton::InstantPopup);
             sortPlacement = commands->addWidget(sortButton);
         }
-        computerCount = new QLabel(commands);
-        computerCount->setObjectName(QStringLiteral("DolphinComputerTotal"));
-        computerCount->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-        computerCountPlacement = commands->addWidget(computerCount);
-        computerCountPlacement->setVisible(false);
         setupAppearanceMenu();
         for (auto *action : additional) {
             if (!commands->actions().contains(action))
@@ -1046,7 +1261,7 @@ private:
         auto *gap = new QWidget(commands);
         gap->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Ignored);
         gap->setMinimumWidth(0);
-        commandGap = commands->addWidget(gap);
+        commands->addWidget(gap);
         setupOverflowMenu();
 
         auto *searchGap = new QWidget(toolbar);
@@ -1066,6 +1281,12 @@ private:
         connect(searchClose, &QAction::triggered, this, [this] { leaveSearch(); });
         searchInput->installEventFilter(this);
         searchEditPlacement = toolbar->addWidget(searchInput);
+        // Keep a single drive filter (text, focus and signals) when changing theme.
+        navigationFilterHost = new QWidget(toolbar);
+        auto *hostLayout = new QHBoxLayout(navigationFilterHost);
+        hostLayout->setContentsMargins(0, 0, 0, 0);
+        navigationFilterPlacement = toolbar->addWidget(navigationFilterHost);
+        navigationFilterPlacement->setVisible(false);
         searchShortcut = iconButton(toolbar, "DolphinCompactSearch", "system-search-symbolic", "Find (Ctrl+F)");
         searchShortcut->setText(label("Find"));
         searchShortcut->setFixedSize(navigationFieldHeight, navigationFieldHeight);
@@ -1078,8 +1299,12 @@ private:
                 submitSearch();
         });
         nativeFind = nativeAction("edit_find");
-        if (nativeFind)
-            nativeFind->installEventFilter(this);
+        nativeGrid = nativeAction("icons");
+        nativeDetails = nativeAction("details");
+        nativeCompact = nativeAction("compact");
+        for (auto *action : {nativeFind.data(), nativeGrid.data(), nativeDetails.data(), nativeCompact.data()})
+            if (action)
+                action->installEventFilter(this);
     }
 
     void setupOverflowMenu()
@@ -1093,11 +1318,42 @@ private:
                     target->addAction(action);
             }
         };
+        // This PC is a dashboard. The backing directory must never become
+        // a silent target of file edits or shortcuts while it is hidden.
+        for (auto *name : {"create_dir", "new_menu", "edit_select_all", "invert_selection",
+                           "edit_cut", "edit_copy", "renamefile", "movetotrash", "deletefile"}) {
+            auto *action = nativeAction(name);
+            if (!action)
+                continue;
+            const auto index = computerActions.size();
+            computerActions.append({action, false});
+            connect(action, &QAction::enabledChanged, this, [this, action, index](bool enabled) {
+                if (inComputer && enabled) {
+                    refresh.start();
+                    computerActions[index].enabled = true;
+                    action->setEnabled(false);
+                }
+            });
+        }
         if (auto *paste = nativeAction("edit_paste")) {
+            nativePaste = paste;
+            paste->installEventFilter(this);
+            // Dolphin can re-enable Paste whenever the clipboard changes. Keep
+            // the actual action disabled, including in the native Edit menu.
+            connect(paste, &QAction::enabledChanged, this, [this](bool enabled) {
+                if (inComputer && enabled && nativePaste) {
+                    refresh.start();
+                    pasteWasEnabled = true;
+                    nativePaste->setEnabled(false);
+                }
+            });
             // The native action can carry the clipboard contents in its label.
             auto *shortcut = menu->addAction(paste->icon(), label("Paste"));
             const auto updatePaste = [paste, shortcut] { shortcut->setEnabled(paste->isEnabled()); };
-            connect(shortcut, &QAction::triggered, paste, &QAction::trigger);
+            connect(shortcut, &QAction::triggered, this, [this] {
+                if (nativePaste && !inComputer && currentLocation() != dolphinComputerUrl())
+                    nativePaste->trigger();
+            });
             connect(paste, &QAction::changed, shortcut, updatePaste);
             updatePaste();
         }
@@ -1118,6 +1374,64 @@ private:
         button->setMenu(menu);
         button->setPopupMode(QToolButton::InstantPopup);
         commandTail = commands->addWidget(button);
+        setupComputerTools(menu);
+    }
+
+    void setupComputerTools(QMenu *overflow)
+    {
+        auto *tools = new QWidget(toolbar);
+        tools->setObjectName(QStringLiteral("DolphinComputerTools"));
+        auto *row = new QHBoxLayout(tools);
+        row->setContentsMargins(0, 0, 4, 0);
+        row->setSpacing(4);
+        computerSort = iconButton(tools, "DolphinComputerSort", "view-sort-ascending-symbolic", "Sort");
+        computerSort->setPopupMode(QToolButton::InstantPopup);
+        auto *sort = new QMenu(computerSort);
+        auto *order = new QActionGroup(sort);
+        for (const auto &name : {label("Default order"), label("Name (A–Z)"), label("Name (Z–A)")}) {
+            auto *action = sort->addAction(name);
+            const int mode = order->actions().size();
+            action->setCheckable(true);
+            order->addAction(action);
+            action->setChecked(mode == 0);
+            connect(action, &QAction::triggered, this, [this, mode] {
+                if (computerView)
+                    computerView->setSortMode(mode);
+            });
+        }
+        computerSort->setMenu(sort);
+        row->addWidget(computerSort);
+        auto *divider = new QFrame(tools);
+        divider->setObjectName(QStringLiteral("DolphinComputerRule"));
+        divider->setFixedSize(1, 21);
+        row->addWidget(divider);
+        auto *grid = iconButton(tools, "DolphinComputerGrid", "view-grid-symbolic", "Grid");
+        auto *list = iconButton(tools, "DolphinComputerList", "application-menu-symbolic", "List");
+        for (auto *button : {grid, list}) {
+            button->setCheckable(true);
+            button->setAutoExclusive(true);
+            button->setFixedSize(34, 29);
+            row->addWidget(button);
+        }
+        driveGrid = grid;
+        driveList = list;
+        grid->setChecked(true);
+        connect(list, &QToolButton::toggled, this, [this](bool compact) {
+            if (computerView)
+                computerView->setListMode(compact);
+        });
+        auto *more = iconButton(tools, "DolphinComputerMore", "view-more-horizontal-symbolic", "More commands");
+        more->setFixedSize(31, 29);
+        auto *menu = new QMenu(more);
+        // Share the existing menus, including theme and recovery settings.
+        menu->addAction(appearanceButton->icon(), appearanceButton->text())->setMenu(appearanceButton->menu());
+        menu->addSeparator();
+        menu->addActions(overflow->actions());
+        more->setMenu(menu);
+        more->setPopupMode(QToolButton::InstantPopup);
+        row->addWidget(more);
+        computerTools = toolbar->addWidget(tools);
+        computerTools->setVisible(false);
     }
 
     int currentViewMode()
@@ -1134,9 +1448,97 @@ private:
             set(view, level);
     }
 
+    QUrl colorTarget()
+    {
+        if (inComputer)
+            return {};
+        auto *view = activeFileView();
+        static const auto selectedCount = symbol<int (*)(const void *)>("_ZNK11DolphinView18selectedItemsCountEv");
+        const int count = view && selectedCount ? selectedCount(view) : 0;
+        if (count > 1)
+            return {};
+        const auto choice = inSearch && searchPanel ? searchPanel->selectedUrl() : singleSelection(view, count);
+        if (choice.isValid())
+            return choice.isLocalFile() && QFileInfo(choice.toLocalFile()).isDir() ? choice : QUrl();
+        const auto here = currentLocation();
+        return here.isLocalFile() && here != dolphinComputerUrl() ? here : QUrl();
+    }
+
+    void addDesignActions(QMenu *menu)
+    {
+        auto *colors = menu->addMenu(QIcon::fromTheme(QStringLiteral("folder")), label("Folder color"));
+        colors->setObjectName(QStringLiteral("DolphinFolderColors"));
+        connect(menu, &QMenu::aboutToShow, this, [this, colors] {
+            colors->menuAction()->setVisible(designFlag("folderColors"));
+            colors->setEnabled(colorTarget().isLocalFile());
+        });
+        connect(colors, &QMenu::aboutToShow, this, [this, colors] {
+            colors->clear();
+            const auto target = colorTarget();
+            if (!target.isLocalFile())
+                return;
+            const auto path = QDir::cleanPath(target.toLocalFile());
+            auto title = QFontMetrics(colors->font()).elidedText(path, Qt::ElideMiddle, 300);
+            colors->addSection(title.replace("&", "&&"));
+            const auto current = designFolderColor(target);
+            const auto apply = [this, target](QColor color) {
+                if (!designSetFolderColor(target, color)) {
+                    QMessageBox::warning(window, label("Dolphin Design"), label("Could not save these preferences."));
+                    return;
+                }
+                if (favoriteRows)
+                    buildFavorites();
+                refresh.start();
+            };
+            const std::pair<const char *, const char *> swatches[] = {
+                {"Ocean", "#509cee"}, {"Lagoon", "#35b8ac"}, {"Meadow", "#77bf5f"},
+                {"Honey", "#f5b634"}, {"Coral", "#ef785d"}, {"Rose", "#e774a7"},
+                {"Iris", "#a484ec"}, {"Stone", "#8592a1"}};
+            for (const auto &[name, value] : swatches) {
+                const QColor color(value);
+                auto *choice = colors->addAction(designFolderIcon(color), label(name));
+                choice->setCheckable(true);
+                choice->setChecked(current == color);
+                connect(choice, &QAction::triggered, this, [apply, color] { apply(color); });
+            }
+            colors->addSeparator();
+            connect(colors->addAction(label("Custom color…")), &QAction::triggered, this, [this, current, apply] {
+                auto color = QColorDialog::getColor(current.isValid() ? current : window->palette().link().color(),
+                    window, label("Folder color"), QColorDialog::DontUseNativeDialog);
+                if (color.isValid())
+                    apply(color);
+            });
+            auto *remove = colors->addAction(label("Restore folder icon"));
+            remove->setEnabled(current.isValid());
+            connect(remove, &QAction::triggered, this, [apply] { apply({}); });
+        });
+        menu->addSeparator();
+        auto *settings = menu->addAction(QIcon::fromTheme(QStringLiteral("preferences-desktop-theme")),
+                                          label("Dolphin Design settings…"));
+        settings->setObjectName(QStringLiteral("DolphinDesignPreferences"));
+        connect(settings, &QAction::triggered, this, [this] {
+            auto *dialog = new DolphinDesignDialog(window);
+            dialog->setAttribute(Qt::WA_DeleteOnClose);
+            connect(dialog, &QDialog::accepted, this, [this] {
+                lastPreviewedUrl.clear();
+                if (favoriteRows)
+                    buildFavorites();
+                for (auto *top : QApplication::topLevelWidgets()) {
+                    if (top->inherits("DolphinMainWindow")) {
+                        QEvent change(QEvent::LayoutRequest);
+                        QApplication::sendEvent(top, &change);
+                        top->update();
+                    }
+                }
+                refresh.start();
+            });
+            dialog->open();
+        });
+    }
+
     void setupAppearanceMenu()
     {
-        appearanceButton = iconButton(commands, "DolphinAppearance", "view-grid-symbolic", "View");
+        appearanceButton = iconButton<ExplorerMenuButton>(commands, "DolphinAppearance", "view-grid-symbolic", "View");
         auto *menu = new QMenu(appearanceButton);
         menu->setObjectName(QStringLiteral("DolphinAppearanceMenu"));
         menu->addSection(label("Layout"));
@@ -1164,8 +1566,8 @@ private:
             button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
             row->addWidget(button);
         }
-        connect(gridButton, &QToolButton::clicked, this, [this, menu] { activate("icons"); menu->close(); refresh.start(); });
-        connect(listButton, &QToolButton::clicked, this, [this, menu] { activate("details"); menu->close(); refresh.start(); });
+        connect(gridButton, &QToolButton::clicked, this, [this, menu] { chooseView(false); menu->close(); });
+        connect(listButton, &QToolButton::clicked, this, [this, menu] { chooseView(true); menu->close(); });
         switchAction->setDefaultWidget(group);
         menu->addAction(switchAction);
 
@@ -1201,20 +1603,40 @@ private:
 
         menu->addSeparator();
         splitAction = nativeAction("split_view");
+        splitShortcut = nativeAction("split_view_menu");
         if (splitAction)
             menu->addAction(splitAction);
         if (auto *settings = nativeAction("view_settings"); settings && settings->menu())
             menu->addAction(label("View options"))->setMenu(settings->menu());
         addDolphinThemeMenu(menu);
+        addDesignActions(menu);
         connect(menu, &QMenu::aboutToShow, this, [this, menu] { updateAppearanceMenu(menu); });
         appearanceButton->setMenu(menu);
         appearanceButton->setPopupMode(QToolButton::InstantPopup);
         commands->addWidget(appearanceButton);
     }
 
+    void chooseView(bool details)
+    {
+        if (inComputer) {
+            // The compact toolbar is hidden in this layout. A hidden
+            // QWidgetAction disables its buttons, but their state stays live.
+            if (auto button = details ? driveList : driveGrid)
+                button->setChecked(true);
+        } else if (!inSearch) {
+            activate(details ? "details" : "icons");
+        }
+        refresh.start();
+    }
+
+    int displayedMode()
+    {
+        return inComputer && driveList ? (driveList->isChecked() ? 1 : 0) : currentViewMode();
+    }
+
     void updateAppearanceMenu(QMenu *menu)
     {
-        const int mode = currentViewMode();
+        const int mode = displayedMode();
         const bool inGrid = mode == 0 && !inSearch && !inComputer;
         gridButton->setChecked(mode == 0);
         listButton->setChecked(mode == 1);
@@ -1232,8 +1654,8 @@ private:
         } else if (inGrid) {
             menu->insertAction(detailDensity, galleryOptions);
         }
-        gridButton->setEnabled(!inSearch && !inComputer);
-        listButton->setEnabled(!inSearch && !inComputer);
+        gridButton->setEnabled(!inSearch && (!inComputer || sharedChrome));
+        listButton->setEnabled(!inSearch && (!inComputer || sharedChrome));
         if (inGrid) {
             static const auto level = symbol<int (*)(const void *)>("_ZNK11DolphinView9zoomLevelEv");
             if (const auto *view = activeFileView(); view && level) {
@@ -1256,7 +1678,7 @@ private:
         }
         for (auto *placement : {createPlacement.data(), sortPlacement.data(), previewPlacement.data()}) {
             if (placement)
-                placement->setVisible(!inComputer);
+                placement->setVisible(!inComputer || sharedChrome);
         }
         // Plasma may supply a separate, smaller toolbar font. Keep the KDE
         // text size while retaining each control's own font weight.
@@ -1271,36 +1693,50 @@ private:
         }
         // Keep text for the main actions before adding the optional clipboard group.
         const int width = window->width();
+        if (inComputer && computerSort) {
+            const auto style = width >= 620 ? Qt::ToolButtonTextBesideIcon : Qt::ToolButtonIconOnly;
+            if (computerSort->toolButtonStyle() != style)
+                computerSort->setToolButtonStyle(style);
+        }
         int labelled = 66; // outer margins and the overflow button
         for (auto *button : {createButton.data(), sortButton.data(), appearanceButton.data(), previewButton.data()}) {
-            if (button && (!inComputer || button == appearanceButton)) {
+            if (button && (sharedChrome || !inComputer || button == appearanceButton)) {
                 // KDE inserts mnemonic markers after the toolbar is visible.
                 // Counting those as text made the clipboard group disappear at 580 px.
                 const int caption = button->fontMetrics().size(Qt::TextSingleLine | Qt::TextShowMnemonic, button->text()).width();
                 labelled += caption + 49; // icon, padding and inter-button spacing
             }
         }
-        const auto style = width < labelled ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon;
+        const auto style = width < labelled + (explorer ? 30 : 0) ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon;
         for (auto *placement : std::as_const(clipboardPlacements))
-            placement->setVisible(!inComputer && width >= labelled + 130);
+            placement->setVisible((sharedChrome || !inComputer) && width >= labelled + (explorer ? 170 : 130));
+        for (auto *placement : std::as_const(explorerEdits))
+            placement->setVisible(explorer && width >= labelled + 250);
         for (auto *button : {createButton.data(), sortButton.data(), appearanceButton.data(), previewButton.data()}) {
             if (button && button->toolButtonStyle() != style)
                 button->setToolButtonStyle(style);
         }
         if (createButton && createButton->defaultAction()) {
             createButton->setEnabled(!inComputer && createButton->defaultAction()->isEnabled());
-            const auto ink = createButton->isEnabled() ? dolphinCommandInk(window->palette())
+            const auto ink = createButton->isEnabled() ?
+                (explorer ? window->palette().windowText().color() : dolphinCommandInk(window->palette()))
                 : window->palette().color(QPalette::Disabled, QPalette::ButtonText);
             const auto scale = window->devicePixelRatioF();
             if (createInk != ink || createScale != scale || createIconKey != createButton->icon().cacheKey()) {
-                createButton->setIcon(dolphinNewIcon(ink, scale));
+                createButton->setIcon(explorer ? explorerNewIcon(ink, scale) : dolphinNewIcon(ink, scale));
                 createIconKey = createButton->icon().cacheKey();
                 createInk = ink;
                 createScale = scale;
             }
         }
+        // A native QAction can be re-enabled and immediately disabled by the
+        // drive guard in one signal delivery. Sync the visual state afterwards.
+        for (auto *button : commands->findChildren<QToolButton *>(QStringLiteral("DolphinClipboard"), Qt::FindDirectChildrenOnly)) {
+            if (auto *action = button->defaultAction())
+                button->setEnabled(!inComputer && action->isEnabled());
+        }
         if (sortButton)
-            sortButton->setEnabled(!inComputer);
+            sortButton->setEnabled(!inComputer || sharedChrome);
         if (auto *action = nativeAction("go_up"); action && inComputer)
             action->setEnabled(false);
         updateNavigation();
@@ -1312,7 +1748,12 @@ private:
         QWidget *fallback = nullptr;
         if (toolbar) {
             for (auto *widget : toolbar->findChildren<QWidget *>()) {
-                if (!widget->inherits("KUrlNavigator") || !widget->isVisibleTo(toolbar))
+                if (!widget->inherits("KUrlNavigator"))
+                    continue;
+                // The native navigator still owns the URL while the editor is visible.
+                const bool useHiddenHost = locationReplacedBySearch && navigatorSplit &&
+                    navigatorSplit->isAncestorOf(widget);
+                if (!widget->isVisibleTo(useHiddenHost ? static_cast<QWidget *>(navigatorSplit.data()) : toolbar.data()))
                     continue;
                 if (isActive && isActive(widget))
                     return widget;
@@ -1371,10 +1812,21 @@ private:
         openUrl(QUrl::fromLocalFile(path));
     }
 
+    bool splitVisible() const
+    {
+        const auto *secondary = navigatorSplit && navigatorSplit->count() > 1 ? navigatorSplit->widget(1) : nullptr;
+        return secondary && !secondary->isHidden();
+    }
+
     void openUrl(const QUrl &url)
     {
         if (url == dolphinComputerUrl() && !QDir().mkpath(url.toLocalFile())) {
             QMessageBox::warning(window, label("This PC"), label("Could not open This PC."));
+            return;
+        }
+        // The dashboard replaces the whole central area. Preserve both open folders.
+        if (url == dolphinComputerUrl() && splitVisible() && places) {
+            Q_EMIT places->activeTabRequested(url);
             return;
         }
         static const auto setLocation = symbol<void (*)(void *, const QUrl &)>("_ZN13KUrlNavigator14setLocationUrlERK4QUrl");
@@ -1410,10 +1862,14 @@ private:
 
     void setupFavorites()
     {
-        if (!places || !placesDock)
+        if (sidebar || !places || !placesDock || !qobject_cast<KFilePlacesModel *>(places->model()))
             return;
+        places->removeEventFilter(this);
+        if (computerView)
+            computerView->bindPlaces(places->model());
         sidebar = new DolphinSidebar(placesDock, places, [this](const QUrl &url) { openUrl(url); },
                                      [this](const QUrl &url) { openDriveTab(url); }, favoritePaths, [this] { refresh.start(); });
+        sidebar->setComputerCount(driveCount);
         if (auto *toggle = placesDock->findChild<QToolButton *>(QStringLiteral("DolphinSidebarToggle")))
             connect(toggle, &QToolButton::clicked, this, [this] { toggleRequested = true; });
         sidebarMotion.setObjectName(QStringLiteral("DolphinSidebarMotion"));
@@ -1470,13 +1926,13 @@ private:
             const QFileInfo entry(path);
             if (!entry.isDir())
                 continue;
-            auto *favorite = new QPushButton(favoriteRows->parentWidget());
+            auto *favorite = new DolphinFavoriteButton(favoriteRows->parentWidget());
             favorite->setObjectName(QStringLiteral("DolphinFavorite"));
             const auto icon = dolphinLocationIcon(QUrl::fromLocalFile(path));
             favorite->setIcon(icon.isNull() ? QIcon::fromTheme(QStringLiteral("folder")) : icon);
             favorite->setIconSize(QSize(20, 20));
-            const auto name = path == QDir::homePath() ? label("Home") : entry.fileName();
-            favorite->setText(name);
+            const auto name = dolphinFavoriteName(path);
+            favorite->setText(QString(name).replace("&", "&&"));
             favorite->setToolTip(path);
             favorite->setAccessibleName(name);
             favorite->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
@@ -1543,6 +1999,9 @@ private:
         previewHandle->setFixedSize(54, 11);
         previewHandle->setCursor(Qt::SizeVerCursor);
         previewHandle->setToolTip(label("Adjust preview height"));
+        previewHandle->setFocusPolicy(Qt::StrongFocus);
+        previewHandle->setAccessibleName(label("Preview height (Up / Down)"));
+        previewHandle->setToolTip(previewHandle->accessibleName());
         previewHandle->installEventFilter(this);
         previewHandle->hide();
         titleBar->installEventFilter(this);
@@ -1795,9 +2254,9 @@ private:
                 if (file.isFile()) {
                     const auto type = QMimeDatabase().mimeTypeForFile(file, QMimeDatabase::MatchExtension);
                     static const auto supported = QImageReader::supportedMimeTypes();
-                    hasImage = type.name().startsWith(QLatin1String("image/")) && supported.contains(type.name().toUtf8());
-                    hasInteractivePdf = type.inherits(QStringLiteral("application/pdf"));
-                    if (!hasImage && !hasInteractivePdf && type.isDefault() && file.isReadable()) {
+                    hasImage = designFlag("images") && type.name().startsWith(QLatin1String("image/")) && supported.contains(type.name().toUtf8());
+                    hasInteractivePdf = designFlag("pdf") && type.inherits(QStringLiteral("application/pdf"));
+                    if (designFlag("pdf") && !hasImage && !hasInteractivePdf && type.isDefault() && file.isReadable()) {
                         QFile data(file.absoluteFilePath());
                         if (data.open(QIODevice::ReadOnly))
                             hasInteractivePdf = data.read(5) == "%PDF-";
@@ -1813,15 +2272,10 @@ private:
             panel->layout()->addWidget(pdfPreview);
         }
         if (hasImage && !imagePreview && panel && panel->layout()) {
-            imageCaption = new QLabel(panel);
-            imageCaption->setObjectName(QStringLiteral("DolphinImageCaption"));
-            imageCaption->setTextFormat(Qt::PlainText);
-            imageCaption->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+            imageCaption = new DolphinImageCaption(panel);
             imagePreview = new DolphinImageInspector(panel, [caption = imageCaption](const QSize &original) {
-                if (!caption || !original.isValid())
-                    return;
-                const auto dimensions = label("%1 × %2 px").arg(original.width()).arg(original.height());
-                caption->setText(caption->text().section(QLatin1Char('\n'), 0, 0) + QLatin1Char('\n') + dimensions);
+                if (caption && original.isValid())
+                    caption->setDimensions(original);
             });
             panel->layout()->addWidget(imagePreview);
             panel->layout()->addWidget(imageCaption);
@@ -1851,11 +2305,8 @@ private:
         }
         if (imagePreview) {
             const auto path = showImage ? selected.toLocalFile() : QString();
-            if (imagePreview->setPath(path) && showImage) {
-                const QFileInfo image(path);
-                imageCaption->setText(label("%1 · %2").arg(image.fileName(), QLocale().formattedDataSize(image.size())));
-                imageCaption->setToolTip(path);
-            }
+            if (imagePreview->setPath(path) && showImage)
+                imageCaption->setFile(QFileInfo(path));
             if (imagePreview->isHidden() == showImage) {
                 imagePreview->setVisible(showImage);
                 imageCaption->setVisible(showImage);
@@ -1892,6 +2343,10 @@ private:
                 QObject::connect(view, SIGNAL(sortOrderChanged(Qt::SortOrder)), &searchRefresh, SLOT(start()));
                 loadingStarted.setMapping(view, view);
                 loadingFinished.setMapping(view, view);
+                if (customSearch) {
+                    nativeSearchChanges.setMapping(view, view);
+                    QObject::connect(view, SIGNAL(selectionChanged(KFileItemList)), &nativeSearchChanges, SLOT(map()));
+                }
                 QObject::connect(view, SIGNAL(directoryLoadingStarted()), &loadingStarted, SLOT(map()));
                 QObject::connect(view, SIGNAL(directoryLoadingCompleted()), &loadingFinished, SLOT(map()));
                 QObject::connect(view, SIGNAL(directoryLoadingCanceled()), &loadingFinished, SLOT(map()));
@@ -1982,14 +2437,17 @@ private:
         if (!container)
             return;
         for (auto *bar : container->findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly)) {
-            if (!bar->inherits("Search::Bar"))
+            // Dolphin 25.04 uses DolphinSearchBox. Its delayed search can
+            // replace the title and clear a selection the user just made.
+            if (!bar->inherits("Search::Bar") && !bar->inherits("DolphinSearchBox"))
                 continue;
             if (!bar->isHidden() || bar->isEnabled()) {
                 // The native pane is hidden behind our results, so Dolphin's
                 // visibility check cannot close its bar when the URL changes.
                 bar->setEnabled(false);
                 bar->hide();
-                QMetaObject::invokeMethod(bar, "visibilityChanged", Qt::DirectConnection, Q_ARG(bool, false));
+                if (bar->metaObject()->indexOfMethod("visibilityChanged(bool)") >= 0)
+                    QMetaObject::invokeMethod(bar, "visibilityChanged", Qt::DirectConnection, Q_ARG(bool, false));
             }
             return;
         }
@@ -2003,8 +2461,10 @@ private:
             hideNativeSearchBar(activeFileView());
             openUrl(searchBase(url));
         }
-        if (searchInput)
+        if (searchInput) {
             searchInput->clear();
+            searchInput->clearFocus();
+        }
         updateSearchMode();
         updateNavigation();
         QTimer::singleShot(0, this, [this] {
@@ -2058,7 +2518,6 @@ private:
                 }
                 observedSearchUrl = url;
                 observedSearchView = view;
-                selectedSearchUrl.clear();
                 if (searchInput->text() != term)
                     searchInput->setText(term);
                 if (auto *tab = tabs ? tabs->currentWidget() : nullptr;
@@ -2082,7 +2541,6 @@ private:
             observedSearchUrl.clear();
             searchExpanded = false;
             observedSearchView = nullptr;
-            selectedSearchUrl.clear();
         }
         if (active != inSearch) {
             inSearch = active;
@@ -2092,6 +2550,8 @@ private:
             }
         }
         if (enteringSearch) {
+            // Until the first batch arrives there are no actionable rows.
+            syncSearchSelection();
             // Dolphin also focuses its hidden file view when switching
             // directly between two searches. Keep Escape in the visible UI.
             QTimer::singleShot(0, this, [this] {
@@ -2106,37 +2566,175 @@ private:
         if (!inSearch || !searchPanel)
             return;
         const auto *view = activeFileView();
-        static const auto viewUrl = symbol<QUrl (*)(const void *)>("_ZNK11DolphinView3urlEv");
-        static const auto items = symbol<KFileItemList (*)(const void *)>("_ZNK11DolphinView5itemsEv");
-        if (view && viewUrl && items && viewUrl(view) == observedSearchUrl)
-            searchPanel->setResults(items(view), view->property("dolphinLoadedSearch").toUrl() == observedSearchUrl);
+        if (view && view == observedSearchView && searchApi.url(view) == observedSearchUrl)
+            searchPanel->setResults(searchApi.items(view), view->property("dolphinLoadedSearch").toUrl() == observedSearchUrl);
     }
 
-    void openSearchItem(const QModelIndex &item, bool containingFolder = false)
+    bool syncSearchSelection()
     {
-        const auto url = item.data(DolphinSearchResults::Url).toUrl();
+        if (!inSearch || syncingSearch || !searchPanel || !observedSearchView ||
+            observedSearchView != activeFileView() || searchApi.url(observedSearchView) != observedSearchUrl ||
+            currentLocation() != observedSearchUrl)
+            return false;
+        const QScopedValueRollback guard(syncingSearch, true);
+        const auto urls = searchPanel->selectedUrls();
+        if (searchApi.mirror(observedSearchView, urls))
+            return true;
+        // Avoid recursively changing the selection inside selectionChanged.
+        // Only clear the failed batch if it still belongs to this query.
+        QTimer::singleShot(0, this, [this, urls, view = observedSearchView, query = observedSearchUrl] {
+            if (inSearch && view && view == observedSearchView && query == observedSearchUrl &&
+                searchPanel && urls == searchPanel->selectedUrls()) {
+                searchPanel->list->clearSelection();
+                searchRefresh.start();
+                QToolTip::showText(QCursor::pos(), label("Results changed. Select the files again."), window);
+            }
+        });
+        return false;
+    }
+
+    void openSearchItem(const QUrl &url, bool directory)
+    {
         if (!url.isValid())
             return;
-        if (containingFolder)
-            openUrl(url.adjusted(QUrl::RemoveFilename | QUrl::StripTrailingSlash));
-        else if (item.data(DolphinSearchResults::Directory).toBool())
+        if (directory)
             openUrl(url);
         else
             QDesktopServices::openUrl(url);
     }
 
+    void searchContextMenu(const QPoint &point)
+    {
+        if (!inSearch || !searchPanel)
+            return;
+        auto *list = searchPanel->list;
+        const auto row = list->indexAt(point);
+        if (!row.isValid())
+            return;
+        const auto url = row.data(DolphinSearchResults::Url).toUrl();
+        const bool directory = row.data(DolphinSearchResults::Directory).toBool();
+        if (!list->selectionModel()->isSelected(row))
+            list->selectionModel()->setCurrentIndex(row, QItemSelectionModel::ClearAndSelect);
+        if (!url.isValid() || !syncSearchSelection())
+            return;
+        // Dolphin normally delays the edit-action update. Flush it before
+        // reading permissions, just as its native context menu does.
+        const QPointer<QWidget> view = observedSearchView;
+        const auto query = observedSearchUrl;
+        const auto urls = searchPanel->selectedUrls();
+        if (!urls.contains(url))
+            return;
+        if (searchApi.notify)
+            searchApi.notify(view);
+        auto *menu = new QMenu(list);
+        menu->setObjectName(QStringLiteral("DolphinSearchMenu"));
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+        // Results can arrive, reorder or disappear while a menu is open.
+        // Never retain an index across that event loop, even a persistent one.
+        const auto valid = [this, view, query, urls] {
+            if (view && view == observedSearchView && query == observedSearchUrl &&
+                searchPanel && urls == searchPanel->selectedUrls() && syncSearchSelection())
+                return true;
+            QToolTip::showText(QCursor::pos(), label("Results changed. Select the files again."), window);
+            return false;
+        };
+        const auto add = [this, menu, valid](const QIcon &icon, const QString &title, auto action) {
+            auto *item = menu->addAction(icon, title);
+            connect(item, &QAction::triggered, this, [valid, action] {
+                if (valid())
+                    action();
+            });
+            return item;
+        };
+        const auto native = [this, add](const char *id, const QString &title) {
+            const QPointer<QAction> action = nativeAction(id);
+            if (!action || !action->isVisible())
+                return;
+            auto *item = add(action->icon(), title, [action] {
+                if (action && action->isEnabled() && action->isVisible())
+                    action->trigger();
+            });
+            item->setEnabled(action->isEnabled());
+            connect(action, &QAction::enabledChanged, item, &QAction::setEnabled);
+        };
+        if (urls.size() == 1) {
+            add(QIcon::fromTheme(QStringLiteral("document-open-symbolic")), label("Open"),
+                [this, url, directory] { openSearchItem(url, directory); });
+            if (directory && places)
+                add(QIcon::fromTheme(QStringLiteral("tab-new-symbolic")), label("Open in new tab"),
+                    [this, url] { openDriveTab(url); });
+            add(QIcon::fromTheme(QStringLiteral("go-up-symbolic")), label("Open parent folder"),
+                [this, url] { openUrl(url.adjusted(QUrl::RemoveFilename | QUrl::StripTrailingSlash)); });
+            menu->addSeparator();
+        } else {
+            menu->addSection(label("%1 selected").arg(urls.size()));
+        }
+        native("edit_cut", label("Cut"));
+        native("edit_copy", label("Copy"));
+        add(QIcon::fromTheme(QStringLiteral("edit-copy-path-symbolic")),
+            urls.size() == 1 ? label("Copy path") : label("Copy paths"), [urls] {
+                QStringList paths;
+                for (const auto &entry : urls)
+                    paths << entry.toDisplayString(QUrl::PreferLocalFile | QUrl::RemovePassword);
+                QApplication::clipboard()->setText(paths.join(QLatin1Char('\n')));
+            })->setObjectName(QStringLiteral("DolphinCopyResultPath"));
+        menu->addSeparator();
+        // A single-item rename can start an inline editor in the hidden view.
+        // Batch rename always uses Dolphin's dialog.
+        if (urls.size() > 1)
+            native("renamefile", label("Rename…"));
+        native("movetotrash", label("Move to Trash"));
+        native("properties", label("Properties"));
+        menu->addSeparator();
+        menu->addAction(label("Select all results"), this, [this, valid] {
+            if (valid())
+                searchPanel->selectVisible(false);
+        });
+        menu->addAction(label("Invert selection"), this, [this, valid] {
+            if (valid())
+                searchPanel->selectVisible(true);
+        });
+        menu->popup(list->viewport()->mapToGlobal(point));
+    }
+
     void setupSearch(QWidget *center)
     {
-        searchPanel = new DolphinSearchPanel(center);
+        if (!customSearch)
+            return;
+        searchPanel = new DolphinSearchPanel(center, [owner = QPointer<WindowLayout>(this)] {
+            if (owner && owner->inSearch) {
+                owner->syncSearchSelection();
+                owner->refresh.start();
+            }
+        });
         contentStack->addWidget(searchPanel);
+        connect(&nativeSearchChanges, &QSignalMapper::mappedObject, this, [this](QObject *view) {
+            if (inSearch && view == observedSearchView)
+                syncSearchSelection();
+        });
+        nativeSelectAll = nativeAction("edit_select_all");
+        nativeInvert = nativeAction("invert_selection");
+        for (auto *action : {nativeSelectAll.data(), nativeInvert.data()}) {
+            if (!action)
+                continue;
+            action->installEventFilter(this);
+            // The Edit menu can trigger the native action directly, bypassing
+            // Shortcut events. Restrict its effect to the filtered result set.
+            connect(action, &QAction::triggered, this, [this, action] {
+                if (!inSearch || !searchPanel)
+                    return;
+                if (!qobject_cast<QLineEdit *>(QApplication::focusWidget()))
+                    searchPanel->selectVisible(action == nativeInvert);
+                syncSearchSelection();
+            });
+        }
         // Completion belongs to one URL in one view. Background tabs can finish
         // while a different query is still receiving results.
         connect(&loadingStarted, &QSignalMapper::mappedObject, this, [](QObject *view) {
             view->setProperty("dolphinLoadedSearch", QVariant());
         });
         connect(&loadingFinished, &QSignalMapper::mappedObject, this, [this](QObject *view) {
-            static const auto viewUrl = symbol<QUrl (*)(const void *)>("_ZNK11DolphinView3urlEv");
-            const auto url = viewUrl ? viewUrl(view) : QUrl();
+            const auto url = searchApi.url(view);
             if (url.scheme() == QLatin1String("filenamesearch")) {
                 view->setProperty("dolphinLoadedSearch", url);
                 if (view == observedSearchView)
@@ -2151,43 +2749,12 @@ private:
                 submitSearch();
         });
         auto *list = searchPanel->list;
-        connect(list, &QListView::activated, this, [this](const auto &item) { openSearchItem(item); });
-        connect(list, &QListView::customContextMenuRequested, this, [this, list](const QPoint &point) {
-            const auto row = list->indexAt(point);
-            if (!row.isValid())
+        connect(list, &QListView::activated, this, [this](const QModelIndex &item) {
+            if (QApplication::keyboardModifiers() & (Qt::ControlModifier | Qt::ShiftModifier))
                 return;
-            QMenu menu(list);
-            auto *open = menu.addAction(label("Open"));
-            auto *parent = menu.addAction(label("Open parent folder"));
-            auto *path = menu.addAction(label("Copy path"));
-            const auto *action = menu.exec(list->viewport()->mapToGlobal(point));
-            if (action == open || action == parent)
-                openSearchItem(row, action == parent);
-            else if (action == path)
-                QApplication::clipboard()->setText(row.data(DolphinSearchResults::Url).toUrl().toDisplayString(QUrl::PreferLocalFile));
+            openSearchItem(item.data(DolphinSearchResults::Url).toUrl(), item.data(DolphinSearchResults::Directory).toBool());
         });
-        connect(list->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this] {
-            if (!inSearch)
-                return;
-            const auto url = searchPanel->selectedUrl();
-            if (url != selectedSearchUrl) {
-                selectedSearchUrl = url;
-                auto *view = activeFileView();
-                static const auto clear = symbol<void (*)(void *)>("_ZN11DolphinView14clearSelectionEv");
-                static const auto select = symbol<void (*)(void *, const QList<QUrl> &)>("_ZN11DolphinView18markUrlsAsSelectedERK5QListI4QUrlE");
-                static const auto makeCurrent = symbol<void (*)(void *, const QUrl &)>("_ZN11DolphinView16markUrlAsCurrentERK4QUrl");
-                static const auto apply = symbol<void (*)(void *)>("_ZN11DolphinView15updateViewStateEv");
-                if (view && clear && select && makeCurrent && apply) {
-                    clear(view);
-                    if (url.isValid()) {
-                        select(view, {url});
-                        makeCurrent(view, url);
-                        apply(view);
-                    }
-                }
-            }
-            refresh.start();
-        });
+        connect(list, &QListView::customContextMenuRequested, this, &WindowLayout::searchContextMenu);
     }
 
     void setupSelectionMenu(QToolButton *button, bool inspector)
@@ -2224,6 +2791,16 @@ private:
         button->setPopupMode(QToolButton::InstantPopup);
     }
 
+    void syncDriveSummary()
+    {
+        driveSummary = sharedChrome && visibleDrives != driveCount ? label("%1 of %2 drives").arg(visibleDrives).arg(driveCount)
+            : visibleDrives == 1 ? label("1 drive") : label("%1 drives").arg(visibleDrives);
+        if (locationTrail)
+            locationTrail->setDriveTotal(driveSummary);
+        if (explorer && inComputer && selectionCount)
+            selectionCount->setText(driveSummary);
+    }
+
     void setupSelection()
     {
         auto *tabArea = window->takeCentralWidget();
@@ -2250,7 +2827,14 @@ private:
         contentStack->addWidget(tabArea);
         setupSearch(frame);
         auto *model = places && places->model() && places->model()->inherits("KFilePlacesModel") ? places->model() : nullptr;
-        computerView = new DolphinComputerView(model, computerCount, [this](const QUrl &url) { openUrl(url); },
+        const auto updateCounts = [this](int total, int visible) {
+            driveCount = total;
+            visibleDrives = visible;
+            syncDriveSummary();
+            if (sidebar)
+                sidebar->setComputerCount(total);
+        };
+        computerView = new DolphinComputerView(model, updateCounts, [this](const QUrl &url) { openUrl(url); },
                                                [this](const QUrl &url) { openDriveTab(url); }, frame);
         contentStack->addWidget(computerView);
         if (auto *reload = nativeAction("view_redisplay"))
@@ -2297,6 +2881,16 @@ private:
         });
         connect(copy, &QToolButton::clicked, this, [this] { activate("edit_copy"); });
         setupSelectionMenu(more, false);
+        footerList = iconButton(selectionBar, "DolphinFooterList", "view-list-details-symbolic", "List");
+        footerGrid = iconButton(selectionBar, "DolphinFooterGrid", "view-grid-symbolic", "Grid");
+        for (auto *button : {footerList.data(), footerGrid.data()}) {
+            button->setFixedSize(28, 27);
+            button->setCheckable(true);
+            button->hide();
+            row->addWidget(button);
+        }
+        connect(footerList, &QToolButton::clicked, this, [this] { chooseView(true); });
+        connect(footerGrid, &QToolButton::clicked, this, [this] { chooseView(false); });
         emptyFolder = new QWidget(frame);
         emptyFolder->setObjectName(QStringLiteral("DolphinEmptyFolder"));
         emptyFolder->setAttribute(Qt::WA_StyledBackground);
@@ -2322,7 +2916,7 @@ private:
         window->setCentralWidget(center);
         auto *back = nativeAction("go_back");
         auto *forward = nativeAction("go_forward");
-        if (back && forward) {
+        if (back && forward && designFlag("swipe")) {
             new DolphinHistorySwipe(frame, tabs, back, forward, [this]() -> QAbstractScrollArea * {
                 if (inComputer)
                     return computerView;
@@ -2346,7 +2940,9 @@ private:
         static const auto viewUrl = symbol<QUrl (*)(const void *)>("_ZNK11DolphinView3urlEv");
         if (!emptyFolder || !itemCount || !nameFilter || !viewUrl)
             return;
-        auto *view = inSearch || inComputer ? nullptr : activeFileView();
+        // The extra empty-state widget belongs to the whole frame. In split
+        // view let Dolphin draw its own message within each pane.
+        auto *view = inSearch || inComputer || splitVisible() ? nullptr : activeFileView();
         const auto url = view ? viewUrl(view) : QUrl();
         if (!view || !url.isLocalFile() || itemCount(view) > 0 || !nameFilter(view).isEmpty()) {
             checkedEmptyUrl.clear();
@@ -2366,13 +2962,19 @@ private:
             emptyFolder->hide();
             return;
         }
-        setEmptyPlaceholder(view);
         const auto *create = nativeAction("create_dir");
         emptyCreate->setVisible(create && create->isEnabled() && QFileInfo(url.toLocalFile()).isWritable());
         emptyFolder->adjustSize();
-        const auto origin = view->mapTo(emptyFolder->parentWidget(), QPoint());
-        emptyFolder->move(origin + QPoint((view->width() - emptyFolder->width()) / 2,
-                                          (view->height() - emptyFolder->height()) / 2));
+        auto overlay = emptyFolder->rect();
+        overlay.moveCenter(view->contentsRect().center());
+        const int top = currentViewMode() == 1 ? view->fontMetrics().height() + 16 : 6;
+        if (!view->contentsRect().adjusted(6, top, -6, -6).contains(overlay)) {
+            setEmptyPlaceholder(nullptr);
+            emptyFolder->hide();
+            return;
+        }
+        setEmptyPlaceholder(view);
+        emptyFolder->move(view->mapTo(emptyFolder->parentWidget(), overlay.topLeft()));
         emptyFolder->show();
         emptyFolder->raise();
     }
@@ -2499,7 +3101,17 @@ private:
         }
         const bool inspectorOwnsSelection = selected.isValid() && selected == lastPreviewedUrl &&
             previewDock && previewDock->isVisible() && previewOpen && !previewOpen->isHidden();
-        const bool show = (floatingStatus || count > 0) && !inspectorOwnsSelection;
+        const bool showViews = explorer && !inSearch;
+        const bool show = (floatingStatus || count > 0 || (showViews && inComputer)) && !inspectorOwnsSelection;
+        if (showViews && inComputer && selectionCount->text() != driveSummary)
+            selectionCount->setText(driveSummary);
+        if (showViews) {
+            const int mode = displayedMode();
+            footerList->setChecked(mode == 1);
+            footerGrid->setChecked(mode == 0);
+        }
+        footerList->setVisible(showViews);
+        footerGrid->setVisible(showViews);
         const auto filename = selected.fileName();
         const bool useFilename = !filename.isEmpty();
         if (useFilename) {
@@ -2517,9 +3129,10 @@ private:
                 revealSelection.start();
         }
         const auto style = narrow ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon;
+        const bool showActions = count > 0 && !showViews;
         for (auto *button : selectionButtons) {
-            if (button->isHidden() == (count > 0))
-                button->setVisible(count > 0);
+            if (button->isHidden() == showActions)
+                button->setVisible(showActions);
             if (button != selectionButtons.last() && button->toolButtonStyle() != style) {
                 button->setToolButtonStyle(style);
                 button->setMinimumWidth(narrow ? 32 : 0);
@@ -2534,13 +3147,44 @@ private:
             return;
         const auto location = currentLocation();
         const bool active = location == dolphinComputerUrl();
+        // A pre-existing split (e.g. restored session) must remain closable.
+        if (active && !splitVisible()) {
+            // Dolphin assigns F3 to a separate QAction, not to the submenu.
+            for (auto *action : {splitAction.data(), splitShortcut.data()}) {
+                if (action && action->isEnabled()) {
+                    if (!suspendedSplitActions.contains(action))
+                        suspendedSplitActions.append(action);
+                    action->setEnabled(false);
+                }
+            }
+        } else if (!suspendedSplitActions.isEmpty()) {
+            for (const auto &action : std::as_const(suspendedSplitActions))
+                if (action)
+                    action->setEnabled(true);
+            suspendedSplitActions.clear();
+        }
         if (active == inComputer)
             return;
         inComputer = active;
-        if (computerCountPlacement && commandGap) {
-            commandGap->setVisible(!active);
-            computerCountPlacement->setVisible(active);
+        for (auto &entry : computerActions) {
+            if (entry.action) {
+                if (active)
+                    entry.enabled = entry.action->isEnabled();
+                entry.action->setEnabled(!active && entry.enabled);
+            }
         }
+        if (nativePaste) {
+            if (active) {
+                pasteWasEnabled = nativePaste->isEnabled();
+                nativePaste->setEnabled(false);
+            } else if (window->metaObject()->indexOfMethod("updatePasteAction()") >= 0) {
+                QMetaObject::invokeMethod(window, "updatePasteAction", Qt::DirectConnection);
+            } else {
+                nativePaste->setEnabled(pasteWasEnabled);
+            }
+        }
+        if (!active && computerFilter)
+            computerFilter->clear();
         if (previewDock) {
             if (active) {
                 restoreComputerPreview = previewDock->isVisible();
@@ -2557,22 +3201,83 @@ private:
             action->setEnabled(!active && KIO::upUrl(location) != location);
         if (searchInput)
             searchInput->setEnabled(!active);
-        if (searchShortcut)
-            searchShortcut->setEnabled(!active);
-        if (active)
-            searchExpanded = false;
+        searchExpanded = false;
         auto *target = active ? static_cast<QWidget *>(computerView) :
             inSearch ? static_cast<QWidget *>(searchPanel) : nativeArea.data();
         if (target && contentStack->currentWidget() != target)
             contentStack->setCurrentWidget(target);
     }
 
+    void syncNavigationFrame()
+    {
+        if (!commands || !computerTools || !computerFilter)
+            return;
+        const bool unified = unifiedNavigation();
+        const bool useExplorer = explorerTheme();
+        const bool driveOnly = inComputer && !unified;
+        if (renderedComputer == inComputer && sharedChrome == unified && explorer == useExplorer)
+            return;
+        renderedComputer = inComputer;
+        if (explorer != useExplorer) {
+            explorer = useExplorer;
+            createIconKey = 0;
+            appearanceButton->setIcon(QIcon::fromTheme(explorer ? QStringLiteral("view-list-details-symbolic")
+                                                               : QStringLiteral("view-grid-symbolic")));
+            if (computerView)
+                computerView->refreshTheme();
+        }
+        if (sharedChrome != unified) {
+            sharedChrome = unified;
+            syncDriveSummary();
+            if (!sharedChrome) {
+                searchShortcut->setText(label("Find"));
+                searchShortcut->setAccessibleName(label("Find (Ctrl+F)"));
+                searchShortcut->setToolTip(label("Find (Ctrl+F)"));
+            }
+            if (sharedChrome) {
+                navigationFilterHost->layout()->addWidget(computerFilter);
+                computerFilter->setFixedHeight(navigationFieldHeight);
+                if (inComputer && !computerFilter->text().isEmpty())
+                    searchExpanded = true;
+            } else {
+                titleRow->insertWidget(titleRow->indexOf(minimizeButton), computerFilter);
+            }
+        }
+        searchShortcut->setEnabled(!driveOnly);
+        commands->setVisible(!driveOnly);
+        computerTools->setVisible(driveOnly);
+        if (sortButton && computerSort)
+            sortButton->setMenu(inComputer && unified ? computerSort->menu() : folderSortMenu.data());
+        computerFilter->setVisible(inComputer);
+        const bool compactTabs = driveOnly || sharedChrome;
+        allTabsButton->setIcon(QIcon::fromTheme(compactTabs ? QStringLiteral("arrow-down-symbolic")
+                                                          : QStringLiteral("view-list-details-symbolic")));
+        allTabsButton->setProperty("computerMode", compactTabs);
+        toolbar->setProperty("computerMode", driveOnly);
+        if (fileArea) {
+            const int inset = explorer || driveOnly ? 0 : 8;
+            fileArea->layout()->setContentsMargins(0, inset, inset, inset);
+            fileArea->setProperty("computerMode", driveOnly);
+        }
+        for (auto *widget : {static_cast<QWidget *>(toolbar.data()), static_cast<QWidget *>(allTabsButton.data()),
+                             fileArea.data(), static_cast<QWidget *>(computerFilter.data())}) {
+            if (widget) {
+                widget->style()->unpolish(widget);
+                widget->style()->polish(widget);
+                widget->update();
+            }
+        }
+    }
+
     void updateLayout()
     {
+        if (!sidebar && places && window->isVisible())
+            setupFavorites();
         if (maximizeButton)
             syncWindowChrome();
         updateSearchMode();
         updateComputerMode();
+        syncNavigationFrame();
         updateToolbar();
         if (!inComputer)
             polishDetails();
@@ -2603,11 +3308,6 @@ private:
             }
         }
         toggleRequested = false;
-        if (inComputer && computerCount) {
-            const int indent = placesDock && !placesDock->isFloating() ? qMin(sidebarWidth, window->width() / 2) + 10 : 10;
-            if (computerCount->indent() != indent)
-                computerCount->setIndent(indent);
-        }
         // Keep room for name, size, date and the scrollbars on either side.
         const int listWidth = qMax(420, window->fontMetrics().averageCharWidth() * 48);
         const int rightWidth = qMax(qBound(260, window->width() * 3 / 10, 340), window->fontMetrics().height() * 14);
@@ -2739,10 +3439,20 @@ void styled_dolphin_show(QWidget *widget)
             window->setProperty("dolphinLayoutAttached", true);
             new WindowLayout(window);
             if (qEnvironmentVariableIsSet("DOLPHIN_DESIGN_PROBE")) {
-                QTimer::singleShot(650, window, [window] {
+                // Both probes run in the temporary profile. Exercise real layout
+                // changes and inspect the native API before caching a new build.
+                QTimer::singleShot(90, window, [window] { window->resize(580, 650); });
+                QTimer::singleShot(350, window, [window] { window->resize(1100, 800); });
+                QTimer::singleShot(750, window, [window] {
                     auto *tabs = window->findChild<QTabBar *>(QStringLiteral("DolphinHeaderTabs"));
                     auto *view = window->findChild<QToolButton *>(QStringLiteral("DolphinAppearance"));
-                    bool ready = tabs && tabs->count() && view && window->isVisible();
+                    bool ready = tabs && tabs->count() && view && window->isVisible() &&
+                        window->findChild<QAction *>(QStringLiteral("DolphinDesignPreferences")) &&
+                        window->findChild<QToolButton *>(QStringLiteral("DolphinAllTabs")) &&
+                        symbol<void *>("_ZNK11DolphinView18selectedItemsCountEv") &&
+                        symbol<void *>("_ZNK11DolphinView22simplifiedSelectedUrlsEv") &&
+                        symbol<void *>("_ZNK9KFileItem8iconNameEv") &&
+                        symbol<void *>("_ZNK9KFileItem15isMimeTypeKnownEv");
                     if (qgetenv("QT_STYLE_OVERRIDE").toLower() == "union") {
                         // The application style is wrapped by QStyleSheetStyle.
                         // Verify the actual plugin, not just a successful Qt fallback.

@@ -4,6 +4,8 @@ static QIcon dolphinLocationIcon(const QUrl &url)
 {
     if (!url.isLocalFile())
         return {};
+    if (const auto custom = designFolderColor(url); custom.isValid())
+        return designFolderIcon(custom);
     static const auto icons = [] {
         QHash<QString, QIcon> result;
         const auto add = [&result](QStandardPaths::StandardLocation type, const char *name) {
@@ -67,6 +69,12 @@ public:
         if (isHidden())
             show();
         raise();
+    }
+
+    void setDriveTotal(const QString &summary)
+    {
+        if (total && total->text() != summary)
+            total->setText(summary);
     }
 
 protected:
@@ -153,6 +161,10 @@ private:
     };
 
     QHBoxLayout *row;
+    QWidget *computerPath = nullptr;
+    QLabel *computerName = nullptr;
+    QLabel *total = nullptr;
+    Separator *computerSeparator = nullptr;
     Open navigate;
     std::function<void()> editPath;
     Drop dropOnPath;
@@ -176,8 +188,6 @@ private:
 
     QList<Crumb> crumbs() const
     {
-        if (path == dolphinComputerUrl())
-            return {{label("This PC"), path}};
         const QString home = QDir::cleanPath(QDir::homePath());
         const QString local = QDir::cleanPath(path.toLocalFile());
         const bool insideHome = local == home || local.startsWith(home + QLatin1Char('/'));
@@ -270,12 +280,54 @@ private:
         addSeparator();
     }
 
+    // Keep KUrlNavigator in place for history, split panes and Ctrl+L. Only
+    // cover its read-only trail, never the editable location field.
+    void showComputerPath()
+    {
+        if (!computerPath) {
+            computerPath = new QWidget(this);
+            computerPath->setObjectName(QStringLiteral("DolphinComputerTrail"));
+            computerPath->setAttribute(Qt::WA_StyledBackground);
+            auto *line = new QHBoxLayout(computerPath);
+            line->setSpacing(8);
+            line->setContentsMargins(5, 0, 0, 0);
+            auto *divider = new QFrame(computerPath);
+            divider->setObjectName(QStringLiteral("DolphinComputerRule"));
+            divider->setFixedSize(1, 21);
+            line->addWidget(divider);
+            auto *icon = new QLabel(computerPath);
+            icon->setPixmap(dolphinSidebarComputerIcon().pixmap(QSize(17, 17), devicePixelRatioF()));
+            line->addWidget(icon);
+            computerName = new QLabel(label("This PC"), computerPath);
+            computerName->setObjectName(QStringLiteral("DolphinComputerName"));
+            line->addWidget(computerName);
+            computerSeparator = new Separator(computerPath);
+            line->addWidget(computerSeparator);
+            total = new QLabel(computerPath);
+            total->setObjectName(QStringLiteral("DolphinComputerTotal"));
+            total->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+            line->addWidget(total, 1);
+        }
+        computerPath->setGeometry(rect());
+        const bool full = width() >= 78 + computerName->sizeHint().width() + fontMetrics().horizontalAdvance(label("%1 drives").arg(88));
+        computerName->setVisible(full);
+        computerSeparator->setVisible(full);
+        computerPath->show();
+        computerPath->raise();
+    }
+
     void rebuild()
     {
         while (auto *item = row->takeAt(0)) {
             delete item->widget();
             delete item;
         }
+        if (path == dolphinComputerUrl()) {
+            showComputerPath();
+            return;
+        }
+        if (computerPath)
+            computerPath->hide();
         const auto parts = crumbs();
         auto currentFont = measuredFont;
         currentFont.setWeight(QFont::DemiBold);

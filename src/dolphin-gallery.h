@@ -145,7 +145,16 @@ void dolphin_draw_video_badge(QGraphicsWidget *item, QPainter *painter, const QP
     static const auto value = symbol<QVariant (*)(const void *, const QByteArray &)>(
         "_ZNK15KItemListWidget5valueERK10QByteArray");
     const auto size = pixmap.deviceIndependentSize();
-    if (!layoutEnabled || !value || size.width() < 52 || size.height() < 30 ||
+    if (layoutEnabled && value && !designFolderColors().isEmpty() && designFlag("folderColors") &&
+        item->inherits("KFileItemListWidget") && !pixmap.isNull()) {
+        const auto color = designFolderColor(value(item, QByteArrayLiteral("url")).toUrl());
+        // A path can later point to a file. Check the native model before painting.
+        if (color.isValid() && dolphinItemFile(item).isDir()) {
+            original(item, painter, designFolderPixmap(color, pixmap.size(), pixmap.devicePixelRatio()));
+            return;
+        }
+    }
+    if (!layoutEnabled || !value || !designFlag("durations") || size.width() < 52 || size.height() < 30 ||
         !item->inherits("KFileItemListWidget") || fileItemLayout(item) != 0) {
         original(item, painter, pixmap);
         return;
