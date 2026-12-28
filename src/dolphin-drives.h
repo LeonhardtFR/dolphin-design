@@ -36,10 +36,47 @@ QString dolphinDriveLocation(const QUrl &url)
     return url.toDisplayString(QUrl::PreferLocalFile | QUrl::RemoveUserInfo | QUrl::RemoveQuery | QUrl::RemoveFragment);
 }
 
+// Only shorten Solid's generated descriptions. Never replace a volume label
+// or a bookmark name that happens to contain a number.
+static QString dolphinVolumeName(const DolphinDrive &drive, QString &device)
+{
+    if (!drive.needsMount || drive.kind != DolphinDrive::Local)
+        return drive.name;
+    const auto description = drive.name.simplified();
+    const auto split = description.lastIndexOf(QLatin1String(" ("));
+    if (split < 0 || !description.endsWith(QLatin1Char(')')))
+        return drive.name;
+    const auto node = description.mid(split + 2, description.size() - split - 3);
+    if (node.isEmpty() || !node.back().isDigit() ||
+        !(node.startsWith(QLatin1String("nvme")) || node.startsWith(QLatin1String("mmcblk")) ||
+          node.startsWith(QLatin1String("sd")) || node.startsWith(QLatin1String("vd")) ||
+          node.startsWith(QLatin1String("hd"))))
+        return drive.name;
+    auto size = description.left(split);
+    const auto prefix = QStringLiteral("Disque dur interne ");
+    const auto suffix = QStringLiteral(" Internal Drive");
+    if (size.startsWith(prefix))
+        size.remove(0, prefix.size());
+    else if (size.endsWith(suffix))
+        size.chop(suffix.size());
+    else
+        return drive.name;
+    auto number = size.section(QLatin1Char(' '), 0, 0);
+    const auto unit = size.section(QLatin1Char(' '), 1);
+    bool numeric = false;
+    QString(number).replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&numeric);
+    if (!numeric || unit.isEmpty() || unit.size() > 3 || (!unit.endsWith(QLatin1Char('o')) && !unit.endsWith(QLatin1Char('B'))))
+        return drive.name;
+    if (number.endsWith(QLatin1String(",0")) || number.endsWith(QLatin1String(".0")))
+        number.chop(2);
+    device = node;
+    return label("Partition of %1").arg(number + QChar(QChar::Nbsp) + unit);
+}
+
 QList<DolphinDrive> dolphinDriveEntries(const QAbstractItemModel *model, const DolphinMounts &mounts)
 {
     const auto *places = qobject_cast<const KFilePlacesModel *>(model);
-    return collectDolphinDrives(model, mounts, [places](const QModelIndex &item) {
+    auto entries = collectDolphinDrives(model, mounts, [places](const QModelIndex &item) {
         if (places) {
             switch (places->groupType(item)) {
             case KFilePlacesModel::RemoteType: return DolphinDriveGroup::Remote;
@@ -50,6 +87,55 @@ QList<DolphinDrive> dolphinDriveEntries(const QAbstractItemModel *model, const D
         }
         return DolphinDriveGroup::Other;
     });
+
+    // Solid already knows the filesystem type. Neither metadata nor hover
+    // should probe the contents of an unmounted volume.
+    for (auto &drive : entries) {
+        if (!places || !drive.offlineVolume() || !drive.index.isValid() || !places->isDevice(drive.index))
+            continue;
+        QString node;
+        dolphinVolumeName(drive, node);
+        if (!node.isEmpty())
+            drive.details = label("Partition not mounted");
+        const auto device = places->deviceForIndex(drive.index);
+        const auto *block = device.as<Solid::Block>();
+        const auto *volume = device.as<Solid::StorageVolume>();
+        if (volume && !volume->fsType().isEmpty())
+            drive.details = volume->fsType() + QStringLiteral(" · ") + drive.details;
+        if (!block)
+            continue;
+        drive.blockName = QFileInfo(block->device()).fileName();
+        const auto disk = dolphinPhysicalDisk(drive.blockName);
+        if (disk.isEmpty())
+            continue;
+        for (const auto &other : std::as_const(entries)) {
+            if (other.needsMount || other.kind == DolphinDrive::Network || other.mount.device.isEmpty())
+                continue;
+            const auto path = QFileInfo(QFile::decodeName(other.mount.device)).canonicalFilePath();
+            if (path.startsWith(QLatin1String("/dev/")) && dolphinPhysicalDisk(QFileInfo(path).fileName()) == disk) {
+                drive.details += QStringLiteral(" · ") + label("Same disk as %1").arg(other.name);
+                break;
+            }
+        }
+    }
+    return entries;
+}
+
+static void dolphinVolumeInfo(QWidget *owner, const DolphinDrive &drive)
+{
+    if (!drive.offlineVolume() || !dolphinDriveCurrent(drive))
+        return;
+    QString node;
+    const auto name = dolphinVolumeName(drive, node);
+    if (!drive.blockName.isEmpty())
+        node = drive.blockName;
+    auto *box = new QMessageBox(QMessageBox::Information, label("Volume details"), QString(), QMessageBox::Close, owner);
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->setObjectName(QStringLiteral("DolphinVolumeInfo"));
+    box->setTextFormat(Qt::PlainText);
+    box->setText(node.isEmpty() ? name : name + QStringLiteral("  (") + node + QLatin1Char(')'));
+    box->setInformativeText(drive.details);
+    box->open();
 }
 
 QString dolphinDriveKey(const DolphinDrive &drive)
@@ -404,6 +490,14 @@ void dolphinDriveMenu(QWidget *owner, const QPoint &global, const DolphinDrive &
     auto *menu = new QMenu(owner);
     menu->setObjectName(QStringLiteral("DolphinDriveMenu"));
     menu->setAttribute(Qt::WA_DeleteOnClose);
+    if (drive.offlineVolume()) {
+        menu->addAction(label("Volume details"), owner, [owner, drive] { dolphinVolumeInfo(owner, drive); });
+        menu->addAction(label("Mount"), owner, [owner, drive] {
+            withDolphinDrive(drive, owner, [](const DolphinDrive &) {});
+        });
+        menu->popup(global);
+        return;
+    }
     menu->addAction(QIcon::fromTheme(QStringLiteral("document-open-symbolic")), label("Open"),
                     owner, [owner, drive, open] { openDolphinDrive(drive, owner, open); });
     if (newTab)

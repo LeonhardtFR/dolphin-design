@@ -287,6 +287,12 @@ public:
         }
     }
 
+    void linkDrives(DolphinComputerView *view)
+    {
+        if (driveTree)
+            driveTree->link(view);
+    }
+
     void setComputerCount(int count)
     {
         if (count == computerCount)
@@ -454,24 +460,39 @@ private:
         }
     };
 
-    // Keep a single mouse target and a single focus stop. In the overview
-    // the count occupies the disclosure slot until the user interacts with it.
+    // Keep the disclosure visible, even when This PC is active. The count
+    // remains in the breadcrumb and in the accessible description.
     class ComputerToggle final : public QToolButton
     {
     public:
-        using QToolButton::QToolButton;
+        explicit ComputerToggle(QWidget *parent) : QToolButton(parent),
+            turn(this, 155, [this](qreal) { update(); })
+        {
+            connect(this, &QToolButton::toggled, this, [this](bool closed) {
+                turn.move(closed ? 1. : 0.);
+            });
+        }
 
     protected:
-        void paintEvent(QPaintEvent *event) override
+        void paintEvent(QPaintEvent *) override
         {
-            if (text().isEmpty() || underMouse() || hasFocus() || isDown()) {
-                QToolButton::paintEvent(event);
-                return;
-            }
             QPainter painter(this);
-            painter.setPen(palette().highlightedText().color());
-            painter.drawText(rect(), Qt::AlignCenter, text());
+            if (underMouse() || hasFocus()) {
+                auto fill = palette().link().color();
+                fill.setAlpha(32);
+                painter.setPen(hasFocus() && window()->property("dolphinKeyboardNavigation").toBool()
+                    ? QPen(palette().link(), 1.) : QPen(Qt::NoPen));
+                painter.setBrush(fill);
+                painter.drawRoundedRect(rect().adjusted(1, 1, -1, -1), 5, 5);
+            }
+            painter.setBrush(Qt::NoBrush);
+            painter.setPen(QPen(underMouse() ? palette().link() : palette().windowText(), 1.4,
+                                Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            dolphinChevron(painter, QRectF(rect()).center(), isRightToLeft(), 1. - turn.value());
         }
+
+    private:
+        DolphinTransition turn;
     };
 
     class ComputerGrip final : public QToolButton
@@ -546,6 +567,7 @@ private:
     QVBoxLayout *const layout;
     QMap<QString, Section *> sections;
     QPointer<DolphinDriveTree> driveTree;
+    DolphinFold *driveFold = nullptr;
     QPointer<QToolButton> computerPlace;
     QPointer<QToolButton> computerRail;
     bool unified = false;
@@ -753,8 +775,6 @@ private:
         const auto count = show ? QLocale().toString(computerCount) : QString();
         const auto description = !show ? QString() : computerCount == 1
             ? label("1 drive") : label("%1 drives").arg(count);
-        toggle->setText(count);
-        toggle->setFixedWidth(qMax(26, toggle->fontMetrics().horizontalAdvance(count) + 10));
         toggle->setAccessibleDescription(description);
         const auto title = label("This PC");
         const auto hint = show ? title + QStringLiteral(" · ") + description : title;
@@ -813,9 +833,14 @@ private:
         });
         QWidget::setTabOrder(computerPlace, headerControls.value(header));
         QWidget::setTabOrder(headerControls.value(header), section->toggle);
-        driveTree = new DolphinDriveTree(original->model(), std::move(open), std::move(newTab), section->frame);
-        section->sectionRows = driveTree;
-        section->layout->addWidget(driveTree);
+        driveFold = new DolphinFold(section->frame);
+        auto *clip = new QVBoxLayout(driveFold);
+        clip->setContentsMargins(0, 0, 0, 0);
+        clip->setSizeConstraint(QLayout::SetNoConstraint);
+        driveTree = new DolphinDriveTree(original->model(), std::move(open), std::move(newTab), driveFold);
+        clip->addWidget(driveTree, 0, Qt::AlignTop);
+        section->sectionRows = driveFold;
+        section->layout->addWidget(driveFold);
         section->layout->setContentsMargins(0, 0, 0, 4);
         section->layout->addSpacing(4);
         computerSeparator = new QFrame(section->frame);
@@ -840,7 +865,9 @@ private:
 
     void updateSectionPresentation(Section *section)
     {
-        if (section->sectionRows)
+        if (driveFold && section->sectionRows == driveFold)
+            driveFold->setClosed(section->collapsed, true);
+        else if (section->sectionRows)
             section->sectionRows->setVisible(!section->collapsed);
         auto *view = section->view;
         if (!view)

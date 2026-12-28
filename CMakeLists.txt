@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(DolphinDesign VERSION 2.2.1 LANGUAGES C CXX)
+project(DolphinDesign VERSION 2.3.0 LANGUAGES C CXX)
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
     message(FATAL_ERROR "Dolphin Design requires Linux and a native installation of Dolphin.")
@@ -26,7 +26,8 @@ set(DOLPHIN_SDK_ROOT "" CACHE PATH "Optional extracted SDK prefix containing inc
 if(NOT DOLPHIN_SDK_ROOT)
     find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Widgets Xml Pdf PdfWidgets)
     find_package(KF6KIO REQUIRED)
-    target_link_libraries(layout PRIVATE KF6::KIOFileWidgets KF6::KIOCore Qt6::PdfWidgets Qt6::Pdf Qt6::Widgets Qt6::Xml)
+    find_package(KF6Solid REQUIRED)
+    target_link_libraries(layout PRIVATE KF6::Solid KF6::KIOFileWidgets KF6::KIOCore Qt6::PdfWidgets Qt6::Pdf Qt6::Widgets Qt6::Xml)
 else()
     # Packaging hosts can use extracted distribution headers without a system-wide development install.
     file(GLOB qt_dirs "${DOLPHIN_SDK_ROOT}/include/*/qt6")
@@ -38,7 +39,7 @@ else()
         "${qt}/QtXml" "${kf}/Solid" "${kf}/KBookmarks" "${kf}/KConfigCore" "${qt}/QtPdf" "${qt}/QtPdfWidgets" "${kf}/KIO" "${kf}/KIOCore" "${kf}/KIOFileWidgets" "${kf}/KCoreAddons")
     target_compile_options(layout PRIVATE "-ffile-prefix-map=${DOLPHIN_SDK_ROOT}=/usr")
     file(GLOB multiarch_dirs "${DOLPHIN_SDK_ROOT}/lib/*-linux-gnu")
-    foreach(lib IN ITEMS KF6KIOFileWidgets KF6KIOCore Qt6PdfWidgets Qt6Pdf Qt6Widgets Qt6Gui Qt6Core)
+    foreach(lib IN ITEMS KF6Solid KF6KIOFileWidgets KF6KIOCore Qt6PdfWidgets Qt6Pdf Qt6Widgets Qt6Gui Qt6Core)
         find_file(${lib}_FILE "lib${lib}.so.6" HINTS ${multiarch_dirs} "${DOLPHIN_SDK_ROOT}/lib64"
             "${DOLPHIN_SDK_ROOT}/lib" PATHS /usr/lib64 REQUIRED)
         target_link_libraries(layout PRIVATE "${${lib}_FILE}")

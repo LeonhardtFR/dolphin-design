@@ -746,7 +746,6 @@ QPushButton#DolphinComputerCard {
     border-radius: 11px;
     padding: 0;
 }
-QPushButton#DolphinComputerCard:hover { background: palette(button); }
 QPushButton#DolphinComputerCard:pressed { background: palette(alternate-base); }
 QPushButton#DolphinComputerCard[dolphinKeyboardFocus="true"]:focus { border-color: palette(link); }
 QToolButton#DolphinComputerOptions {

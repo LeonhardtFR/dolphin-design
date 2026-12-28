@@ -23,6 +23,9 @@
 #include <QLayout>
 #include <QListView>
 #include <QMainWindow>
+#include <QTreeWidget>
+#include <QMouseEvent>
+#include <QVariantAnimation>
 #include <QMap>
 #include <QMenu>
 #include <QMimeData>
@@ -31,6 +34,7 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QTabWidget>
+#include <QStyle>
 #include <QThread>
 #include <QTimer>
 #include <QToolBar>
@@ -198,6 +202,8 @@ QMap<QPair<int, int>, QString> computerCards(QWidget *page)
     return visible;
 }
 
+void testDriveMotion(QMainWindow *, QWidget *, QLineEdit *, bool);
+
 void testComputer(QMainWindow *window, QToolBar *commands)
 {
     auto *page = part<QWidget>(window, "DolphinComputerView");
@@ -274,9 +280,143 @@ void testComputer(QMainWindow *window, QToolBar *commands)
     filter->selectAll();
     key(filter, Qt::Key_Backspace);
     until([&] { return filter->text().isEmpty() && cards().size() >= 4; }, "clearing filter restores drives");
+    testDriveMotion(window, page, filter, false);
     window->resize(580, 650);
     wait(200);
     checkControls();
+}
+
+void testDriveMotion(QMainWindow *window, QWidget *page, QLineEdit *filter, bool enabled)
+{
+    auto *tree = part<QTreeWidget>(window, "DolphinDriveTree");
+    auto *root = part<QWidget>(window, "DolphinComputerHeader");
+    auto *toggle = part<QToolButton>(root, "DolphinSectionToggle");
+    if (toggle->isChecked())
+        toggle->click();
+    wait(300);
+    require(tree->isVisible() && tree->topLevelItemCount(), "This PC sidebar expanded");
+    const auto systemRow = tree->visualItemRect(tree->topLevelItem(0));
+    auto *surface = tree->viewport();
+    const auto cardForSystem = [page]() -> QPushButton * {
+        for (auto *button : page->findChildren<QPushButton *>("DolphinComputerCard"))
+            if (button->property("driveKind").toString() == "system")
+                return button;
+        return nullptr;
+    };
+    auto *button = cardForSystem();
+    require(button && button->isVisible(), "system volume visible");
+    const auto bounds = button->geometry();
+    auto *hover = part<QVariantAnimation>(tree, "DolphinTreeHover");
+    auto *glow = part<QVariantAnimation>(button, "DolphinVolumeHover");
+    const auto move = [&](const QPoint &p) {
+        QMouseEvent mouse(QEvent::MouseMove, p, surface->mapToGlobal(p), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(surface, &mouse);
+    };
+    QEvent leave(QEvent::Leave);
+    QApplication::sendEvent(surface, &leave);
+    wait(175);
+    move(systemRow.center());
+    const bool animated = enabled && tree->style()->styleHint(QStyle::SH_Widget_Animation_Duration, nullptr, tree) > 0;
+    require((hover->state() == QAbstractAnimation::Running) == animated, "tree respects motion preference");
+    require((glow->state() == QAbstractAnimation::Running) == animated, "linked card respects motion preference");
+    wait(185);
+    require(button == cardForSystem() && button->geometry() == bounds, "hover does not rebuild or move a card");
+    auto color = [](QWidget *w, QPoint p) {
+        const auto pix = w->grab();
+        return pix.toImage().pixelColor((QPointF(p) * pix.devicePixelRatio()).toPoint());
+    };
+    const auto sample = QPoint(button->width() / 2, 4);
+    const auto lit = color(button, sample);
+    QApplication::sendEvent(surface, &leave);
+    wait(190);
+    require(color(button, sample) != lit, "hovering the tree alone highlights the matching card");
+    const auto rowSample = QPoint(systemRow.width() / 2, systemRow.y() + 4);
+    const auto unlit = color(surface, rowSample);
+    const auto pt = button->rect().center();
+    QEnterEvent enter(pt, button->mapTo(button->window(), pt), button->mapToGlobal(pt));
+    QApplication::sendEvent(button, &enter);
+    wait(185);
+    require(color(surface, rowSample) != unlit, "hovering the card highlights the matching row");
+    QApplication::sendEvent(button, &leave);
+    auto *heading = part<QPushButton>(page, "DolphinVolumeHeading");
+    auto *headingHover = part<QVariantAnimation>(heading, "DolphinHeadingHover");
+    QApplication::sendEvent(heading, &leave);
+    wait(180);
+    const auto headingSample = QPoint(heading->width() / 2, 4);
+    const auto background = color(heading, headingSample);
+    const auto hp = heading->rect().center();
+    QEnterEvent overHeading(hp, heading->mapTo(window, hp), heading->mapToGlobal(hp));
+    QApplication::sendEvent(heading, &overHeading);
+    require((headingHover->state() == QAbstractAnimation::Running) == animated, "heading respects motion preference");
+    wait(180);
+    require(color(heading, headingSample) != background, "heading highlights on entry");
+    QApplication::sendEvent(heading, &leave);
+    wait(180);
+    require(color(heading, headingSample) == background, "heading clears after pointer leaves");
+    QApplication::sendEvent(heading, &overHeading);
+    wait(180);
+    QEnterEvent jump(pt, button->mapTo(window, pt), button->mapToGlobal(pt));
+    QApplication::sendEvent(button, &jump);
+    wait(180);
+    require(color(heading, headingSample) == background, "entering a card clears a heading even without a leave");
+    QApplication::sendEvent(button, &leave);
+    heading->click();
+    wait(250);
+    require(heading->isChecked() && !button->isVisible(), "collapse internal volumes");
+    filter->setText("System drive");
+    wait(250);
+    require(!heading->isChecked() && button->isVisible(), "filter reveals a folded match");
+    filter->clear();
+    wait(250);
+    require(heading->isChecked() && !button->isVisible(), "filter restores folded state");
+    heading->click();
+    wait(40);
+    heading->click();
+    wait(40);
+    heading->click();
+    wait(300);
+    require(button->isVisible() && button->visibleRegion().contains(button->rect().center()),
+            "reversing a disclosure leaves no clipped grid");
+    toggle->click();
+    wait(250);
+    require(!tree->isVisible(), "root closed");
+    toggle->click();
+    wait(300);
+    require(tree->isVisible() && tree->height() >= systemRow.height(), "root restored");
+    auto *system = tree->topLevelItem(0);
+    require(system && system->text(0) == "System drive", "test expansion only targets temporary home");
+    tree->setCurrentItem(system);
+    key(tree, Qt::Key_Right);
+    until([&] {
+        return tree->topLevelItem(0) == system && system->isExpanded() && system->childCount() > 2;
+    }, "expanding a drive loads local folders");
+    wait(260);
+    const auto childRow = tree->visualItemRect(system->child(0));
+    const auto childSample = QPoint(childRow.width() / 2, childRow.y() + 4);
+    const auto childIdle = color(surface, childSample);
+    move(childRow.center());
+    wait(180);
+    require(color(surface, childSample) != childIdle, "nested folder hover without a click");
+    QApplication::sendEvent(surface, &leave);
+    key(tree, Qt::Key_Left);
+    wait(320);
+    require(!system->isExpanded(), "cached subtree collapses from keyboard");
+    key(tree, Qt::Key_Right);
+    wait(320);
+    require(system->isExpanded() && tree->visualItemRect(system->child(0)) == childRow,
+            "cached subtree reopens at the same position");
+    key(tree, Qt::Key_Left);
+    wait(320);
+    for (auto *group : page->findChildren<QPushButton *>("DolphinVolumeHeading")) {
+        if (!group->isVisible() || group->accessibleName() != "Unmounted volumes")
+            continue;
+        require(group->isChecked(), "unmounted volumes start closed");
+        group->click();
+        wait(240);
+        require(!page->findChild<QTimer *>("DolphinDriveMount"), "expansion never requests a mount");
+        group->click();
+        wait(240);
+    }
 }
 
 void testExplorer11(QMainWindow *window, QTabWidget *pages, QToolBar *commands)
@@ -324,6 +464,7 @@ void testExplorer11(QMainWindow *window, QTabWidget *pages, QToolBar *commands)
     part<QAction>(window, "DolphinDesignPreferences")->trigger();
     auto *prefs = part<QDialog>(window, "DolphinDesignSettings");
     part<QComboBox>(prefs, "DesignDensity")->setCurrentIndex(0);
+    part<QCheckBox>(prefs, "Design_animations")->setChecked(true);
     prefs->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
     wait(200);
     require(graphite(), "Graphite starts with two header rows on This PC");
@@ -344,6 +485,7 @@ void testExplorer11(QMainWindow *window, QTabWidget *pages, QToolBar *commands)
                     rect(commands).contains(rect(button)), "Sort and View available in the command row");
         return QList<QRect>{rect(tabs), rect(navigation), rect(commands), rect(field), rect(sort), rect(appearance)};
     };
+    testDriveMotion(window, page, filter, true);
     const auto driveHeader = header(filter);
     const auto canSplit = [window] {
         for (auto *action : window->actions())

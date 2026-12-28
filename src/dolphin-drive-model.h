@@ -18,6 +18,23 @@ struct DolphinMount {
 
 using DolphinMounts = QMap<QString, DolphinMount>;
 
+// Only report a shared disk if sysfs identifies a single backing block.
+// A mapper with several members, a virtual device or a missing node is ambiguous.
+static QString dolphinPhysicalDisk(const QString &name, const QString &root = QStringLiteral("/sys/class/block"), int depth = 0)
+{
+    if (depth > 5 || name.isEmpty() || name.contains(QLatin1Char('/')) || name.startsWith(QLatin1Char('.')))
+        return {};
+    const auto path = QFileInfo(root + QLatin1Char('/') + name).canonicalFilePath();
+    if (path.isEmpty())
+        return {};
+    if (QFileInfo::exists(path + QStringLiteral("/partition")))
+        return QFileInfo(path).absolutePath();
+    const auto members = QDir(path + QStringLiteral("/slaves")).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    if (!members.isEmpty())
+        return members.size() == 1 ? dolphinPhysicalDisk(members.first(), root, depth + 1) : QString();
+    return path.contains(QLatin1String("/virtual/")) ? QString() : path;
+}
+
 static bool dolphinUsbBus(const QString &path)
 {
     for (const auto &part : path.split(QLatin1Char('/'))) {
@@ -103,6 +120,10 @@ struct DolphinDrive {
     bool needsMount = false;
     bool busy = false;
     bool mountOnly = false;
+
+    QString blockName = {};
+
+    bool offlineVolume() const { return kind == Local && needsMount; }
 
     bool operator==(const DolphinDrive &) const = default;
 };

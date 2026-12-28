@@ -1,4 +1,7 @@
 #include <KFilePlacesView>
+#include <Solid/Block>
+#include <Solid/Device>
+#include <Solid/StorageVolume>
 
 #include <QAbstractScrollArea>
 #include <QAbstractButton>
@@ -169,6 +172,7 @@ thread_local const CompactColumns *compactColumns = nullptr;
 #include "dolphin-explorer.h"
 static bool dolphinMotionEnabled(const QWidget *widget);
 #include "dolphin-elided-label.h"
+#include "dolphin-motion.h"
 #include "dolphin-drives.h"
 #include "dolphin-computer.h"
 #include "dolphin-drive-tree.h"
@@ -329,9 +333,9 @@ public:
         setAttribute(Qt::WA_TransparentForMouseEvents);
         setAttribute(Qt::WA_NoSystemBackground);
         hide();
-        fade.setDuration(175);
+        fade.setDuration(155);
         fade.setEasingCurve(QEasingCurve::OutCubic);
-        fade.setStartValue(.56);
+        fade.setStartValue(.35);
         fade.setEndValue(0.);
         connect(&fade, &QVariantAnimation::valueChanged, this, [this] { update(); });
         connect(&fade, &QVariantAnimation::finished, this, &QWidget::hide);
@@ -620,6 +624,7 @@ private:
     bool inComputer = false;
     bool restoreComputerPreview = false;
     QPointer<DolphinComputerView> computerView;
+    QUrl motionLocation;
     QPointer<QLineEdit> computerFilter;
     QPointer<QToolButton> computerSort;
     QPointer<QToolButton> driveGrid, driveList;
@@ -635,7 +640,7 @@ private:
     QPointer<QAction> computerTools;
     int driveCount = 0;
     int visibleDrives = 0;
-    QString driveSummary;
+    QString driveSummary, driveTrailSummary;
     QPointer<KFilePlacesView> places;
     QPointer<QDockWidget> placesDock;
     QPointer<DolphinSidebar> sidebar;
@@ -1016,7 +1021,7 @@ private:
                             (!secondary || secondary->isHidden() || inComputer) && editable && !editable(navigator) &&
                                 (!indicator || !indicator->isVisible() || searching || inComputer), searching || inComputer);
         if (inComputer)
-            locationTrail->setDriveTotal(driveSummary);
+            locationTrail->setDriveTotal(driveTrailSummary);
     }
 
     void setupTabs()
@@ -1869,6 +1874,7 @@ private:
             computerView->bindPlaces(places->model());
         sidebar = new DolphinSidebar(placesDock, places, [this](const QUrl &url) { openUrl(url); },
                                      [this](const QUrl &url) { openDriveTab(url); }, favoritePaths, [this] { refresh.start(); });
+        sidebar->linkDrives(computerView);
         sidebar->setComputerCount(driveCount);
         if (auto *toggle = placesDock->findChild<QToolButton *>(QStringLiteral("DolphinSidebarToggle")))
             connect(toggle, &QToolButton::clicked, this, [this] { toggleRequested = true; });
@@ -2795,8 +2801,17 @@ private:
     {
         driveSummary = sharedChrome && visibleDrives != driveCount ? label("%1 of %2 drives").arg(visibleDrives).arg(driveCount)
             : visibleDrives == 1 ? label("1 drive") : label("%1 drives").arg(visibleDrives);
+        driveTrailSummary = driveSummary;
+        const int offline = computerView ? computerView->unmountedCount() : 0;
+        if (offline && visibleDrives == driveCount && sharedChrome) {
+            const int online = driveCount - offline;
+            driveSummary = (online == 1 ? label("1 drive") : label("%1 drives").arg(online))
+                + QStringLiteral(" · ") + (offline == 1 ? label("1 unmounted volume") :
+                                             label("%1 unmounted volumes").arg(offline));
+            driveTrailSummary = label("%1 volumes").arg(driveCount);
+        }
         if (locationTrail)
-            locationTrail->setDriveTotal(driveSummary);
+            locationTrail->setDriveTotal(driveTrailSummary);
         if (explorer && inComputer && selectionCount)
             selectionCount->setText(driveSummary);
     }
@@ -2837,6 +2852,8 @@ private:
         computerView = new DolphinComputerView(model, updateCounts, [this](const QUrl &url) { openUrl(url); },
                                                [this](const QUrl &url) { openDriveTab(url); }, frame);
         contentStack->addWidget(computerView);
+        if (sidebar)
+            sidebar->linkDrives(computerView);
         if (auto *reload = nativeAction("view_redisplay"))
             connect(reload, &QAction::triggered, computerView, &DolphinComputerView::reload);
         contentStack->setCurrentWidget(tabArea);
@@ -3146,6 +3163,15 @@ private:
         if (!computerView)
             return;
         const auto location = currentLocation();
+        if (location.isValid() && motionLocation != location) {
+            if (motionLocation.isValid() && !inSearch && fileFrame && dolphinMotionEnabled(fileFrame)) {
+                if (!pageFade)
+                    pageFade = new DolphinPageFade(fileFrame);
+                if (!pageFade->isVisible())
+                    pageFade->reveal();
+            }
+            motionLocation = location;
+        }
         const bool active = location == dolphinComputerUrl();
         // A pre-existing split (e.g. restored session) must remain closable.
         if (active && !splitVisible()) {

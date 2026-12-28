@@ -7,6 +7,7 @@
 #include <QFileInfo>
 #include <QMap>
 #include <QSet>
+#include <QTemporaryDir>
 #include <QUrl>
 
 namespace {
@@ -65,6 +66,28 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     using Group = DolphinDriveGroup;
+    QTemporaryDir sysfs;
+    CHECK(sysfs.isValid());
+    QDir root(sysfs.path());
+    CHECK(root.mkpath("disk/part1") && root.mkpath("disk/part2") && root.mkpath("mapper/slaves"));
+    for (const QString &part : {QStringLiteral("part1"), QStringLiteral("part2")}) {
+        const auto path = root.filePath("disk/" + part);
+        CHECK(QFile(path + "/partition").open(QIODevice::WriteOnly));
+        CHECK(QFile::link(path, root.filePath(part)));
+    }
+    CHECK(QFile::link(root.filePath("disk/part2"), root.filePath("mapper/slaves/part2")));
+    CHECK(dolphinPhysicalDisk("mapper", root.path()) == root.filePath("disk"));
+    CHECK(dolphinPhysicalDisk("part1", root.path()) == dolphinPhysicalDisk("mapper", root.path()));
+    CHECK(root.mkpath("mapper/slaves/second"));
+    CHECK(dolphinPhysicalDisk("mapper", root.path()).isEmpty());
+    CHECK(dolphinPhysicalDisk("../other", root.path()).isEmpty());
+    CHECK(dolphinPhysicalDisk("gone", root.path()).isEmpty());
+    FakePlaces local;
+    local.rows = {{Group::Device, {}, true, 0}, {Group::Removable, {}, true, 0}};
+    const auto volumes = local.collect({});
+    CHECK(volumes.size() == 3 && !volumes[0].offlineVolume());
+    CHECK(volumes[1].offlineVolume() && !volumes[2].offlineVolume());
+
     auto mounts = parseDolphinMounts(
         "1 0 0:1 / / ro - overlay composefs ro\n"
         "2 1 0:2 /root /sysroot rw - btrfs /dev/dm-0 rw\n"

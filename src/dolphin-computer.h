@@ -154,6 +154,12 @@ class DolphinComputerMeter final : public QProgressBar
 public:
     using QProgressBar::QProgressBar;
 
+    void setHighlight(qreal value)
+    {
+        highlight = value;
+        update();
+    }
+
     void setCapacity(qint64 available, qint64 total, QLabel *caption)
     {
         freeBytes = available;
@@ -167,7 +173,7 @@ public:
         if (explorer == enabled)
             return;
         explorer = enabled;
-        setFixedHeight(explorer ? 8 : 6);
+        setFixedHeight(6);
         if (totalBytes > 0)
             updateCaption(caption);
         update();
@@ -180,12 +186,12 @@ protected:
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setPen(Qt::NoPen);
         const qreal radius = explorer ? 1.5 : height() / 2.;
-        painter.setBrush(explorer ? QColor(211, 212, 214)
+        painter.setBrush(explorer ? QColor(74, 78, 86)
                                   : dolphinMixColor(palette().base().color(), palette().text().color(), .16));
         painter.drawRoundedRect(rect(), radius, radius);
         if (value() > 0) {
             const auto used = qBound(3., width() * value() / qreal(maximum()), qreal(qMax(3, width())));
-            painter.setBrush(explorer ? QBrush(QColor(0, 164, 242)) : palette().link());
+            painter.setBrush(explorer ? QBrush(dolphinMixColor(QColor(70, 170, 250), QColor(138, 202, 255), highlight)) : palette().link());
             const auto x = isRightToLeft() ? width() - used : 0.;
             painter.drawRoundedRect(QRectF(x, 0, used, height()), radius, radius);
         }
@@ -206,9 +212,148 @@ private:
     }
 
     bool explorer = false;
+    qreal highlight = 0.;
     qint64 freeBytes = 0;
     qint64 totalBytes = 0;
 };
+
+class DolphinVolumeButton final : public QPushButton
+{
+public:
+    explicit DolphinVolumeButton(QWidget *parent) : QPushButton(parent),
+        hover(this, 120, [this](qreal value) {
+            if (meter)
+                meter->setHighlight(value);
+            update();
+        })
+    {
+        hover.setObjectName(QStringLiteral("DolphinVolumeHover"));
+    }
+
+    std::function<void(bool)> relay;
+    DolphinComputerMeter *meter = nullptr;
+
+    void highlight(bool on)
+    {
+        if (lit == on)
+            return;
+        lit = on;
+        hover.move(on ? 1. : 0.);
+    }
+
+protected:
+    void enterEvent(QEnterEvent *event) override
+    {
+        QPushButton::enterEvent(event);
+        if (isEnabled()) {
+            pointer.begin();
+            highlight(true);
+            relay(true);
+        }
+    }
+
+    void leaveEvent(QEvent *event) override
+    {
+        QPushButton::leaveEvent(event);
+        pointer.end();
+    }
+
+    void hideEvent(QHideEvent *event) override
+    {
+        pointer.end();
+        highlight(false);
+        QPushButton::hideEvent(event);
+    }
+
+    void paintEvent(QPaintEvent *event) override
+    {
+        QPushButton::paintEvent(event);
+        if (!isEnabled() || hover.value() <= 0.)
+            return;
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        auto tint = palette().link().color();
+        tint.setAlphaF(.13 * hover.value());
+        painter.setBrush(tint);
+        tint.setAlphaF(.34 * hover.value());
+        painter.setPen(tint);
+        const auto radius = explorerTheme() ? 5 : 10;
+        painter.drawRoundedRect(QRectF(rect()).adjusted(1., 1., -1., -1.), radius, radius);
+    }
+
+private:
+    DolphinTransition hover;
+    bool lit = false;
+    DolphinHoverGuard pointer{this, [this] {
+        highlight(false);
+        relay(false);
+    }};
+};
+
+class DolphinVolumeHeading final : public QPushButton
+{
+public:
+    explicit DolphinVolumeHeading(QWidget *parent) : QPushButton(parent),
+        turn(this, 155, [this](qreal) { update(); }),
+        hover(this, 120, [this](qreal) { update(); })
+    {
+        setObjectName(QStringLiteral("DolphinVolumeHeading"));
+        hover.setObjectName(QStringLiteral("DolphinHeadingHover"));
+        setCheckable(true);
+        setFlat(true);
+        setFocusPolicy(Qt::StrongFocus);
+        setCursor(Qt::PointingHandCursor);
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        setMinimumHeight(qMax(28, fontMetrics().height() + 8));
+        connect(this, &QPushButton::toggled, this, [this](bool closed) {
+            turn.move(closed ? 1. : 0., isVisible());
+        });
+    }
+
+protected:
+    void enterEvent(QEnterEvent *event) override
+    {
+        QPushButton::enterEvent(event);
+        pointer.begin();
+        hover.move(1.);
+    }
+
+    void leaveEvent(QEvent *event) override
+    {
+        QPushButton::leaveEvent(event);
+        pointer.end();
+    }
+
+    void hideEvent(QHideEvent *event) override
+    {
+        pointer.end();
+        hover.move(0., false);
+        QPushButton::hideEvent(event);
+    }
+
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        const auto accent = palette().link().color();
+        const bool keyboard = hasFocus() && window()->property("dolphinKeyboardNavigation").toBool();
+        if (hover.value() > 0. || keyboard) {
+            auto tint = accent;
+            tint.setAlpha(keyboard ? 18 : qRound(18 * hover.value()));
+            painter.setBrush(tint);
+            painter.setPen(keyboard ? QPen(accent) : QPen(Qt::NoPen));
+            painter.drawRoundedRect(rect().adjusted(1, 1, -1, -1), 5, 5);
+        }
+        painter.setBrush(Qt::NoBrush);
+        painter.setPen(QPen(accent, 1.35, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        dolphinChevron(painter, QPointF(isRightToLeft() ? width() - 11 : 11, height() / 2.),
+                       isRightToLeft(), 1. - turn.value());
+    }
+
+private:
+    DolphinTransition turn, hover;
+    DolphinHoverGuard pointer{this, [this] { hover.move(0.); }};
+};
+
 
 class DolphinComputerView final : public QScrollArea
 {
@@ -227,9 +372,10 @@ public:
         page->setObjectName(QStringLiteral("DolphinComputerPage"));
         body = new QVBoxLayout(page);
         body->setContentsMargins(12, 18, 12, 12);
-        drives = addSection(body, "Internal drives");
-        networks = addSection(body, "Network drives");
-        removable = addSection(body, "USB drives");
+        addSection(drives, "Internal volumes");
+        addSection(networks, "Network drives");
+        addSection(removable, "USB drives");
+        addSection(offline, "Unmounted volumes", true);
         empty = new QLabel(page);
         empty->setObjectName(QStringLiteral("DolphinComputerEmpty"));
         empty->setWordWrap(true);
@@ -259,24 +405,36 @@ public:
         widget()->setStyleSheet(explorer ? QStringLiteral(
             "QPushButton#DolphinComputerCard { background: transparent; border: 1px solid transparent;"
             " border-radius: 5px; padding: 0; }"
-            "QPushButton#DolphinComputerCard:enabled:hover { background: rgba(205, 225, 247, 25); }"
             "QPushButton#DolphinComputerCard:enabled:pressed { background: rgba(145, 196, 241, 49); }"
             "QPushButton#DolphinComputerCard[dolphinKeyboardFocus=\"true\"]:focus { border-color: #9ed5ff; }"
             "QLabel#DolphinComputerHeading, QLabel#DolphinComputerCount { color: #a4caef; padding: 0; }"
             "QLabel#DolphinComputerCount { font-weight: 600; padding-right: 5px; }"
-            "QFrame#DolphinComputerRule { background: #73869b; border: 0; }"
+            "QFrame#DolphinComputerRule { background: #495463; border: 0; }"
             "QLabel#DolphinComputerDescription, QLabel#DolphinComputerFree,"
             "QLabel#DolphinComputerUnmounted { color: #d3d4d7; background: transparent; }")
             : QString());
         body->setContentsMargins(explorer ? QMargins(15, 11, 15, 12) : QMargins(12, 18, 12, 12));
-        for (auto *section : {&drives, &networks, &removable}) {
+        for (auto *section : {&drives, &networks, &removable, &offline}) {
             section->header->setSpacing(explorer ? 5 : 13);
             for (const auto &card : std::as_const(section->cards))
                 applyCardTheme(card);
         }
-        if (!drives.cards.isEmpty() || !networks.cards.isEmpty() || !removable.cards.isEmpty())
+        if (!drives.cards.isEmpty() || !networks.cards.isEmpty() || !removable.cards.isEmpty() || !offline.cards.isEmpty())
             present();
     }
+
+    std::function<void(const std::optional<DolphinDrive> &)> onCardHover;
+
+    void highlightDrive(const std::optional<DolphinDrive> &drive)
+    {
+        if (!isVisible())
+            return;
+        for (const auto *section : {&drives, &networks, &removable, &offline})
+            for (const auto &card : section->cards)
+                card.button->highlight(drive && card.drive == *drive && card.button->isVisible());
+    }
+
+    int unmountedCount() const { return offline.cards.size(); }
 
     void setFilter(const QString &text)
     {
@@ -284,6 +442,8 @@ public:
         if (query == filter)
             return;
         filter = query;
+        for (auto *section : {&drives, &networks, &removable, &offline})
+            section->filterClosed = false;
         present();
     }
 
@@ -358,7 +518,7 @@ protected:
 
 private:
     struct Card {
-        QPushButton *button;
+        DolphinVolumeButton *button;
         QToolButton *options;
         QLabel *percent;
         DolphinComputerBadge *icon;
@@ -369,6 +529,7 @@ private:
         QLabel *node;
         QString name;
         QString searchText;
+        DolphinDrive drive;
     };
 
     struct Section {
@@ -379,6 +540,10 @@ private:
         QList<Card> cards;
         QList<int> visible;
         int columns = 0;
+        DolphinVolumeHeading *toggle = nullptr;
+        DolphinFold *fold = nullptr;
+        bool closed = false;
+        bool filterClosed = false;
     };
 
     QPointer<QAbstractItemModel> model;
@@ -398,6 +563,7 @@ private:
     Section drives;
     Section networks;
     Section removable;
+    Section offline;
 
     static void emphasize(QLabel *label)
     {
@@ -410,33 +576,62 @@ private:
         label->setFont(font);
     }
 
-    static Section addSection(QBoxLayout *body, const char *name)
+    void addSection(Section &data, const char *name, bool closed = false)
     {
         auto *group = new QWidget(body->parentWidget());
         auto *section = new QVBoxLayout(group);
         section->setContentsMargins(0, 0, 0, 0);
-        section->setSpacing(11);
-        auto *header = new QHBoxLayout;
+        auto *toggle = new DolphinVolumeHeading(group);
+        auto *header = new QHBoxLayout(toggle);
         header->setSpacing(13);
-        header->setContentsMargins(1, 0, 3, 0);
-        auto *heading = new QLabel(label(name), group);
+        header->setContentsMargins(23, 1, 3, 1);
+        auto *heading = new DolphinElidedLabel(Qt::ElideRight, toggle);
         heading->setObjectName(QStringLiteral("DolphinComputerHeading"));
+        heading->setText(label(name));
+        heading->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
+        heading->setMinimumWidth(0);
         emphasize(heading);
         header->addWidget(heading);
-        auto *count = new QLabel(group);
+        auto *count = new QLabel(toggle);
         count->setObjectName(QStringLiteral("DolphinComputerCount"));
         header->addWidget(count);
-        auto *rule = new QFrame(group);
+        auto *rule = new QFrame(toggle);
         rule->setObjectName(QStringLiteral("DolphinComputerRule"));
         rule->setFixedHeight(1);
         header->addWidget(rule, 1);
-        section->addLayout(header);
-        auto *grid = new QGridLayout;
+        for (auto *child : toggle->findChildren<QWidget *>())
+            child->setAttribute(Qt::WA_TransparentForMouseEvents);
+        section->addWidget(toggle);
+        auto *fold = new DolphinFold(group);
+        auto *grid = new QGridLayout(fold);
+        grid->setSizeConstraint(QLayout::SetNoConstraint);
         grid->setContentsMargins(0, 0, 0, 0);
         grid->setHorizontalSpacing(12);
-        section->addLayout(grid);
+        section->addWidget(fold);
         body->addWidget(group, 0, Qt::AlignTop);
-        return {group, grid, count, header, {}, {}};
+        data.group = group;
+        data.grid = grid;
+        data.header = header;
+        data.count = count;
+        data.toggle = toggle;
+        data.fold = fold;
+        data.closed = closed;
+        toggle->setAccessibleName(label(name));
+        toggle->setChecked(closed);
+        fold->setClosed(closed, false);
+        connect(toggle, &QPushButton::clicked, this, [this, &data](bool hide) {
+            (filter.isEmpty() ? data.closed : data.filterClosed) = hide;
+            data.fold->setClosed(hide, true);
+            describe(data);
+        });
+    }
+
+    static void describe(Section &section)
+    {
+        const auto text = label(section.toggle->isChecked() ? "Expand %1" : "Collapse %1")
+                              .arg(section.toggle->accessibleName());
+        section.toggle->setToolTip(text);
+        section.toggle->setAccessibleDescription(text + QStringLiteral(" · ") + section.count->text());
     }
 
     static void clear(Section &section)
@@ -447,43 +642,6 @@ private:
         section.cards.clear();
         section.visible.clear();
         section.columns = 0;
-    }
-
-    // Only shorten Solid's generated descriptions. Never replace a volume label
-    // or a bookmark name that happens to contain a number.
-    static QString cardName(const DolphinDrive &drive, QString &device)
-    {
-        if (!drive.needsMount || drive.kind != DolphinDrive::Local)
-            return drive.name;
-        const auto description = drive.name.simplified();
-        const auto split = description.lastIndexOf(QLatin1String(" ("));
-        if (split < 0 || !description.endsWith(QLatin1Char(')')))
-            return drive.name;
-        const auto node = description.mid(split + 2, description.size() - split - 3);
-        if (node.isEmpty() || !node.back().isDigit() ||
-            !(node.startsWith(QLatin1String("nvme")) || node.startsWith(QLatin1String("mmcblk")) ||
-              node.startsWith(QLatin1String("sd")) || node.startsWith(QLatin1String("vd")) ||
-              node.startsWith(QLatin1String("hd"))))
-            return drive.name;
-        auto size = description.left(split);
-        const auto prefix = QStringLiteral("Disque dur interne ");
-        const auto suffix = QStringLiteral(" Internal Drive");
-        if (size.startsWith(prefix))
-            size.remove(0, prefix.size());
-        else if (size.endsWith(suffix))
-            size.chop(suffix.size());
-        else
-            return drive.name;
-        auto number = size.section(QLatin1Char(' '), 0, 0);
-        const auto unit = size.section(QLatin1Char(' '), 1);
-        bool numeric = false;
-        QString(number).replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&numeric);
-        if (!numeric || unit.isEmpty() || unit.size() > 3 || (!unit.endsWith(QLatin1Char('o')) && !unit.endsWith(QLatin1Char('B'))))
-            return drive.name;
-        if (number.endsWith(QLatin1String(",0")) || number.endsWith(QLatin1String(".0")))
-            number.chop(2);
-        device = node;
-        return label("Partition of %1").arg(number + QChar(QChar::Nbsp) + unit);
     }
 
     enum class DeviceAction { None, Mount, Eject, Unmount };
@@ -557,10 +715,16 @@ private:
     void addCard(Section &section, const DolphinDrive &drive)
     {
         QString device;
-        const auto name = cardName(drive, device);
+        const auto name = dolphinVolumeName(drive, device);
+        if (!drive.blockName.isEmpty())
+            device = drive.blockName;
         const auto &url = drive.root;
-        const auto details = device.isEmpty() ? drive.details : label("Partition not mounted");
-        auto *button = new QPushButton(section.group);
+        const auto details = drive.details;
+        auto *button = new DolphinVolumeButton(section.fold);
+        button->relay = [this, drive](bool on) {
+            if (onCardHover)
+                onCardHover(on ? std::optional<DolphinDrive>(drive) : std::nullopt);
+        };
         button->setObjectName(QStringLiteral("DolphinComputerCard"));
         const auto location = dolphinDriveLocation(url);
         button->setProperty("computerLocation", location);
@@ -595,6 +759,7 @@ private:
         top->addWidget(percent);
         auto *meter = new DolphinComputerMeter(button);
         meter->setAttribute(Qt::WA_TransparentForMouseEvents);
+        button->meter = meter;
         meter->setRange(0, 1000);
         meter->setTextVisible(false);
         meter->setFixedHeight(6);
@@ -639,9 +804,11 @@ private:
         button->setAccessibleDescription(device.isEmpty() ? details : device + QStringLiteral(", ") + details);
         const auto path = dolphinKdeConnect(url) ? QString() : location;
         const auto tip = path.isEmpty() ? drive.name : drive.name + QLatin1Char('\n') + path;
-        button->setToolTip(Qt::mightBeRichText(tip) ? Qt::convertFromPlainText(tip) : tip);
+        button->setToolTip(drive.offlineVolume()
+            ? Qt::convertFromPlainText(label("Volume details") + QLatin1Char('\n') + drive.name)
+            : Qt::mightBeRichText(tip) ? Qt::convertFromPlainText(tip) : tip);
         const auto search = QStringList{drive.name, name, device, details, path}.join(QLatin1Char('\n'));
-        section.cards.append({button, options, percent, icon, text, action, meter, caption, node, name, search});
+        section.cards.append({button, options, percent, icon, text, action, meter, caption, node, name, search, drive});
         if (explorer)
             applyCardTheme(section.cards.constLast());
         // Never block the GUI on statvfs, and never contact a saved network
@@ -671,6 +838,10 @@ private:
             });
         }
         connect(button, &QPushButton::clicked, this, [this, drive] {
+            if (drive.offlineVolume()) {
+                dolphinVolumeInfo(this, drive);
+                return;
+            }
             openDolphinDrive(drive, this, [this](const QUrl &target) {
                 if (isVisible())
                     navigate(target);
@@ -689,18 +860,21 @@ private:
     {
         const auto *focused = QApplication::focusWidget();
         const auto focusName = focused && widget()->isAncestorOf(focused) ? focused->accessibleName() : QString();
+        if (onCardHover)
+            onCardHover(std::nullopt);
         clear(drives);
         clear(networks);
         clear(removable);
+        clear(offline);
         mounts = readDolphinMounts();
         for (const auto &drive : dolphinDriveEntries(model, mounts)) {
-            auto &section = drive.kind == DolphinDrive::Network ? networks :
+            auto &section = drive.offlineVolume() ? offline : drive.kind == DolphinDrive::Network ? networks :
                 drive.kind == DolphinDrive::Removable ? removable : drives;
             addCard(section, drive);
         }
         present();
         if (!focusName.isEmpty()) {
-            for (const auto *section : {&drives, &networks, &removable}) {
+            for (const auto *section : {&drives, &networks, &removable, &offline}) {
                 for (int index : section->visible) {
                     const auto &card = section->cards.at(index);
                     if (card.button->accessibleName() == focusName)
@@ -722,7 +896,7 @@ private:
         int shown = 0;
         body->setSpacing(explorer ? (listMode ? 10 : 14) : (listMode ? 12 : 21));
         QWidget *previous = nullptr;
-        for (auto *section : {&drives, &networks, &removable}) {
+        for (auto *section : {&drives, &networks, &removable, &offline}) {
             section->visible.clear();
             section->columns = 0;
             section->grid->setVerticalSpacing(explorer ? (listMode ? 2 : 5) : (listMode ? 6 : 13));
@@ -741,6 +915,9 @@ private:
                     return sortMode == 1 ? order < 0 : order > 0;
                 });
             }
+            if (previous)
+                QWidget::setTabOrder(previous, section->toggle);
+            previous = section->toggle;
             for (const int index : std::as_const(section->visible)) {
                 const auto &card = section->cards.at(index);
                 if (previous)
@@ -755,6 +932,10 @@ private:
             }
             const auto count = QString::number(section->visible.size());
             section->count->setText(explorer ? QStringLiteral("(%1)").arg(count) : count);
+            const bool closed = filter.isEmpty() ? section->closed : section->filterClosed;
+            section->toggle->setChecked(closed);
+            section->fold->setClosed(closed, false);
+            describe(*section);
             section->group->setVisible(!section->visible.isEmpty());
             total += section->cards.size();
             shown += section->visible.size();
@@ -768,22 +949,24 @@ private:
 
     void arrange()
     {
-        if (arranging || !widget() || !drives.grid || !networks.grid || !removable.grid)
+        if (arranging || !widget() || !drives.grid || !networks.grid || !removable.grid || !offline.grid)
             return;
         const QScopedValueRollback guard(arranging, true);
         const auto margins = body->contentsMargins();
         const int room = qMax(1, viewport()->width() - margins.left() - margins.right());
         const int gap = drives.grid->horizontalSpacing();
-        for (auto *section : {&drives, &networks, &removable}) {
+        for (auto *section : {&drives, &networks, &removable, &offline}) {
             const bool network = section == &networks;
-            const int limit = listMode || section == &removable ? 1 : network ? 3 : 2;
-            const int minimum = network ? qMax(234, fontMetrics().averageCharWidth() * 15 + 112)
+            const int limit = listMode || section == &removable || section == &offline ? 1 :
+                              network || (explorer && section->visible.size() == 3) ? 3 : 2;
+            const int minimum = network || (explorer && limit == 3) ? qMax(258, fontMetrics().averageCharWidth() * 20 + 126)
                                         : qMax(314, fontMetrics().averageCharWidth() * 24 + 122);
             const int columns = qBound(1, (room + gap) / (minimum + gap), limit);
             const int used = qMin(columns, qMax(1, int(section->visible.size())));
             const int cell = (room - (used - 1) * gap) / used;
             const bool compact = listMode || cell < (explorer ? (network ? 248 : 346) : (network ? 242 : 303));
-            const int badge = compact ? 30 : explorer ? (network ? 48 : 52) : 44;
+            const int badge = compact ? (explorer && !listMode && cell >= 286 ? 44 : 30)
+                                      : explorer ? (network ? 48 : 52) : 44;
             const int classicHeight = listMode ? (network ? 53 : 60) : network ? 79 : section == &removable ? 83 : 89;
             const int explorerHeight = listMode ? (network ? 47 : 56) : network ? 64 : 70;
             const int height = explorer ? explorerHeight : classicHeight;
