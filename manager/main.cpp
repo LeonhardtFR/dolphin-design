@@ -375,7 +375,7 @@ class Manager final : public QWidget {
         logo->setPixmap(QIcon(asset("manager-icon.svg")).pixmap(34,28));
         h->addWidget(logo);
         h->addWidget(text("Dolphin Design","strong"));
-        if (side->width()>=210) h->addWidget(text("2.7.4","tag"));
+        if (side->width()>=210) h->addWidget(text("2.7.5","tag"));
         h->addStretch();
         rail->addWidget(brand);
         rail->addSpacing(17);
@@ -635,6 +635,11 @@ class Manager final : public QWidget {
             row("warn",t("Check installation","Vérifier l’installation"),
                 broken()?t("Modified or missing files","Fichiers modifiés ou absents"):field("error").section('\n',0,0),
                 "diagnostic",[this]{showPage(3);});
+        } else if (isOpen() && !installed()) {
+            row("refresh",t("Dolphin is open","Dolphin est ouvert"),
+                t("Finish transfers, close Dolphin and click here to finish checks.",
+                  "Termine les transferts, ferme Dolphin et clique ici pour finir les contrôles."),
+                "refresh",[this]{run({"diagnose"});});
         } else if (!installed()) {
             row("shield",t("All checks passed","Tous les contrôles sont passés"),
                 field("desktop")+"  ·  Dolphin "+field("dolphin"),"install-row",[this]{install();});
@@ -703,8 +708,8 @@ class Manager final : public QWidget {
         panel->addLayout(notes);
         QString body=release.value("notes").toString();
         if (!available)
-            body=english?QStringLiteral("The floating toolbar responds as you extend a selection. Submenus leave extra room between folder names and arrows."):
-                QStringLiteral("La barre flottante réagit dès que vous étendez la sélection. Les sous-menus laissent davantage de place entre les noms de dossiers et les flèches.");
+            body=english?QStringLiteral("Open the offline .desktop installer directly from Dolphin. Tabs and window buttons stay above the navigation bar when a session is restored."):
+                QStringLiteral("Le lanceur .desktop ouvre l’installateur hors ligne depuis Dolphin. Les onglets et les boutons de fenêtre restent au-dessus de la barre de navigation après restauration de la session.");
         else {
             auto re=QRegularExpression("(?ims)^#{1,4}\\s*"+QString(english?"(?:EN|English)":"(?:FR|Français)")+
                                        "\\s*\\n(.*?)(?=^#{1,4}\\s*(?:EN|English|FR|Français)\\s*$|\\z)");
@@ -1109,7 +1114,7 @@ public:
         });
         auto *help=new QShortcut(QKeySequence::HelpContents,this);
         connect(help,&QShortcut::activated,this,[this]{
-            info("Dolphin Design 2.7.4",t("Alt+1 to Alt+4 switch sections. Select a theme to preview it, then apply it. "
+            info("Dolphin Design 2.7.5",t("Alt+1 to Alt+4 switch sections. Select a theme to preview it, then apply it. "
                 "Choose an update mode in Preferences. Pin a backup to keep it outside automatic rotation.",
                 "Alt+1 à Alt+4 permettent de changer de section. Sélectionne un thème pour le prévisualiser puis applique-le. "
                 "Choisis le mode de mise à jour dans Préférences. Épingle une copie pour la conserver sans limite de durée."));

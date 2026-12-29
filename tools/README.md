@@ -1,5 +1,9 @@
 # Release signing
 
+The packager also creates a standalone `.desktop` and its detached signature. It embeds the signed `.run` as data. The launcher checks its SHA-256 digest and passes it to Python in isolated mode. The inner installer verifies the signed kit before extraction. No web download is needed at launch. Verify the outer signature before KDE marks the file as trusted, since KDE can add a line to the file. The embedded checks alone cannot authenticate a replacement launcher.
+
+Test a copy with mode `0644` under a regular KDE Plasma 6 account. Double-click it in Dolphin, confirm the KDE prompts and check that the manager opens without installing. Keep the platform and architecture in release filenames. Only advertise builds actually tested with the target Dolphin series.
+
 After a clean build and test run, create the release outside the repository. Keep the matching Ed25519 signing key outside the checkout with owner-only permissions. Do not commit the signing key or upload it with the release.
 
 ```bash
@@ -7,10 +11,14 @@ python3 tools/package.py --key "$SIGNING_KEY" --output "$ARTIFACTS"
 (cd "$ARTIFACTS" && sha256sum --check SHA256SUMS)
 ```
 
-The output directory must be new. The build host determines the target distribution and architecture. Check the installer with `./<filename>.run --check` and test it in a disposable Plasma profile before publishing. Ship both files with their matching detached `.sig` files and `SHA256SUMS` under the exact version tag. The manager uses the signed `.tar.gz` and the digest from GitHub Releases. A missing signature disables installation from that release. Keep a trusted offline copy of the public key for verifying the outer installer before its first run.
+The output directory must be new. The build host determines the target distribution and architecture. Check the installer with `./<filename>.run --check` and test it in a disposable Plasma profile before publishing. Ship the `.desktop`, `.run` and `.tar.gz` files with their matching detached `.sig` files and `SHA256SUMS` under the exact version tag. The manager uses the signed `.tar.gz` and the digest from GitHub Releases. A missing signature disables installation from that release. Keep a trusted offline copy of the public key for verifying the outer installer before its first run.
 
 # Signature des versions
 
+Le script produit aussi un `.desktop` autonome et sa signature détachée. Le lanceur contient le `.run` signé, vérifie son empreinte SHA-256 et le transmet à Python en mode isolé. L’installateur vérifie la signature du kit avant extraction. L’ouverture fonctionne hors ligne. Vérifiez la signature externe avant la première ouverture, car KDE peut ajouter une ligne au fichier lors de l’autorisation. Les vérifications internes seules ne permettent pas d’authentifier un lanceur remplacé.
+
+Testez une copie avec les droits `0644` sur un compte ordinaire sous KDE Plasma 6. Double-cliquez dessus dans Dolphin, confirmez les demandes de KDE et vérifiez que le gestionnaire s’ouvre sans rien installer. Conservez la plateforme et l’architecture dans le nom des fichiers publiés. Annoncez uniquement les versions réellement testées avec la série de Dolphin visée.
+
 Après compilation et validation sur une copie de travail propre, utilisez la commande ci-dessus. La clé privée Ed25519 doit correspondre à `resources/release.pub`. Conservez-la hors du dépôt avec des droits réservés à son propriétaire. Gardez une copie de secours sécurisée.
 
-Le répertoire de sortie doit être nouveau. La distribution et l’architecture correspondent à la machine de compilation. Testez le fichier `.run` avec `--check`, puis sur un profil Plasma jetable. Joignez le fichier `.run`, l’archive `.tar.gz`, leurs deux signatures `.sig` et `SHA256SUMS` à la version GitHub correspondante. Le gestionnaire exige la signature et l’empreinte de l’archive pour l’installer. Vérifiez le fichier `.run` avec une copie de confiance de la clé publique avant la première exécution.
+Le répertoire de sortie doit être nouveau. La distribution et l’architecture correspondent à la machine de compilation. Testez le fichier `.run` avec `--check`, puis sur un profil Plasma jetable. Joignez les fichiers `.desktop` et `.run`, l’archive `.tar.gz`, leurs trois signatures `.sig` et `SHA256SUMS` à la version GitHub correspondante. Le gestionnaire exige la signature et l’empreinte de l’archive pour l’installer. Vérifiez le lanceur choisi avec une copie de confiance de la clé publique avant la première exécution.

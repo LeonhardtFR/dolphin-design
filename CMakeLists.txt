@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(DolphinDesign VERSION 2.7.4 LANGUAGES C CXX)
+project(DolphinDesign VERSION 2.7.5 LANGUAGES C CXX)
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
     message(FATAL_ERROR "Dolphin Design requires Linux and a native installation of Dolphin.")

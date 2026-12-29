@@ -504,6 +504,12 @@ public:
         connect(&searchRefresh, &QTimer::timeout, this, [this] { updateSearchResults(); });
         setupTabs();
         setupCommandBar();
+        if (tabBand && toolbar && commands) {
+            for (auto *bar : {tabBand.data(), toolbar.data(), commands.data()})
+                bar->installEventFilter(this);
+            headerCheck.setSingleShot(true);
+            connect(&headerCheck, &QTimer::timeout, this, [this] { restoreHeaderOrder(); });
+        }
         for (const auto *name : {"go_back", "go_up"}) {
             if (auto *action = nativeAction(name))
                 connect(action, &QAction::triggered, this, [this] { reverseNavigation.start(); });
@@ -547,6 +553,13 @@ public:
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override
     {
+        if (watched == tabBand || watched == toolbar || watched == commands) {
+            // A saved QMainWindow state can move whole rows after setupTabs().
+            // Wait for all three geometries to settle before changing the layout.
+            if ((event->type() == QEvent::Move || event->type() == QEvent::Show) && !headerCheck.isActive())
+                headerCheck.start(0);
+            return false;
+        }
         if (event->type() == QEvent::Show && watched->property("dolphinConnectCommand").toBool()) {
             static_cast<QWidget *>(watched)->hide();
             return true;
@@ -700,6 +713,7 @@ protected:
 private:
     QMainWindow *const window;
     QTimer refresh;
+    QTimer headerCheck;
     QTimer batchRefresh;
     QTimer revealSelection;
     QTimer searchRefresh;
@@ -1194,6 +1208,30 @@ private:
                                 (!indicator || !indicator->isVisible() || searching || inComputer), searching || inComputer);
         if (inComputer)
             locationTrail->setDriveTotal(driveTrailSummary);
+    }
+
+    void restoreHeaderOrder()
+    {
+        if (!tabBand || !toolbar || !commands || !window->isVisible() || !toolbar->isVisible())
+            return;
+        // Keep the native navigation widget and all user docks. Only repair
+        // misplaced rows, including a command bar revealed on leaving This PC.
+        const auto top = Qt::TopToolBarArea;
+        const bool moveNavigation = window->toolBarArea(toolbar) != top;
+        const bool moveTabs = moveNavigation || window->toolBarArea(tabBand) != top ||
+                              tabBand->geometry().bottom() >= toolbar->y();
+        const bool moveCommands = moveNavigation || window->toolBarArea(commands) != top ||
+                                  (commands->isVisible() && toolbar->geometry().bottom() >= commands->y());
+        if (moveNavigation)
+            window->addToolBar(top, toolbar);
+        if (moveTabs) {
+            window->insertToolBar(toolbar, tabBand);
+            window->insertToolBarBreak(toolbar);
+        }
+        if (moveCommands) {
+            window->addToolBar(top, commands);
+            window->insertToolBarBreak(commands);
+        }
     }
 
     void setupTabs()

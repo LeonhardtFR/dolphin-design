@@ -489,6 +489,28 @@ void testExplorer11(QMainWindow *window, QTabWidget *pages, QToolBar *commands)
     prefs->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
     wait(200);
     require(graphite(), "Graphite starts with two header rows on This PC");
+    // Simulate a saved toolbar layout applied after the frameless window has
+    // been shown. A native navigation row above the window buttons is invalid.
+    const auto checkRestoredRows = [&] {
+        const auto good = window->saveState();
+        window->insertToolBar(tabs, navigation);
+        window->insertToolBarBreak(tabs);
+        const auto reversed = window->saveState();
+        require(window->restoreState(good) && window->restoreState(reversed), "restore reversed header state");
+        window->layout()->activate();
+        require(navigation->y() < tabs->y(), "regression fixture places navigation above the tabs");
+        until([&] {
+            return tabs->isVisible() && navigation->isVisible() &&
+                tabs->geometry().bottom() < navigation->y() &&
+                (!commands->isVisible() || navigation->geometry().bottom() < commands->y());
+        }, "window controls stay above navigation after session restore");
+        for (auto *id : {"DolphinWindowMinimize", "DolphinWindowMaximize", "DolphinWindowClose"}) {
+            auto *control = part<QToolButton>(window, id);
+            require(control->isVisible() && tabs->geometry().contains(QRect(control->mapTo(window, QPoint()), control->size())),
+                    "window button remains in the first header row");
+        }
+    };
+    checkRestoredRows();
     selectTheme("DolphinExplorer11");
     until([&] { return commands->isVisible() && navigation->isAncestorOf(filter) && filter->isVisible(); },
           "Explorer 11 moves the drive filter into navigation without changing tabs");
@@ -507,6 +529,7 @@ void testExplorer11(QMainWindow *window, QTabWidget *pages, QToolBar *commands)
         return QList<QRect>{rect(tabs), rect(navigation), rect(commands), rect(field), rect(sort), rect(appearance)};
     };
     testDriveMotion(window, page, filter, true);
+    checkRestoredRows();
     const auto driveHeader = header(filter);
     const auto canSplit = [window] {
         for (auto *action : window->actions())
@@ -614,6 +637,7 @@ void testExplorer11(QMainWindow *window, QTabWidget *pages, QToolBar *commands)
     until([&] { return page->isVisible() && filter->isVisible(); }, "shared Graphite This PC");
     for (auto *scheme : {"DolphinPorcelaine", "DolphinArdoise", "DolphinGraphiteV3"}) {
         selectTheme(scheme);
+        checkRestoredRows();
         require(header(filter) == sharedHeader, "same controls after switching color scheme");
     }
     setShared(false);

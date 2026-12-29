@@ -1,5 +1,6 @@
 """Build the signed native kit from a clean, built and tested checkout."""
 import argparse
+import base64
 import gzip
 import hashlib
 import json
@@ -75,6 +76,28 @@ def sign(file, key):
     return sig
 
 
+def desktop_installer(app):
+    """A local KDE launcher with the exact signed .run as its only payload."""
+    source = (ROOT / "tools/desktop.py").read_text(encoding="utf-8")
+    if source.count("BUNDLE_SHA256") != 1 or any(ch in source for ch in ('"', "\\", "$", "%", chr(96))):
+        raise ValueError("Check desktop Exec quoting before packaging.")
+    # One quoted argument, with Desktop Entry string escapes. %k is a separate
+    # argument so spaces or metacharacters in a download name remain literal.
+    code = source.replace("BUNDLE_SHA256", digest(app)).replace("\n", r"\n")
+    desktop = app.with_suffix(".desktop")
+    desktop.write_text(
+        "[Desktop Entry]\nType=Application\n"
+        "Name=Install Dolphin Design\nName[fr]=Installer Dolphin Design\n"
+        "Comment=Check compatibility and open the installer\n"
+        "Comment[fr]=Vérifier la compatibilité et ouvrir l’installateur\n"
+        "Icon=preferences-desktop-theme\nTerminal=false\nCategories=Settings;DesktopSettings;\n"
+        'Exec=python3 -I -c "' + code + '" %k\n'
+        "X-DolphinDesign-Bundle=" + base64.b64encode(app.read_bytes()).decode("ascii") + "\n",
+        encoding="utf-8",
+    )
+    return desktop
+
+
 def package(key, out):
     if key.resolve().is_relative_to(ROOT) or key.stat().st_mode & 0o077:
         raise SystemExit("Keep the private key outside this checkout with mode 0600.")
@@ -102,6 +125,7 @@ def package(key, out):
                 z.writestr(zipfile.ZipInfo(name), file.read_bytes())
         app.chmod(0o755)
         sign(app, key)
+        sign(desktop_installer(app), key)
         sums = "".join(f"{digest(p)}  {p.name}\n" for p in sorted(stage.iterdir()))
         (stage / "SHA256SUMS").write_text(sums)
         stage.rename(out)
