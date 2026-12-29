@@ -19,6 +19,8 @@ public:
         setMouseTracking(true);
         setFocusPolicy(Qt::StrongFocus);
         setMinimumWidth(0);
+        tabArrival.setObjectName(QStringLiteral("DolphinTabArrival"));
+        activation.setObjectName(QStringLiteral("DolphinTabActivation"));
         hoverFade.setStartValue(0.);
         hoverFade.setEndValue(1.);
         hoverFade.setEasingCurve(QEasingCurve::OutCubic);
@@ -55,6 +57,23 @@ public:
         bool geometryChanged = compactWidth != compact;
         compactWidth = compact;
         const QSignalBlocker blocker(this);
+        QList<QPointer<QWidget>> pages;
+        int incoming = -1;
+        for (int i = 0; i < native->count(); ++i) {
+            auto *page = native->widget(i);
+            pages.append(page);
+            if (!knownPages.isEmpty() && count() < native->count() && !knownPages.contains(page))
+                incoming = i;
+        }
+        if (pages.size() < knownPages.size() && !movingTab && dolphinMotionEnabled(this)) {
+            for (int i = 0; i < knownPages.size() && i < count(); ++i) {
+                if (!pages.contains(knownPages.at(i)) && isTabVisible(i)) {
+                    depart(i);
+                    break;
+                }
+            }
+        }
+        knownPages = pages;
         while (count() > native->count())
             removeTab(count() - 1);
         QList<QUrl> locations;
@@ -168,6 +187,17 @@ public:
         }
         if (geometryChanged)
             updateGeometry();
+        if (incoming >= 0 && isTabVisible(incoming) && !movingTab) {
+            arriving = pages.at(incoming);
+            tabArrival.move(0., false);
+            tabArrival.move(1.);
+        }
+        if (activePage != pages.at(current)) {
+            const bool switched = activePage && !movingTab;
+            activePage = pages.at(current);
+            activation.move(0., false);
+            activation.move(1., switched);
+        }
         updateCloseButtons();
     }
 
@@ -309,9 +339,14 @@ protected:
                 continue;
             painter.save();
             painter.setClipRect(frame);
+            if (arriving && knownPages.value(index) == arriving && tabArrival.value() < 1.) {
+                painter.translate((rtl ? -10. : 10.) * (1. - tabArrival.value()), 0);
+                painter.setOpacity(.3 + .7 * tabArrival.value());
+            }
             const auto hover = index == hoverTab ? hoverProgress : index == previousHover ? 1. - hoverProgress : 0.;
             if (active) {
-                const auto fill = dolphinActiveTabColor(colors);
+                const auto fill = dolphinMixColor(colors.base().color(), dolphinActiveTabColor(colors),
+                                                 .32 + .68 * activation.value());
                 const bool keyboard = hasFocus() && property("dolphinKeyboardFocus").toBool();
                 painter.setPen(keyboard ? colors.link().color() : dolphinMixColor(fill, colors.windowText().color(), .08));
                 painter.setBrush(fill);
@@ -325,16 +360,17 @@ protected:
                 painter.setBrush(highlight);
                 painter.drawRoundedRect(frame, 9, 9);
             }
-            const auto group = groupAt(index);
-            if (!group.isEmpty()) {
-                painter.setPen(Qt::NoPen);
-                painter.setBrush(groupColor(group));
-                painter.drawRoundedRect(QRectF(frame.left() + 10, frame.bottom() - 3, frame.width() - 20, 3), 1.5, 1.5);
-            }
             const int side = dense() ? 16 : 18;
             const QRect icon(frame.left() + textOffset() - side - (dense() ? 4 : 6),
                              frame.top() + (frame.height() - side) / 2, side, side);
-            tabIcon(index).paint(&painter, QStyle::visualRect(layoutDirection(), frame, icon));
+            const auto glyph = QStyle::visualRect(layoutDirection(), frame, icon);
+            tabIcon(index).paint(&painter, glyph);
+            const auto group = groupAt(index);
+            if (!group.isEmpty()) {
+                painter.setPen(QPen(active ? colors.window() : colors.base(), 1.3));
+                painter.setBrush(groupColor(group));
+                painter.drawEllipse(QPointF(rtl ? glyph.left() + 1 : glyph.right() - 1, glyph.bottom() - 1), 3.5, 3.5);
+            }
             // Reserve the same trailing area even when the close button is transparent.
             // Some styles inset the native button farther than the default margin.
             const auto *close = closeButton(index);
@@ -347,7 +383,7 @@ protected:
             const QRect textArea = frame.adjusted(textOffset(), 0, -tail, -1);
             const auto tabFont = titleFont(index);
             painter.setFont(tabFont);
-            painter.setPen(active ? colors.link().color()
+            painter.setPen(active ? colors.windowText().color()
                                   : dolphinMixColor(colors.placeholderText().color(), colors.windowText().color(), hover));
             if (textArea.width() > 0) {
                 const auto title = QFontMetrics(tabFont).elidedText(visibleTitle(index), Qt::ElideRight,
@@ -529,6 +565,40 @@ private:
     const std::function<void(const QUrl &)> openFolder;
     const std::function<void()> refresh;
     QTimer activateOnDrop;
+    QList<QPointer<QWidget>> knownPages;
+    QPointer<QWidget> arriving, activePage;
+    DolphinTransition activation{this, 160, [this](qreal) { update(); }};
+    DolphinTransition tabArrival{this, 160, [this](qreal) { update(); }};
+
+    // The native page is already closed. Keep only a temporary
+    // elided caption, with no tab contents, focus or mouse interaction.
+    void depart(int index)
+    {
+        const auto bounds = tabRect(index).intersected(rect());
+        if (bounds.isEmpty())
+            return;
+        auto *ghost = new QLabel(parentWidget());
+        ghost->setObjectName(QStringLiteral("DolphinClosingTab"));
+        ghost->setAttribute(Qt::WA_TransparentForMouseEvents);
+        ghost->setTextFormat(Qt::PlainText);
+        ghost->setAutoFillBackground(true);
+        ghost->setMargin(8);
+        ghost->setText(fontMetrics().elidedText(visibleTitle(index), Qt::ElideRight, qMax(0, bounds.width() - 18)));
+        const auto origin = mapToParent(bounds.topLeft());
+        ghost->setGeometry(QRect(origin, bounds.size()));
+        auto *fade = new QGraphicsOpacityEffect(ghost);
+        ghost->setGraphicsEffect(fade);
+        ghost->show();
+        auto *dismiss = new DolphinTransition(ghost, 160, [ghost, fade, origin](qreal value) {
+            fade->setOpacity(.85 * (1. - value));
+            ghost->move(origin + QPoint(qRound((ghost->isRightToLeft() ? 12 : -12) * value), 0));
+        });
+        connect(dismiss, &QVariantAnimation::finished, ghost, &QObject::deleteLater);
+        dismiss->move(1.);
+        if (dismiss->state() != QAbstractAnimation::Running)
+            ghost->deleteLater();
+    }
+
     QVariantAnimation hoverFade;
     qreal hoverProgress = 1.;
     int hoverTab = -1;
@@ -915,7 +985,7 @@ private:
             hoverTab = hovered;
             const int duration = style()->styleHint(QStyle::SH_Widget_Animation_Duration, nullptr, this);
             if (duration > 0 && dolphinMotionEnabled(this) && !movingTab) {
-                hoverFade.setDuration(qMin(duration, 140));
+                hoverFade.setDuration(dolphinDuration(140));
                 hoverProgress = 0.;
                 hoverFade.start();
             } else {

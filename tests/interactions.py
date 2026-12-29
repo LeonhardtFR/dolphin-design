@@ -17,10 +17,21 @@ def main():
         env.update(QT_QPA_PLATFORM="offscreen", XDG_RUNTIME_DIR=directory, DOLPHIN_DESIGN_QA=directory,
                    DOLPHIN_DESIGN_LANGUAGE="en", LC_ALL="C", LANGUAGE="en")
         files = preview.samples(home)
-        for i in range(4):
-            path = home / f"Album {i}"
-            path.mkdir()
-            files.insert(0, path)
+        if os.getenv("DOLPHIN_QA_WINDOW") == "motion":
+            computer = home / ".local/share/dolphin/locations/Ce PC"
+            computer.mkdir(parents=True)
+            if os.getenv("DOLPHIN_QA_REDUCED"):
+                (home / ".config/kdeglobals").write_text("[KDE]\nAnimationDurationFactor=0\n")
+            if os.getenv("DOLPHIN_QA_DETAILS"):
+                # Only a folder with children gets Dolphin's expansion hit area.
+                for folder in ("AppImages", "Applications"):
+                    (home / "Documents" / folder / "Child").mkdir(parents=True)
+            files = [computer, home / "Documents"]
+        else:
+            for i in range(4):
+                path = home / f"Album {i}"
+                path.mkdir()
+                files.insert(0, path)
         code = preview.start(home, module, env, files, driver=driver)
         if code or not (home / ".success").is_file():
             raise SystemExit(f"Interaction test failed (Dolphin status {code})")

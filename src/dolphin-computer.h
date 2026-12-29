@@ -152,7 +152,12 @@ private:
 class DolphinComputerMeter final : public QProgressBar
 {
 public:
-    using QProgressBar::QProgressBar;
+    explicit DolphinComputerMeter(QWidget *parent) : QProgressBar(parent)
+    {
+        fill.setObjectName(QStringLiteral("DolphinMeterFill"));
+    }
+
+    void reveal(bool first) { fill.move(1., first); }
 
     void setHighlight(qreal value)
     {
@@ -189,8 +194,8 @@ protected:
         painter.setBrush(explorer ? QColor(74, 78, 86)
                                   : dolphinMixColor(palette().base().color(), palette().text().color(), .16));
         painter.drawRoundedRect(rect(), radius, radius);
-        if (value() > 0) {
-            const auto used = qBound(3., width() * value() / qreal(maximum()), qreal(qMax(3, width())));
+        if (value() > 0 && fill.value() > 0.) {
+            const auto used = qBound(3., width() * fill.value() * value() / qreal(maximum()), qreal(qMax(3, width())));
             painter.setBrush(explorer ? QBrush(dolphinMixColor(QColor(70, 170, 250), QColor(138, 202, 255), highlight)) : palette().link());
             const auto x = isRightToLeft() ? width() - used : 0.;
             painter.drawRoundedRect(QRectF(x, 0, used, height()), radius, radius);
@@ -203,16 +208,17 @@ private:
     {
         const auto quantity = [this](qint64 bytes) {
             qint64 units = bytes;
-            while (units >= 1024)
-                units /= 1024;
+            while (units >= 1000)
+                units /= 1000;
             const int decimals = explorer && units >= 100 ? 0 : 2;
-            return QLocale().formattedDataSize(bytes, decimals).replace(QLatin1Char(' '), QChar::Nbsp);
+            return QLocale().formattedDataSize(bytes, decimals, QLocale::DataSizeSIFormat).replace(QLatin1Char(' '), QChar::Nbsp);
         };
         caption->setText(label("%1 free of %2").arg(quantity(freeBytes), quantity(totalBytes)));
     }
 
     bool explorer = false;
     qreal highlight = 0.;
+    DolphinTransition fill{this, 350, [this](qreal) { update(); }};
     qint64 freeBytes = 0;
     qint64 totalBytes = 0;
 };
@@ -492,6 +498,7 @@ protected:
     void showEvent(QShowEvent *event) override
     {
         QScrollArea::showEvent(event);
+        revealedVolumes.clear();
         mountWatch.start();
         rebuild();
     }
@@ -557,6 +564,7 @@ private:
     bool explorer = false;
     const DolphinDriveAction navigate;
     const DolphinDriveAction openTab;
+    QSet<QUrl> revealedVolumes;
     QTimer refresh;
     QTimer mountWatch;
     DolphinMounts mounts;
@@ -820,7 +828,7 @@ private:
             auto *job = KIO::fileSystemFreeSpace(target);
             connect(button, &QObject::destroyed, job, [job] { job->kill(); });
             QTimer::singleShot(5000, job, [job] { job->kill(); });
-            connect(job, &KJob::result, button, [this, drive, job, button, caption, percent, meter] {
+            connect(job, &KJob::result, button, [this, drive, job, button, caption, percent, meter, url] {
                 if (job->error() || !isVisible() || !dolphinDriveCurrent(drive))
                     return;
                 const auto total = static_cast<qint64>(job->size());
@@ -833,6 +841,8 @@ private:
                 caption->setObjectName(QStringLiteral("DolphinComputerFree"));
                 meter->setCapacity(available, total, caption);
                 meter->show();
+                meter->reveal(!revealedVolumes.contains(url));
+                revealedVolumes.insert(url);
                 button->setAccessibleDescription(percent->text() + QStringLiteral(", ") + caption->text());
                 arrange();
             });

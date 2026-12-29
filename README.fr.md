@@ -2,51 +2,55 @@
   <a href="README.md" lang="en">English</a> &nbsp;·&nbsp; <strong>Français</strong>
 </p>
 
-<h1 align="center"><img src="docs/2.3/banner.svg" width="100%" alt="Dolphin Design 2.3.0 pour KDE Plasma sous Linux"></h1>
+<h1 align="center"><img src="docs/2.4.4/banner.svg" width="100%" alt="Dolphin Design 2.4.4 pour KDE Plasma sous Linux"></h1>
 
 <p align="center">
-  <strong>Regroupez vos onglets, colorez vos dossiers et parcourez vos disques dans Dolphin.</strong><br>
-  Quatre thèmes, une barre commune et des aperçus rapides dans le gestionnaire de fichiers de KDE.
+  <strong>Quatre thèmes pour Dolphin, le gestionnaire de fichiers de KDE.</strong><br>
+  Parcourez vos disques dans Ce PC, organisez vos onglets et prévisualisez vos fichiers sans quitter le dossier ouvert.
 </p>
 
 <p align="center">
-  <a href="https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.3.0"><strong>Télécharger la V2.3.0</strong></a> &nbsp;·&nbsp;
+  <a href="https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.4.4"><strong>Télécharger la V2.4.4</strong></a> &nbsp;·&nbsp;
   <a href="#premiers-pas">Premiers pas</a> &nbsp;·&nbsp;
+  <a href="#sélectionner-des-fichiers">Sélection</a> &nbsp;·&nbsp;
   <a href="#thèmes">Thèmes</a> &nbsp;·&nbsp;
   <a href="#compilation">Compilation</a> &nbsp;·&nbsp;
   <a href="#retour-au-mode-natif">Mode natif</a>
 </p>
 
-![Explorateur 11 avec le lecteur Projets surligné à la fois dans la barre latérale et dans Ce PC](docs/2.3/explorer-fr.png)
+![Explorateur 11 affiche les volumes internes, les partages réseau et un lecteur USB dans Ce PC](docs/2.4.4/explorer-fr.png)
 
 <p align="center"><sub>Explorateur 11 · Ce PC · Toutes les captures utilisent des dossiers d’exemple et des lecteurs simulés.</sub></p>
 
-## Nouveautés de la V2.3
+## Nouveautés de la V2.4.4
 
-**Repérez le même lecteur dans les deux volets.** Survolez **Projets** dans la barre latérale pour éclairer sa vignette. Survolez la vignette pour retrouver sa ligne. Le repère de sélection reste sur le dossier ouvert.
+**Commencez une sélection à côté de n’importe quel dossier.** En vue Détails, la marge à gauche des icônes fonctionne désormais même quand le dossier contient des sous-dossiers. Faites glisser la souris vers le haut ou le bas pour sélectionner des lignes. Un clic dans cette marge laisse le dossier fermé. [Voir le geste](#sélectionner-des-fichiers).
 
-- **Parcourez les sous-dossiers.** Dépliez un lecteur dans la barre latérale. De courtes transitions suivent la souris et les chevrons pivotent à l’ouverture et à la fermeture. Ces effets respectent le réglage des animations de KDE.
-- **Identifiez les partitions.** Les volumes internes non montés sont regroupés dans une section repliée. Quand Linux identifie un disque physique commun, la description précise quel autre volume s’y trouve. Sélectionnez une partition pour consulter ses détails. Le bouton **Monter** demande le montage.
-- **Filtrez même les groupes repliés.** Dans **Ce PC**, appuyez sur <kbd>Ctrl</kbd> + <kbd>F</kbd>. Les groupes contenant un résultat se déplient pendant la saisie. Effacez le filtre pour retrouver la disposition précédente.
+| Depuis la V2.3 | À essayer |
+| --- | --- |
+| **Barre latérale** | Faites glisser le titre d’une section pour la déplacer. Cliquez dessus pour la replier. Tirez la bordure vers le bord de la fenêtre pour ne garder que les icônes, puis en sens inverse pour retrouver les noms. |
+| **Ce PC** | Survolez un lecteur pour le repérer dans les deux volets. Les jauges s’animent à l’ouverture. Les capacités et les tailles de fichiers utilisent les unités décimales, avec 1 To pour 1 000 Go. |
+| **Animations** | Choisissez la vitesse des transitions dans les onglets, les menus, la recherche et les aperçus. Si vous désactivez les animations dans KDE, Dolphin Design respecte ce choix. |
+| **Commandes** | Retrouvez **Ouvrir KDE Connect** dans **⋯ → Outils** quand la commande est disponible. La barre d’adresse garde toute sa largeur. Le clic droit sur un fichier ne répète plus le menu principal. |
 
 ## Premiers pas
 
 | Téléchargement | Quelle archive choisir ? |
 | --- | --- |
-| [**Kit Linux x86_64**](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.3.0/dolphin-design-v2.3.0-linux-x86_64.tar.gz) | Compilé et testé sous **Fedora Kinoite 45** avec **Dolphin natif 26.12.0**. Nécessite Python 3.11 ou supérieur et les composants KDE. |
-| [**Code source**](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.3.0/dolphin-design-v2.3.0-source.tar.gz) | Pour un autre environnement Linux natif, [compilez le projet](#compilation) avec ses bibliothèques Qt et KDE. Les versions Flatpak et Snap ne sont pas prises en charge. |
+| [**Kit Linux x86_64**](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.4.4/dolphin-design-v2.4.4-linux-x86_64.tar.gz) | Compilé et testé sous **Fedora Kinoite 45** avec **Dolphin natif 26.12.0**. Nécessite Python 3.11 ou supérieur et les composants KDE. |
+| [**Code source**](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.4.4/dolphin-design-v2.4.4-source.tar.gz) | Pour un autre environnement Linux natif, [compilez le projet](#compilation) avec ses bibliothèques Qt et KDE. Les versions Flatpak et Snap ne sont pas prises en charge. |
 
 ### Essayer avant installation
 
-Téléchargez le kit Linux et [SHA256SUMS](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.3.0/SHA256SUMS) dans le même dossier. Ouvrez un terminal à cet emplacement et vérifiez que la commande indique `OK` pour le kit.
+Téléchargez le kit Linux et [SHA256SUMS](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.4.4/SHA256SUMS) dans le même dossier. Ouvrez un terminal à cet emplacement et vérifiez que la commande indique `OK` pour le kit.
 
 ```bash
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 
 ```bash
-tar -xzf dolphin-design-v2.3.0-linux-x86_64.tar.gz
-cd dolphin-design-2.3.0
+tar -xzf dolphin-design-v2.4.4-linux-x86_64.tar.gz
+cd dolphin-design-2.4.4
 python3 preview.py --explorer
 ```
 
@@ -66,20 +70,32 @@ python3 installer.py check
 
 Rouvrez Dolphin depuis le menu des applications KDE. L’installation ajoute un lanceur et un raccourci pour votre compte, applique la palette et les icônes, puis complète les réglages visuels manquants. Elle respecte le dossier de départ, la restauration des onglets et la confirmation de fermeture.
 
+## Sélectionner des fichiers
+
+Passez en vue **Détails** avec <kbd>Ctrl</kbd> + <kbd>3</kbd>. Sur la capture, le rectangle reste entièrement dans la marge. Il traverse cinq dossiers et un fichier.
+
+![Vue Détails avec six lignes sélectionnées depuis la marge et la barre d’actions en bas](docs/2.4.4/details-fr.png)
+
+- **Pour sélectionner**, faites glisser la souris dans la marge ou dans l’espace après les noms, même sur une ligne déjà sélectionnée. Les flèches <kbd>→</kbd> et <kbd>←</kbd> permettent toujours de déplier et replier les dossiers lorsque cette fonction est activée.
+- **Pour déplacer un élément**, saisissez son icône ou son nom. Dès que vous sélectionnez plusieurs éléments, la barre du bas permet de les copier, de les mettre à la corbeille ou de vider la sélection.
+
 ## Thèmes
 
 Ouvrez **Affichage → Thème**. Explorateur 11 conserve les onglets, la barre d’adresse, la recherche et les commandes au même endroit entre **Ce PC** et les dossiers. Pour retrouver cette disposition dans les autres thèmes, activez **Affichage → Configurer Dolphin Design… → Même barre dans Ce PC et les dossiers**.
 
 | Graphite · Par défaut | Ardoise · Gris bleuté | Porcelaine · Clair |
 | :---: | :---: | :---: |
-| [![Dossiers colorés dans Graphite](docs/2.3/graphite-fr.png)](docs/2.3/graphite-fr.png) | [![Les mêmes dossiers dans Ardoise](docs/2.3/slate-fr.png)](docs/2.3/slate-fr.png) | [![Les mêmes dossiers dans Porcelaine](docs/2.3/porcelain-fr.png)](docs/2.3/porcelain-fr.png) |
+| [![Dossiers colorés dans Graphite](docs/2.4.4/graphite-fr.png)](docs/2.4.4/graphite-fr.png) | [![Les mêmes dossiers dans Ardoise](docs/2.4.4/slate-fr.png)](docs/2.4.4/slate-fr.png) | [![Les mêmes dossiers dans Porcelaine](docs/2.4.4/porcelain-fr.png)](docs/2.4.4/porcelain-fr.png) |
 
-**Personnalisez l’affichage.** Dans **Configurer Dolphin Design…**, ajustez la densité de la barre d’outils, la hauteur des lignes et la couleur d’accentuation. Vous pouvez aussi désactiver les **Animations de l’interface** ou importer un profil JSON. Vérifiez les réglages avant de valider, puis relancez Dolphin pour appliquer tous les changements.
+Dans **Configurer Dolphin Design…**, ajustez la densité de la barre d’outils, la hauteur des lignes et la couleur d’accentuation. Choisissez des animations **Rapides**, **Équilibrées** (par défaut), **Fluides** ou au **Ralenti ×3**. Décochez **Animations de l’interface** pour les couper. Les profils JSON de la V2.3 restent compatibles. Vérifiez les réglages avant de valider, puis relancez Dolphin pour appliquer tous les changements.
 
 ## Raccourcis et gestes utiles
 
 | Action | Comment faire |
 | --- | --- |
+| Réorganiser la barre latérale | Maintenez le bouton gauche sur un titre pour soulever la section. Relâchez à la position voulue ou appuyez sur <kbd>Échap</kbd> pour annuler. Au clavier, placez le focus sur le titre, puis utilisez <kbd>Maj</kbd> + <kbd>↑</kbd> ou <kbd>↓</kbd>. |
+| Filtrer les lecteurs | Dans **Ce PC**, <kbd>Ctrl</kbd> + <kbd>F</kbd> recherche aussi dans les groupes repliés. Effacez le filtre pour rétablir leur disposition. |
+| Examiner une partition | Dépliez **Volumes non montés**. Cliquez sur un volume pour consulter ses informations. Seul le bouton **Monter** demande le montage. |
 | Consulter un fichier local | <kbd>Espace</kbd> ouvre l’aperçu des images, PDF et des 256 premiers Kio des fichiers texte UTF-8 ou JSON. <kbd>Échap</kbd> le ferme. <kbd>F11</kbd> affiche ou masque le panneau d’aperçu séparé. |
 | Comparer deux dossiers | <kbd>F3</kbd> bascule en vue scindée. Si vous ouvrez **Ce PC** depuis cette vue, les deux dossiers restent dans l’onglet précédent. |
 | Changer la présentation des lecteurs | Dans **Ce PC**, utilisez <kbd>Ctrl</kbd> + <kbd>1</kbd> pour la grille ou <kbd>Ctrl</kbd> + <kbd>3</kbd> pour la liste. Le tri des lecteurs est indépendant de celui des dossiers. |
@@ -89,7 +105,7 @@ Ouvrez **Affichage → Thème**. Explorateur 11 conserve les onglets, la barre d
 
 ## Compilation
 
-Depuis la racine du [projet extrait](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.3.0/dolphin-design-v2.3.0-source.tar.gz) ou du dépôt Git, exécutez ces commandes dans un environnement correspondant au bureau cible.
+Depuis la racine du [projet extrait](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.4.4/dolphin-design-v2.4.4-source.tar.gz) ou du dépôt Git, exécutez ces commandes dans un environnement correspondant au bureau cible.
 
 ```bash
 ./build.sh
@@ -112,7 +128,7 @@ Le script compile les deux modules, exécute CTest et prépare le kit dans `reso
 
 Pour un SDK extrait, utilisez `./build.sh -DDOLPHIN_SDK_ROOT=/chemin/vers/sdk/usr`. Relancez les tests avec `ctest --test-dir build --output-on-failure`.
 
-**Validation de la V2.3.0.** Les neuf suites CTest ont réussi sous Fedora Kinoite 45 x86_64 avec Dolphin natif 26.12.0. Les contrôles d’affichage ont couvert 51 cas à chacune des échelles 100 % et 150 %. Un profil temporaire a été mis à jour de la V2.2.1 vers la V2.3.0, restauré en V2.2.1 puis mis à jour à nouveau. Les paquets Debian sont donnés à titre indicatif pour la compilation. Cette version n’a pas été validée sur un bureau Debian complet.
+**Validation de la V2.4.4** — Les 15 suites CTest ont réussi sous Fedora Kinoite 45 x86_64 avec Dolphin natif 26.12.0. Les contrôles d’affichage couvrent 51 cas à 100 % et les mêmes 51 à 150 %. Les tests de sélection incluent des dossiers avec sous-dossiers, avec et sans animations. Un profil de test a suivi le parcours 2.4.3 → 2.4.4 → 2.4.3 → 2.4.4. La liste des paquets Debian est indicative. Cette version n’a pas été validée sur un bureau Debian complet.
 
 </details>
 

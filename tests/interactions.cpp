@@ -15,6 +15,12 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QInputDialog>
+#include <QGraphicsView>
+#include <QGraphicsEffect>
+#include <QDockWidget>
+#include <QScrollBar>
+#include <QGraphicsWidget>
+#include <QTabBar>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeyEvent>
@@ -35,6 +41,7 @@
 #include <QPushButton>
 #include <QTabWidget>
 #include <QStyle>
+#include <QStyleOptionButton>
 #include <QThread>
 #include <QTimer>
 #include <QToolBar>
@@ -464,7 +471,11 @@ void testExplorer11(QMainWindow *window, QTabWidget *pages, QToolBar *commands)
     part<QAction>(window, "DolphinDesignPreferences")->trigger();
     auto *prefs = part<QDialog>(window, "DolphinDesignSettings");
     part<QComboBox>(prefs, "DesignDensity")->setCurrentIndex(0);
+    auto *speed = part<QComboBox>(prefs, "DesignMotionSpeed");
+    require(speed->currentIndex() == 0, "remember speed while disabled");
     part<QCheckBox>(prefs, "Design_animations")->setChecked(true);
+    require(speed->isEnabled(), "re-enable animations");
+    speed->setCurrentIndex(1);
     prefs->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
     wait(200);
     require(graphite(), "Graphite starts with two header rows on This PC");
@@ -602,6 +613,462 @@ void testExplorer11(QMainWindow *window, QTabWidget *pages, QToolBar *commands)
     wait();
 }
 
+// Send both halves of a pointer gesture. Calling button->click() skips Qt's
+// hit testing, mouse tracking and pressed-state paint path.
+void gesture(QWidget *target, QPoint point, bool click)
+{
+    const auto global = target->mapToGlobal(point);
+    QEnterEvent enter(point, target->mapTo(target->window(), point), global);
+    QApplication::sendEvent(target, &enter);
+    QMouseEvent move(QEvent::MouseMove, point, global, Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(target, &move);
+    if (click) {
+        QMouseEvent press(QEvent::MouseButtonPress, point, global, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(target, &press);
+        wait(30);
+        QMouseEvent release(QEvent::MouseButtonRelease, point, global, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(target, &release);
+    }
+}
+
+void testSidebarDivider(QMainWindow *window)
+{
+    auto *nav = part<QWidget>(window, "DolphinNavigation");
+    auto *dock = qobject_cast<QDockWidget *>(nav->parentWidget());
+    auto *rail = part<QToolButton>(nav, "DolphinComputerRail");
+    auto *list = part<QWidget>(nav, "DolphinSectionScroll");
+    require(dock && list->isVisible() && !rail->isVisible(), "initial sidebar");
+    require(!nav->findChild<QWidget *>("DolphinSidebarToggle") && !nav->findChild<QWidget *>("DolphinSidebarFooter"),
+            "no collapse button or empty footer");
+    require(list->height() == nav->height(), "section list takes the full height");
+    const auto mouse = [&](QEvent::Type type, QPoint point) {
+        QMouseEvent event(type, point, window->mapToGlobal(point),
+                          type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(window, &event);
+    };
+    const auto resize = [&](int width) {
+        const auto bounds = dock->geometry();
+        const int half = window->style()->pixelMetric(QStyle::PM_DockWidgetSeparatorExtent) / 2;
+        const QPoint start(bounds.right() + 1 + half, bounds.center().y());
+        const QPoint end = start + QPoint(width - dock->width(), 0);
+        mouse(QEvent::MouseButtonPress, start);
+        mouse(QEvent::MouseMove, (start + end) / 2);
+        wait(45);
+        mouse(QEvent::MouseMove, end);
+        wait(70);
+        mouse(QEvent::MouseButtonRelease, end);
+        wait(265);
+    };
+    const auto width = dock->width();
+    resize(82);
+    require(rail->isVisible() && !list->isVisible() && dock->width() <= 56, "drag divider to icon rail");
+    require(rail->parentWidget()->height() == nav->height(), "rail takes the full height");
+    resize(width + 30);
+    require(list->isVisible() && !rail->isVisible() && qAbs(dock->width() - width - 30) <= 3,
+            "drag divider back to labels at chosen width");
+    resize(width);
+    require(list->isVisible() && qAbs(dock->width() - width) <= 3, "restore sidebar width");
+}
+
+void testSectionMotion(QMainWindow *window, bool animated, bool extended)
+{
+    auto *lift = part<QWidget>(window, "DolphinSectionLift");
+    auto *shift = part<QVariantAnimation>(window, "DolphinSectionShift");
+    auto *viewport = lift->parentWidget();
+    require(!window->findChild<QWidget *>("DolphinSectionGrip"), "no separate drag handle");
+    auto *computer = part<QToolButton>(window, "DolphinComputerPlace");
+    QAbstractButton *title = computer;
+    auto *frame = title->parentWidget()->parentWidget();
+    auto *layout = frame->parentWidget()->layout();
+    require(title->isVisible() && layout && layout->isEnabled(), "movable section");
+    require(!window->findChild<QWidget *>("DolphinPlaceMarker"), "no extra sidebar marker");
+    const auto origin = frame->y();
+    const auto dest = viewport->mapToGlobal(QPoint(viewport->width() / 2, viewport->height() - 44));
+    const auto mouse = [&](QEvent::Type type, QPoint global) {
+        QMouseEvent event(type, title->mapFromGlobal(global), global,
+                          type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(title, &event);
+    };
+    const auto start = [&] {
+        mouse(QEvent::MouseButtonPress, title->mapToGlobal(title->rect().center()));
+        mouse(QEvent::MouseMove, dest);
+        require(lift->isVisible() && !layout->isEnabled(), "drag lifts a title card");
+        require((shift->state() == QAbstractAnimation::Running) == animated, "section motion policy");
+    };
+    const auto settled = [&] {
+        until([&] { return layout->isEnabled() && !lift->isVisible() && frame->mask().isEmpty(); },
+              "section geometry restored");
+    };
+    QPushButton *places = nullptr;
+    for (auto *caption : window->findChildren<QPushButton *>("DolphinSectionTitle")) {
+        if (!caption->isVisible())
+            continue;
+        QStyleOptionButton opt;
+        opt.initFrom(caption);
+        const auto text = caption->style()->subElementRect(QStyle::SE_PushButtonContents, &opt, caption);
+        require(text.left() >= 10 && caption->width() - text.right() - 1 >= 10, "padded sidebar title");
+        const auto id = caption->property("dolphinSection").toString();
+        require(!id.isEmpty(), "whole section title is draggable");
+        if (id == "emplacements")
+            places = caption;
+    }
+    require(places, "Places section visible");
+    title = places;
+    auto *toggle = part<QToolButton>(title->parentWidget(), "DolphinSectionToggle");
+    require(!toggle->property("dolphinSection").isValid(), "chevron reserved for folding");
+    const bool collapsed = toggle->isChecked();
+    const auto click = [&] {
+        const auto point = title->mapToGlobal(title->rect().center());
+        mouse(QEvent::MouseButtonPress, point);
+        mouse(QEvent::MouseMove, point + QPoint(1, 0));
+        require(!lift->isVisible() && title->isDown(), "small pointer movement leaves click armed");
+        mouse(QEvent::MouseButtonRelease, point);
+        wait(60);
+    };
+    const int headingY = title->mapToGlobal(QPoint()).y();
+    click();
+    require(toggle->isChecked() != collapsed, "click on Places folds the group once");
+    require(qAbs(title->mapToGlobal(QPoint()).y() - headingY) <= 3, "fold keeps title under pointer");
+    click();
+    require(toggle->isChecked() == collapsed, "click restores the group");
+    start();
+    mouse(QEvent::MouseMove, viewport->mapToGlobal(QPoint(45, 54)));
+    key(title, Qt::Key_Escape);
+    settled();
+    require(toggle->isChecked() == collapsed && !title->isDown(), "drag never folds Places");
+    if (extended) {
+        const auto initial = title->mapToGlobal(title->rect().center());
+        mouse(QEvent::MouseButtonPress, initial);
+        until([&] { return lift->isVisible(); }, "hold on title lifts the same card");
+        mouse(QEvent::MouseButtonRelease, initial);
+        settled();
+        require(!title->isDown() && toggle->isChecked() == collapsed && frame->y() == origin,
+                "release without moving cancels the hold without a click");
+        mouse(QEvent::MouseButtonPress, initial);
+        until([&] { return lift->isVisible(); }, "hold to reorder Places");
+        const auto top = viewport->mapToGlobal(QPoint(50, 15));
+        mouse(QEvent::MouseMove, top);
+        mouse(QEvent::MouseButtonRelease, top);
+        settled();
+        require(frame->y() > origin && toggle->isChecked() == collapsed, "Places moves without folding");
+        key(title, Qt::Key_Down, Qt::ShiftModifier);
+        settled();
+        key(title, Qt::Key_Down, Qt::ShiftModifier);
+        settled();
+        require(frame->y() == origin, "restore Places and This PC");
+    }
+    title = computer;
+    start();
+    wait(45);
+    key(title, Qt::Key_Escape);
+    settled();
+    require(frame->y() == origin, "escape preserves section order");
+    if (!extended)
+        return;
+    start();
+    mouse(QEvent::MouseButtonRelease, dest + QPoint(viewport->width(), 0));
+    settled();
+    require(frame->y() == origin, "outside drop preserves order");
+    start();
+    wait(200);
+    mouse(QEvent::MouseButtonRelease, dest);
+    settled();
+    require(frame->y() > origin, "drop reorders sections");
+    require(!computer->isChecked() && !computer->isDown(), "dragging This PC does not open it");
+    const int bottom = frame->y();
+    key(title, Qt::Key_Up, Qt::ShiftModifier);
+    settled();
+    require(frame->y() < bottom, "keyboard reorders sections");
+    for (int i = 0; i < 12 && frame->y() > origin; ++i) {
+        key(title, Qt::Key_Up, Qt::ShiftModifier);
+        settled();
+    }
+    require(frame->y() == origin, "keyboard restores original order");
+}
+
+void testConnectButton(QMainWindow *window)
+{
+    auto *toolbar = part<QToolBar>(window, "mainToolBar");
+    QWidget *pane = nullptr;
+    for (auto *widget : toolbar->findChildren<QWidget *>()) {
+        if (widget->inherits("KUrlNavigator") && widget->isVisible()) {
+            pane = widget->parentWidget();
+            break;
+        }
+    }
+    require(pane && pane->property("dolphinNavigatorPane").toBool(), "address bar pane");
+    auto *button = pane->findChild<QPushButton *>("KdeConnectButton", Qt::FindDirectChildrenOnly);
+    // Dolphin can add the command later, when the first phone is connected.
+    // Only trigger a test double. Never launch a real device action.
+    const bool simulated = !button;
+    if (simulated) {
+        button = new QPushButton(pane);
+        button->setObjectName("KdeConnectButton");
+        button->show();
+    }
+    until([&] { return button->property("dolphinConnectCommand").toBool(); }, "detect KDE Connect");
+    button->show();
+    require(button->isHidden(), "native KDE Connect stays out of the address bar");
+    auto *proxy = part<QAction>(window, "DolphinConnectCommand");
+    auto *menu = qobject_cast<QMenu *>(proxy->parent());
+    require(menu, "tools menu owns KDE Connect command");
+    menu->aboutToShow();
+    require(proxy->isVisible(), "KDE Connect remains accessible from Tools");
+    if (simulated) {
+        int clicks = 0;
+        QObject::connect(button, &QPushButton::clicked, button, [&] { ++clicks; });
+        proxy->trigger();
+        require(clicks == 1, "Tools forwards exactly once to the active command");
+        delete button;
+        menu->aboutToShow();
+        require(!proxy->isVisible(), "no dangling command after disconnect");
+    }
+}
+
+void testDetailsSelection(QTabWidget *pages)
+{
+    QWidget *folder = nullptr;
+    for (auto *view : pages->currentWidget()->findChildren<QWidget *>())
+        if (view->inherits("DolphinView") && view->isVisible())
+            folder = view;
+    const auto setMode = reinterpret_cast<void (*)(void *, int)>(dlsym(RTLD_DEFAULT, "_ZN11DolphinView11setViewModeENS_4ModeE"));
+    const auto mode = reinterpret_cast<int (*)(const void *)>(dlsym(RTLD_DEFAULT, "_ZNK11DolphinView8viewModeEv"));
+    const auto clear = reinterpret_cast<void (*)(void *)>(dlsym(RTLD_DEFAULT, "_ZN11DolphinView14clearSelectionEv"));
+    const auto count = reinterpret_cast<int (*)(const void *)>(dlsym(RTLD_DEFAULT, "_ZNK11DolphinView18selectedItemsCountEv"));
+    const auto band = reinterpret_cast<const void *(*)(const void *)>(dlsym(RTLD_DEFAULT, "_ZNK13KItemListView10rubberBandEv"));
+    const auto active = reinterpret_cast<bool (*)(const void *)>(dlsym(RTLD_DEFAULT, "_ZNK19KItemListRubberBand8isActiveEv"));
+    const auto textRect = reinterpret_cast<QRectF (*)(const void *)>(dlsym(RTLD_DEFAULT, "_ZNK23KStandardItemListWidget8textRectEv"));
+    require(folder && mode && setMode && clear && count && band && active && textRect, "Details test API");
+    require(!(QApplication::keyboardModifiers() & (Qt::ShiftModifier | Qt::ControlModifier)), "unmodified drag");
+    const auto previous = mode(folder);
+    setMode(folder, 1);
+    wait(250);
+    QGraphicsView *files = nullptr;
+    for (auto *view : folder->findChildren<QGraphicsView *>())
+        if (view->isVisible() && view->scene())
+            files = view;
+    require(files && mode(folder) == 1, "Details view");
+    QMap<int, QGraphicsWidget *> rows;
+    for (auto *item : files->scene()->items()) {
+        auto *cell = dynamic_cast<QGraphicsWidget *>(item);
+        if (cell && cell->isVisible() && cell->inherits("KFileItemListWidget"))
+            rows.insert(files->mapFromScene(cell->sceneBoundingRect().center()).y(), cell);
+    }
+    require(rows.size() == 5, "two folders followed by three documents");
+    const auto model = reinterpret_cast<const void *(*)(const void *)>(dlsym(RTLD_DEFAULT, "_ZNK13KItemListView5modelEv"));
+    const auto expandable = reinterpret_cast<bool (*)(const void *, int)>(dlsym(RTLD_DEFAULT, "_ZNK14KFileItemModel12isExpandableEi"));
+    const auto expanded = reinterpret_cast<bool (*)(const void *, int)>(dlsym(RTLD_DEFAULT, "_ZNK14KFileItemModel10isExpandedEi"));
+    const auto rect = reinterpret_cast<QRectF (*)(const void *)>(dlsym(RTLD_DEFAULT, "_ZNK23KStandardItemListWidget17selectionRectFullEv"));
+    require(model && expandable && expanded && rect, "folder expansion API");
+    auto *first = rows.first();
+    const auto *items = model(first->parentWidget());
+    until([&] { return items && expandable(items, 0) && expandable(items, 1); }, "folders have expandable children");
+    const auto edge = files->mapFromScene(first->mapToScene(rect(first).topLeft())).x();
+    require(edge > 8, "visible margin before icons");
+    auto *surface = files->viewport();
+    auto *selection = band(rows.first()->parentWidget());
+    require(selection, "native selection rectangle");
+    const auto send = [surface](QEvent::Type type, QPoint p) {
+        QMouseEvent event(type, p, surface->mapToGlobal(p), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(surface, &event);
+    };
+    // A click in the former expansion target must have no file action,
+    // even on the first row and right up to the edge of its icon.
+    for (int x : {2, edge / 2, edge - 1}) {
+        const QPoint point(x, rows.firstKey());
+        send(QEvent::MouseButtonPress, point);
+        require(active(selection) && count(folder) == 0, "gutter press does not pick up a directory");
+        send(QEvent::MouseButtonRelease, point);
+        require(!expanded(items, 0) && count(folder) == 0, "click in margin leaves folder collapsed");
+    }
+    const auto drag = [&](QPoint from, QPoint to) {
+        send(QEvent::MouseButtonPress, from);
+        require(active(selection), "blank area starts a rectangle");
+        send(QEvent::MouseMove, (from + to) / 2);
+        require(count(folder) == 3, "rectangle replaces the previous selection");
+        send(QEvent::MouseMove, to);
+        send(QEvent::MouseButtonRelease, to);
+        require(!active(selection) && count(folder) == 5, "all crossed rows stay selected");
+        require(!expanded(items, 0) && !expanded(items, 1), "drag does not expand folders");
+    };
+    clear(folder);
+    drag({4, rows.firstKey()}, {4, rows.lastKey()});
+    // Restart at the last pixel before an already selected folder.
+    drag({edge - 1, rows.firstKey()}, {5, rows.lastKey()});
+    // Restart from a selected row, this time in the gap after the name.
+    drag({surface->width() / 2, rows.lastKey()}, {10, rows.firstKey()});
+    clear(folder);
+    drag({8, rows.lastKey()}, {4, rows.firstKey()});
+    clear(folder);
+    const auto name = files->mapFromScene(first->mapToScene(textRect(first).center()));
+    send(QEvent::MouseButtonPress, name);
+    require(!active(selection) && count(folder) == 1, "filename remains a file drag target");
+    send(QEvent::MouseButtonRelease, name);
+    drag({edge / 2, rows.firstKey()}, {edge / 2, rows.lastKey()});
+    clear(folder);
+    setMode(folder, previous);
+    wait(180);
+}
+
+void testMotion(QMainWindow *window, QTabWidget *pages)
+{
+    require(pages->count() == 2, "isolated tabs");
+    auto *menu = part<QMenu>(window, "DolphinThemeMenu");
+    auto *batch = part<QWidget>(window, "DolphinBatchBar");
+    auto *copy = part<QToolButton>(batch, "DolphinBatchCopy");
+    auto *clear = part<QToolButton>(batch, "DolphinBatchClear");
+    auto *search = part<QLineEdit>(window, "DolphinSearchInput");
+    auto *tabs = part<QTabBar>(window, "DolphinHeaderTabs");
+    auto *pc = part<QWidget>(window, "DolphinComputerView");
+    const auto docs = pages->currentIndex();
+    window->resize(1110, 800);
+    window->activateWindow();
+    wait(200);
+    require(!pc->isVisible(), "starting folder");
+    const bool reduced = qEnvironmentVariableIsSet("DOLPHIN_QA_REDUCED");
+    const bool sidebar = qEnvironmentVariableIsSet("DOLPHIN_QA_SIDEBAR");
+    const bool details = qEnvironmentVariableIsSet("DOLPHIN_QA_DETAILS");
+    if (details) {
+        const auto size = reinterpret_cast<QString (*)(qulonglong)>(dlsym(RTLD_DEFAULT, "_ZN3KIO11convertSizeEy"));
+        require(size && size(500'000'000'000ULL).simplified() == "500.0 GB"
+                && size(1'000'000'000'000ULL).simplified() == "1.0 TB",
+                "decimal GB and TB in the native size formatter");
+    }
+    const bool animated = !reduced && window->style()->styleHint(QStyle::SH_Widget_Animation_Duration, nullptr, window) > 0;
+    for (const char *id : {"DolphinExplorer11", "DolphinPorcelaine", "DolphinArdoise", "", "DolphinGraphiteV3"}) {
+        QAction *theme = nullptr;
+        for (auto *action : menu->actions())
+            if (action->data().toString() == QLatin1String(id))
+                theme = action;
+        require(theme && theme->isEnabled(), "theme available");
+        theme->trigger();
+        wait(250);
+        menu->aboutToShow();
+        require(theme->isChecked(), *id ? id : "System palette");
+        if (details) {
+            testDetailsSelection(pages);
+            continue;
+        }
+        if (sidebar) {
+            testSidebarDivider(window);
+            testSectionMotion(window, animated, QLatin1String(id) == "DolphinExplorer11");
+            continue;
+        }
+        testConnectButton(window);
+        QGraphicsView *files = nullptr;
+        for (auto *view : pages->currentWidget()->findChildren<QGraphicsView *>())
+            if (view->isVisible() && view->scene())
+                files = view;
+        require(files, "native file view");
+        auto *surface = files->viewport();
+        files->setFocus();
+        QGraphicsWidget *cell = nullptr;
+        for (auto *item : files->scene()->items()) {
+            auto *widget = dynamic_cast<QGraphicsWidget *>(item);
+            if (widget && widget->inherits("KFileItemListWidget") && widget->isVisible()) {
+                cell = widget;
+                break;
+            }
+        }
+        require(cell, "visible file");
+        const auto bounds = cell->sceneBoundingRect();
+        const auto position = files->mapFromScene(bounds.center());
+        gesture(surface, position, false);
+        wait(150);
+        auto *glow = part<QVariantAnimation>(cell, "DolphinCellMotion");
+        require(glow->currentValue().toPointF().x() > .99 && cell->sceneBoundingRect() == bounds, "stable file hover");
+        gesture(surface, surface->rect().bottomRight() - QPoint(30, 30), false);
+        wait(150);
+        require(glow->currentValue().toPointF().x() < .01, "hover released");
+        key(files, Qt::Key_A, Qt::ControlModifier);
+        until([&] { return batch->isVisible() && copy->isEnabled(); }, "folder batch actions");
+        wait(230);
+        require(!batch->graphicsEffect() && glow->currentValue().toPointF().y() > .99, "selection and controls settled");
+        QApplication::clipboard()->clear();
+        gesture(copy, copy->rect().center(), true);
+        wait();
+        require(QApplication::clipboard()->mimeData() && QApplication::clipboard()->mimeData()->urls().size() == 3,
+                "mouse copy through native action");
+        gesture(clear, clear->rect().center(), true);
+        until([&] { return !batch->isVisible(); }, "mouse clears native folder selection");
+        files->setFocus();
+        wait(220);
+        const int before = search->width();
+        search->setFocus();
+        wait(250);
+        require(search->hasFocus() && search->width() > before, "search grows on focus");
+        files->setFocus();
+        wait(250);
+        require(search->width() == before, "search restores width");
+        QMenu context(window);
+        context.addAction(QStringLiteral("Test"));
+        context.popup(window->mapToGlobal(QPoint(260, 230)));
+        require(bool(context.graphicsEffect()) == animated, "menu follows motion policy");
+        wait(190);
+        require(!context.graphicsEffect(), "menu effect detached");
+        context.hide();
+        window->activateWindow();
+        files->setFocus();
+        gesture(surface, position, true);
+        wait(180);
+        key(files, Qt::Key_Space);
+        wait(25);
+        auto *quick = part<QDialog>(window, "DolphinQuickLook");
+        bool effect = false;
+        for (auto *body : quick->findChildren<QWidget *>())
+            effect |= body->graphicsEffect() && body->graphicsEffect()->objectName() == "DolphinReveal";
+        require(effect == animated, "Quick Look opens");
+        wait(185);
+        key(quick, Qt::Key_Escape);
+        until([&] { return !window->findChild<QDialog *>("DolphinQuickLook"); }, "Quick Look closes");
+        window->activateWindow();
+        auto *preview = part<QDockWidget>(window, "infoDock");
+        part<QAction>(window, "DolphinPreviewAction")->trigger();
+        wait(40);
+        require(preview->isVisible() && bool(preview->graphicsEffect()) == animated, "dock motion");
+        wait(250);
+        require(!preview->graphicsEffect(), "dock detached");
+        part<QToolButton>(window, "DolphinClosePreview")->click();
+        require(bool(preview->graphicsEffect()) == animated, "dock closes with motion policy");
+        until([&] { return !preview->isVisible(); }, "dock dismissed");
+        pages->setCurrentIndex(1 - docs);
+        wait(300);
+        require(pc->isVisible() && tabs->currentIndex() == 1 - docs, "This PC active");
+        require(part<QVariantAnimation>(tabs, "DolphinTabActivation")->state() != QAbstractAnimation::Running,
+                "tab activation settled");
+        pages->setCurrentIndex(docs);
+        wait(260);
+    }
+    if (sidebar || details)
+        return finish();
+    const QList<int> durations{104, 160, 232, 480};
+    for (int i = 0; i < durations.size(); ++i) {
+        part<QAction>(window, "DolphinDesignPreferences")->trigger();
+        auto *prefs = part<QDialog>(window, "DolphinDesignSettings");
+        part<QComboBox>(prefs, "DesignMotionSpeed")->setCurrentIndex(i);
+        prefs->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+        wait();
+        auto *activation = part<QVariantAnimation>(tabs, "DolphinTabActivation");
+        int duration = 0;
+        const auto started = QObject::connect(activation, &QVariantAnimation::stateChanged, window,
+            [&](QAbstractAnimation::State state) {
+                if (state == QAbstractAnimation::Running)
+                    duration = activation->duration();
+            });
+        pages->setCurrentIndex(1 - pages->currentIndex());
+        wait(550);
+        QObject::disconnect(started);
+        require((duration > 0) == animated, "KDE motion switch");
+        if (animated)
+            require(duration == durations.at(i), "speed scales tab transition");
+    }
+    wait(550);
+    finish();
+}
+
 void run()
 {
     QMainWindow *window = nullptr;
@@ -614,6 +1081,8 @@ void run()
     for (auto *tabs : window->findChildren<QTabWidget *>())
         if (tabs->inherits("DolphinTabWidget"))
             pages = tabs;
+    if (pages && qEnvironmentVariable("DOLPHIN_QA_WINDOW") == "motion")
+        return testMotion(window, pages);
     if (pages && qEnvironmentVariableIsSet("DOLPHIN_QA_WINDOW"))
         return testSessions(window, pages);
     if (pages && qEnvironmentVariableIsSet("DOLPHIN_QA_DAV"))
@@ -676,7 +1145,11 @@ void run()
     wait();
     auto *prefs = part<QDialog>(window, "DolphinDesignSettings");
     part<QComboBox>(prefs, "DesignDensity")->setCurrentIndex(1);
+    auto *motion = part<QComboBox>(prefs, "DesignMotionSpeed");
+    require(motion->count() == 4 && motion->currentIndex() == 1, "old presets use balanced motion");
+    motion->setCurrentIndex(0);
     part<QCheckBox>(prefs, "Design_animations")->setChecked(false);
+    require(!motion->isEnabled(), "master switch disables speed");
     QTimer::singleShot(60, [] {
         auto *picker = qobject_cast<QColorDialog *>(QApplication::activeModalWidget());
         require(picker, "accent color picker");
@@ -689,6 +1162,7 @@ void run()
     QFile saved(QDir::homePath() + "/.config/dolphin-design.json");
     require(saved.open(QIODevice::ReadOnly), "saved preferences");
     const auto json = QJsonDocument::fromJson(saved.readAll()).object();
+    require(json.value("motionSpeed") == "fast", "motion preset persisted");
     require(!json.value("animations").toBool(true) && toolbar->height() == compact, "apply compact preset");
     require(json.value("accent").toString() == "#26a187" &&
             qApp->palette().color(QPalette::Accent) == QColor("#26a187"), "accent applied to Dolphin");
@@ -722,6 +1196,18 @@ void run()
     wait(650); // catch a delayed native search taking focus or resetting the result model
     require(results->hasFocus(), "results retain focus after native search debounce");
     require(rows->selectedIndexes().size() == 4 && count(view) == 4, "Ctrl+A mirrors visible URLs");
+    auto *batch = part<QWidget>(window, "DolphinBatchBar");
+    until([&] { return batch->isVisible(); }, "show multi-selection controls in search");
+    require(!batch->graphicsEffect(), "no transition when animations disabled");
+    part<QToolButton>(batch, "DolphinBatchCopy")->click();
+    wait();
+    require(QApplication::clipboard()->mimeData() && QApplication::clipboard()->mimeData()->urls().size() == 4,
+            "batch bar uses the native clipboard");
+    part<QToolButton>(batch, "DolphinBatchClear")->click();
+    until([&] { return !batch->isVisible() && count(view) == 0 && !rows->hasSelection(); }, "clear both selections");
+    results->setFocus();
+    key(results, Qt::Key_A, Qt::ControlModifier);
+    until([&] { return batch->isVisible() && count(view) == 4; }, "restore batch selection");
     auto clipboardAction = [window](const char *name) -> QAction * {
         for (auto *button : window->findChildren<QToolButton *>("DolphinClipboard")) {
             if (button->defaultAction() && button->defaultAction()->objectName() == QLatin1String(name))
@@ -748,6 +1234,7 @@ void run()
         }
     }
     require(count(view) == 1, "one text file selected");
+    until([&] { return !batch->isVisible(); }, "single selection hides multi-selection controls");
     // Keep an action from the old result set while a different filter is applied.
     results->customContextMenuRequested(results->visualRect(rows->currentIndex()).center());
     wait();

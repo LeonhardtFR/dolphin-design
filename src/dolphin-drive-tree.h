@@ -315,12 +315,6 @@ protected:
 
         const int center = branchCenter();
         const int y = row.center().y();
-        if (current) {
-            painter->setBrush(palette().link());
-            painter->setPen(Qt::NoPen);
-            painter->drawRoundedRect(QRect(isRightToLeft() ? row.width() - 4 : 1, row.y() + 6, 3,
-                                           row.height() - 12), 1.5, 1.5);
-        }
         if (canExpand(item)) {
             const auto ink = dolphinMixColor(palette().placeholderText().color(), palette().link().color(), glow);
             painter->setPen(QPen(ink, 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
@@ -350,12 +344,16 @@ protected:
         const int trailing = canExpand(item) ? disclosureWidth : 6;
         if (row.width() > textStart + trailing) {
             const auto textRect = visual(row.adjusted(textStart, 0, -trailing, 0));
-            painter->setFont(font());
-            painter->setPen(node == nodes.cend() && item != offlineRoot ? palette().placeholderText().color() : palette().text().color());
+            auto rowFont = font();
+            if (current)
+                rowFont.setWeight(QFont::DemiBold);
+            painter->setFont(rowFont);
+            painter->setPen(current ? palette().highlightedText().color() :
+                            node == nodes.cend() && item != offlineRoot ? palette().placeholderText().color() : palette().text().color());
             if (parentCount)
                 painter->setPen(palette().link().color());
             const auto text = parentCount ? label("%1 parents").arg(parentCount) : item->text(0);
-            const auto name = fontMetrics().elidedText(text, Qt::ElideRight, textRect.width());
+            const auto name = QFontMetrics(rowFont).elidedText(text, Qt::ElideRight, textRect.width());
             painter->drawText(textRect, Qt::AlignLeading | Qt::AlignVCenter | Qt::TextSingleLine, name);
         }
         painter->restore();

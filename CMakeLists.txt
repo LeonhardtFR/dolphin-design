@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(DolphinDesign VERSION 2.3.0 LANGUAGES C CXX)
+project(DolphinDesign VERSION 2.4.4 LANGUAGES C CXX)
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
     message(FATAL_ERROR "Dolphin Design requires Linux and a native installation of Dolphin.")
@@ -61,6 +61,20 @@ if(BUILD_TESTING)
     endforeach()
     add_test(NAME interactions COMMAND "${Python3_EXECUTABLE}" -B tests/interactions.py
         "$<TARGET_FILE_DIR:layout>" "$<TARGET_FILE:design-interactions>" WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    foreach(suite IN ITEMS motion sidebar details)
+        set(environment "DOLPHIN_QA_WINDOW=motion")
+        if(suite STREQUAL "sidebar")
+            list(APPEND environment "DOLPHIN_QA_SIDEBAR=1")
+        elseif(suite STREQUAL "details")
+            list(APPEND environment "DOLPHIN_QA_DETAILS=1")
+        endif()
+        foreach(mode IN ITEMS ${suite} ${suite}-reduced)
+            add_test(NAME ${mode} COMMAND "${Python3_EXECUTABLE}" -B tests/interactions.py
+                "$<TARGET_FILE_DIR:layout>" "$<TARGET_FILE:design-interactions>" WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+            set_tests_properties(${mode} PROPERTIES TIMEOUT 40 ENVIRONMENT "${environment}")
+        endforeach()
+        set_property(TEST ${suite}-reduced APPEND PROPERTY ENVIRONMENT "DOLPHIN_QA_REDUCED=1")
+    endforeach()
     add_test(NAME network COMMAND "${Python3_EXECUTABLE}" -B tests/network.py
         "$<TARGET_FILE_DIR:layout>" "$<TARGET_FILE:design-interactions>" WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
     add_test(NAME sessions COMMAND "${Python3_EXECUTABLE}" -B tests/sessions.py

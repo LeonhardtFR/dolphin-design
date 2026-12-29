@@ -29,6 +29,10 @@ public:
         padding->setRange(0, 12);
         padding->setSuffix(QStringLiteral(" px"));
         form->addRow(label("Extra height per row"), padding);
+        speed = new QComboBox(this);
+        speed->setObjectName(QStringLiteral("DesignMotionSpeed"));
+        speed->addItems({label("Fast"), label("Balanced"), label("Smooth"), label("Slow motion ×3")});
+        form->addRow(label("Animation speed"), speed);
         auto *line = new QHBoxLayout;
         accent = new QPushButton(this);
         accent->setObjectName(QStringLiteral("DesignAccent"));
@@ -71,6 +75,7 @@ public:
             grid->addWidget(box, 1 + i / 2, i % 2);
             ++i;
         }
+        connect(boxes.value(QStringLiteral("animations")), &QCheckBox::toggled, speed, &QComboBox::setEnabled);
         column->addWidget(group);
         auto *hint = new QLabel(label("Appearance changes immediately. Reopen Dolphin to apply all feature switches."), this);
         hint->setWordWrap(true);
@@ -132,6 +137,7 @@ private:
     QHash<QString, QCheckBox *> boxes;
     QColor tint;
     QComboBox *density;
+    QComboBox *speed;
     QSpinBox *padding;
     QPushButton *accent;
     void updateAccent(QColor color)
@@ -149,12 +155,15 @@ private:
         padding->setValue(obj.value("padding").toInt());
         for (auto it = boxes.cbegin(); it != boxes.cend(); ++it)
             it.value()->setChecked(obj.value(it.key()).toBool());
+        speed->setCurrentIndex(motionSpeeds.indexOf(obj.value("motionSpeed").toString(QStringLiteral("normal"))));
+        speed->setEnabled(obj.value("animations").toBool());
         updateAccent(QColor(obj.value("accent").toString()));
     }
     QJsonObject values() const
     {
         auto obj = designDefaults();
         obj["density"] = density->currentIndex() == 1 ? "compact" : density->currentIndex() == 2 ? "comfortable" : "auto";
+        obj["motionSpeed"] = motionSpeeds.value(speed->currentIndex(), QStringLiteral("normal"));
         obj["padding"] = padding->value();
         obj["accent"] = tint.isValid() ? tint.name() : QString();
         for (auto it = boxes.cbegin(); it != boxes.cend(); ++it)

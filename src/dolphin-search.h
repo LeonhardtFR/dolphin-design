@@ -98,7 +98,7 @@ public:
             path.replace(QLatin1Char('/'), label(" › "));
             return parentLabel + label(" › ") + path;
         }
-        case Size: return item.isDir() ? QVariant() : QVariant(QLocale().formattedDataSize(item.size(), 1));
+        case Size: return item.isDir() ? QVariant() : QVariant(QLocale().formattedDataSize(item.size(), 1, QLocale::DataSizeSIFormat));
         case Url: return item.url();
         case Directory: return item.isDir();
         default: return {};
@@ -134,9 +134,9 @@ public:
             }
             if (period && item.time(KFileItem::ModificationTime) < cutoff)
                 continue;
-            if (size && (item.isDir() || (size == 1 && item.size() >= 1024 * 1024) ||
-                         (size == 2 && item.size() < 1024 * 1024) ||
-                         (size == 3 && item.size() < 100 * 1024 * 1024)))
+            if (size && (item.isDir() || (size == 1 && item.size() >= 1'000'000) ||
+                         (size == 2 && item.size() < 1'000'000) ||
+                         (size == 3 && item.size() < 100 * 1'000'000)))
                 continue;
             visible.append(i);
         }
@@ -181,6 +181,23 @@ public:
     {
         connect(view->model(), &QAbstractItemModel::modelReset, this, &DolphinSearchRow::prepareTitles);
         viewport->installEventFilter(this);
+        hover.setParent(this);
+        select.setParent(this);
+        connect(view, &QListView::entered, this, [this](const QModelIndex &index) { pointAt(index); });
+        connect(view, &QListView::viewportEntered, this, [this] { pointAt({}); });
+        connect(view->model(), &QAbstractItemModel::modelAboutToBeReset, this, [this] {
+            previous = current = QModelIndex();
+            entered.clear();
+            exited.clear();
+        });
+        connect(view->selectionModel(), &QItemSelectionModel::selectionChanged, this,
+                [this](const QItemSelection &added, const QItemSelection &removed) {
+            entered = added;
+            exited = removed;
+            select.move(0., false);
+            select.move(1.);
+        });
+        connect(&select, &QVariantAnimation::finished, this, [this] { entered.clear(); exited.clear(); });
     }
 
     QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &) const override
@@ -198,12 +215,15 @@ public:
         const bool selected = option.state & QStyle::State_Selected;
         const bool focused = option.state & QStyle::State_HasFocus;
         const auto base = option.palette.base().color();
-        const auto text = selected ? option.palette.highlightedText().color() : option.palette.text().color();
-        const auto fill = selected ? option.palette.highlight().color() :
-            option.state & QStyle::State_MouseOver ? dolphinMixColor(base, text, .08) : base;
+        const qreal glow = index == current ? hover.value() : index == previous ? 1. - hover.value() : 0.;
+        const qreal amount = selected ? (entered.contains(index) ? select.value() : 1.)
+                                     : (exited.contains(index) ? 1. - select.value() : 0.);
+        const auto text = dolphinMixColor(option.palette.text().color(), option.palette.highlightedText().color(), amount);
+        const auto fill = dolphinMixColor(dolphinMixColor(base, text, .08 * glow), option.palette.highlight().color(), amount);
         const auto secondary = dolphinMixColor(text, fill, selected ? .16 : .26);
         if (fill != base || focused) {
-            painter->setPen(focused ? QPen(option.palette.link().color()) : QPen(Qt::NoPen));
+            const auto ink = option.palette.link().color();
+            painter->setPen(focused ? ink : dolphinMixColor(fill, ink, qMax(.22 * glow, .45 * amount)));
             painter->setBrush(fill);
             painter->drawRoundedRect(rect.adjusted(0, 0, -1, -1), 7, 7);
         }
@@ -265,6 +285,8 @@ protected:
     {
         if (watched != viewport)
             return QStyledItemDelegate::eventFilter(watched, event);
+        if (event->type() == QEvent::Leave)
+            pointAt({});
         if (event->type() == QEvent::FontChange ||
             (event->type() == QEvent::Resize && viewport->width() != cachedWidth))
             prepareTitles();
@@ -276,6 +298,19 @@ private:
     static constexpr int trailingInset = 12;
     QListView *const view;
     QWidget *const viewport;
+    QPersistentModelIndex current, previous;
+    QItemSelection entered, exited;
+    DolphinTransition hover{viewport, 100, [this](qreal) { viewport->update(); }};
+    DolphinTransition select{viewport, 120, [this](qreal) { viewport->update(); }};
+    void pointAt(const QModelIndex &index)
+    {
+        if (current == index)
+            return;
+        previous = current;
+        current = index;
+        hover.move(0., false);
+        hover.move(1.);
+    }
     QStringList titles;
     int cachedWidth = -1;
     int sizeColumn = 0;
@@ -323,7 +358,7 @@ private:
         font.setWeight(QFont::DemiBold); // include the highlighted query in the width budget
         const QFontMetrics fm(font, viewport);
         const int available = cachedWidth - 8 - textInset - trailingInset;
-        const int sizeWidth = fm.horizontalAdvance(QLocale().formattedDataSize(1023LL * 1024 * 1024, 1)) + 18;
+        const int sizeWidth = fm.horizontalAdvance(QLocale().formattedDataSize(999900000, 1, QLocale::DataSizeSIFormat)) + 18;
         sizeColumn = available >= sizeWidth + 18 * fm.averageCharWidth() ? sizeWidth : 0;
         const int width = qMax(0, available - sizeColumn);
         QHash<QString, QList<int>> groups;

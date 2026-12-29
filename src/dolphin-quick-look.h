@@ -21,10 +21,9 @@ public:
         title.setWeight(QFont::DemiBold);
         name->setFont(title);
         top->addWidget(name, 1);
-        auto *info = new QLabel(QLocale().formattedDataSize(file.size()), this);
+        auto *info = new QLabel(QLocale().formattedDataSize(file.size(), 2, QLocale::DataSizeSIFormat), this);
         top->addWidget(info);
         layout->addLayout(top);
-        QWidget *body = nullptr;
         const auto mime = QMimeDatabase().mimeTypeForFile(file, QMimeDatabase::MatchExtension);
         if (mime.inherits(QStringLiteral("application/pdf"))) {
             auto *pdf = new DolphinPdfPreview(this);
@@ -74,6 +73,27 @@ public:
         const auto size = window->screen()->availableGeometry().size() * .85;
         resize(QSize(820, 640).boundedTo(size));
     }
+
+    void reject() override
+    {
+        if (closing || !dolphinMotionEnabled(body)) {
+            QDialog::reject();
+            return;
+        }
+        closing = true;
+        DolphinReveal::play(body, DolphinReveal::QuickLook, 160, true, [this] { QDialog::reject(); });
+    }
+
+protected:
+    void showEvent(QShowEvent *event) override
+    {
+        QDialog::showEvent(event);
+        DolphinReveal::play(body, DolphinReveal::QuickLook, 160);
+    }
+
+private:
+    QWidget *body = nullptr;
+    bool closing = false;
 };
 
 // A shortcut on the whole window would steal Space while typing a file name,

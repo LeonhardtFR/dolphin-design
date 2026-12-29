@@ -27,15 +27,100 @@ protected:
     }
 };
 
+// An overlay inside the sidebar viewport. The dragged section is represented
+// by its title, never by a cropped capture of the user's folders.
+class DolphinSectionLift final : public QWidget
+{
+public:
+    explicit DolphinSectionLift(QWidget *viewport) : QWidget(viewport)
+    {
+        setObjectName(QStringLiteral("DolphinSectionLift"));
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setAttribute(Qt::WA_NoSystemBackground);
+        hide();
+    }
+
+    void pickUp(const QString &name)
+    {
+        caption = name;
+        setGeometry(parentWidget()->rect());
+        cardHeight = qMax(36, fontMetrics().height() + 16);
+        show();
+        raise();
+        lift.move(0., false);
+        lift.move(1.);
+    }
+
+    void follow(int y, int slot, bool inside)
+    {
+        center = qBound(cardHeight / 2, y, qMax(cardHeight / 2, height() - cardHeight / 2));
+        target = slot;
+        valid = inside;
+        progress = 0.;
+        update();
+    }
+
+    void settle(int destination, qreal fraction)
+    {
+        target = destination;
+        progress = fraction;
+        update();
+    }
+
+    int gap() const { return cardHeight + 6; }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const auto palette = qApp->palette();
+        const auto paper = palette.alternateBase().color();
+        const auto ink = palette.windowText().color();
+        const auto tone = [&](qreal amount) { return dolphinMixColor(paper, ink, amount); };
+        const auto depth = lift.value() * (1. - progress);
+        p.setOpacity((valid ? 1. : .62) * (1. - progress));
+        p.setPen(Qt::NoPen);
+        if (valid && progress == 0.) {
+            p.setBrush(tone(.065));
+            p.drawRoundedRect(QRectF(8, target + 2, width() - 16, cardHeight + 2), 9, 9);
+        }
+        const qreal y = center + (target + cardHeight / 2. - center) * progress;
+        const qreal inset = 10. - depth * 3.;
+        const QRectF card(inset, y - cardHeight / 2., width() - 2 * inset, cardHeight);
+        for (int i = 5; i > 0; --i) {
+            p.setBrush(QColor(0, 0, 0, qRound(depth * (paper.lightness() < 128 ? 14 : 6))));
+            p.drawRoundedRect(card.adjusted(-i, -i + 2, i, i + 2), 9 + i, 9 + i);
+        }
+        p.setPen(QPen(tone(.25), 1.));
+        p.setBrush(paper.lightness() < 128 ? tone(.105) : dolphinMixColor(paper, Qt::white, .86));
+        p.drawRoundedRect(card, 9., 9.);
+        auto font = this->font();
+        font.setWeight(QFont::DemiBold);
+        p.setFont(font);
+        p.setPen(ink);
+        const auto text = QStyle::visualRect(layoutDirection(), rect(), card.toRect().adjusted(12, 0, -12, 0));
+        p.drawText(text, Qt::AlignLeading | Qt::AlignVCenter | Qt::TextSingleLine,
+                   p.fontMetrics().elidedText(caption, Qt::ElideRight, text.width()));
+    }
+
+private:
+    DolphinTransition lift{this, 135, [this](qreal) { update(); }};
+    QString caption;
+    qreal progress = 0.;
+    int cardHeight = 36, center = 0, target = 0;
+    bool valid = false;
+};
+
+
 class DolphinSidebar : public QObject
 {
 public:
     DolphinSidebar(QDockWidget *dock, KFilePlacesView *native,
-                   DolphinDriveAction open, DolphinDriveAction newTab, std::function<QStringList()> favorites,
-                   std::function<void()> update)
+                   DolphinDriveAction open, DolphinDriveAction newTab, std::function<QStringList()> favorites)
         : QObject(dock), original(native), scroll(new QScrollArea(dock)), contents(new QWidget),
           layout(new QVBoxLayout(contents)), groupTimer(this), autoScroll(this),
-          ghost(new QLabel(dock->window())), insertion(new QFrame(scroll->viewport()))
+          lift(new DolphinSectionLift(scroll->viewport()))
     {
         order = readOrder();
         scroll->setObjectName(QStringLiteral("DolphinSectionScroll"));
@@ -44,29 +129,35 @@ public:
         scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         scroll->verticalScrollBar()->setObjectName(QStringLiteral("DolphinSidebarScrollbar"));
         scroll->setWidget(contents);
+        contents->installEventFilter(this);
         layout->setContentsMargins(8, 6, 8, 8);
         layout->setSpacing(0);
         layout->addStretch(1);
         scroll->viewport()->setProperty("dolphinSectionViewport", true);
         scroll->viewport()->installEventFilter(this);
-        ghost->setObjectName(QStringLiteral("DolphinSectionGhost"));
-        ghost->setAttribute(Qt::WA_TransparentForMouseEvents);
-        ghost->hide();
-        insertion->setObjectName(QStringLiteral("DolphinSectionInsertion"));
-        insertion->setAttribute(Qt::WA_TransparentForMouseEvents);
-        insertion->hide();
+        shift.setParent(this);
+        shift.setObjectName(QStringLiteral("DolphinSectionShift"));
 
         groupTimer.setSingleShot(true);
         connect(&groupTimer, &QTimer::timeout, this, [this] { refreshGroups(); });
-        autoScroll.setInterval(32);
-        connect(&autoScroll, &QTimer::timeout, this, [this] {
-            const QPoint point = scroll->viewport()->mapFromGlobal(QCursor::pos());
-            const int height = scroll->viewport()->height();
-            if (point.y() < 27 || point.y() > height - 27) {
-                auto *bar = scroll->verticalScrollBar();
-                bar->setValue(bar->value() + (point.y() < 27 ? -9 : 9));
-                placeDrag(QCursor::pos());
+        // The title replaces the handle. A held press lifts the section,
+        // but an immediate drag still starts at KDE's usual distance.
+        hold.setSingleShot(true);
+        connect(&hold, &QTimer::timeout, this, [this] {
+            if (activeTitle && !dragging) {
+                beginDrag(activeTitle);
+                placeDrag(startPoint);
             }
+        });
+        autoScroll.setInterval(22);
+        connect(&autoScroll, &QTimer::timeout, this, [this] {
+            auto *bar = scroll->verticalScrollBar();
+            const int pos = bar->value();
+            bar->setValue(pos + scrollStep);
+            if (bar->value() == pos || !dragging)
+                autoScroll.stop();
+            else
+                placeDrag(lastGlobal);
         });
 
         // Keep Dolphin's real PlacesPanel as the Emplacements section. The other
@@ -129,39 +220,14 @@ public:
         buttons->addStretch(1);
         navigationLayout->addWidget(railTools, 1);
         railTools->hide();
-        auto *footer = new QWidget(navigation);
-        footer->setObjectName(QStringLiteral("DolphinSidebarFooter"));
-        auto *footerLayout = new QHBoxLayout(footer);
-        footerLayout->setContentsMargins(7, 3, 7, 4);
-        railToggle = railButton(footer, "sidebar-collapse-symbolic", "Collapse sidebar");
-        railToggle->setObjectName(QStringLiteral("DolphinSidebarToggle"));
-        railToggle->setFixedHeight(28);
-        railToggle->setIconSize(QSize(16, 16));
-        footerLayout->addWidget(railToggle);
-        footerLayout->addStretch(1);
-        navigationLayout->addWidget(footer);
+        railTools->installEventFilter(this);
+        // A single shared minimum keeps Qt's native dock separator
+        // reachable in both layouts, including while switching views.
+        navigation->setMinimumWidth(48);
         QSettings prefs(settingsPath(), QSettings::IniFormat);
         const auto preference = prefs.value(QStringLiteral("Sidebar/expanded"));
         if (preference.isValid())
             expandedOverride = preference.toBool();
-        updateRailToggle();
-        connect(railToggle, &QToolButton::clicked, this, [this, dock, update] {
-            if (dock->isHidden())
-                dock->show();
-            else {
-                // A manual choice survives resize and restart. Return to automatic
-                // sizing when the user selects the mode suggested at this width.
-                QSettings prefs(settingsPath(), QSettings::IniFormat);
-                if (railVisible != automaticRail.value_or(false)) {
-                    expandedOverride.reset();
-                    prefs.remove(QStringLiteral("Sidebar/expanded"));
-                } else {
-                    expandedOverride = railVisible;
-                    prefs.setValue(QStringLiteral("Sidebar/expanded"), railVisible);
-                }
-            }
-            update();
-        });
         dock->setWidget(navigation);
         addComputer(std::move(open), std::move(newTab));
         const auto names = original->model()->roleNames();
@@ -195,17 +261,32 @@ public:
         return qMin(width, 300);
     }
 
-    bool useRail(int width, int preferred)
+    bool useRail(int width, int preferred, int draggedWidth, bool released)
     {
         const int room = width - preferred;
         if (!automaticRail || room < 410 || room >= 480)
             automaticRail = room < 445;
-        const bool compact = !expandedOverride.value_or(!*automaticRail);
+        bool compact = !expandedOverride.value_or(!*automaticRail);
+        if (draggedWidth > 0) {
+            // Separate thresholds avoid flicker when reversing the drag.
+            const int limit = qBound(108, preferred * 2 / 3, 150);
+            compact = draggedWidth <= limit + (railVisible ? 16 : 0);
+            if (released) {
+                QSettings prefs(settingsPath(), QSettings::IniFormat);
+                if (compact == *automaticRail) {
+                    expandedOverride.reset();
+                    prefs.remove(QStringLiteral("Sidebar/expanded"));
+                } else {
+                    expandedOverride = !compact;
+                    prefs.setValue(QStringLiteral("Sidebar/expanded"), !compact);
+                }
+            }
+        }
         if (compact != railVisible) {
             railVisible = compact;
             scroll->setVisible(!compact);
             railTools->setVisible(compact);
-            updateRailToggle();
+            schedule();
         }
         return railVisible;
     }
@@ -216,10 +297,12 @@ public:
         effect->setOpacity(0);
         button->setGraphicsEffect(effect);
         header->installEventFilter(this);
-        headerControls.insert(header, button);
+        auto *fade = new DolphinTransition(button, 115, [effect](qreal alpha) { effect->setOpacity(alpha); });
+        headerControls.insert(header, fade);
+        connect(button, &QObject::destroyed, this, [this, header, fade] { headerControls.remove(header, fade); });
         connect(header, &QObject::destroyed, this, [this, header] { headerControls.remove(header); });
-        connect(qApp, &QApplication::focusChanged, button, [header, effect](QWidget *, QWidget *focus) {
-            effect->setOpacity(header->underMouse() || (focus && header->isAncestorOf(focus)) ? 1.0 : 0.0);
+        connect(qApp, &QApplication::focusChanged, button, [header, fade](QWidget *, QWidget *focus) {
+            fade->move(header->underMouse() || (focus && header->isAncestorOf(focus)) ? 1.0 : 0.0);
         });
     }
 
@@ -316,24 +399,30 @@ public:
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override
     {
+        if ((watched == contents || watched == railTools) &&
+            (event->type() == QEvent::LayoutRequest || event->type() == QEvent::Show ||
+             event->type() == QEvent::Resize))
+            schedule();
         if (event->type() == QEvent::Enter || event->type() == QEvent::Leave) {
             if (auto *header = qobject_cast<QWidget *>(watched); header) {
                 const auto focused = QApplication::focusWidget();
                 const bool show = event->type() == QEvent::Enter || (focused && header->isAncestorOf(focused));
-                for (auto *control : headerControls.values(header)) {
-                    if (auto *effect = qobject_cast<QGraphicsOpacityEffect *>(control->graphicsEffect()))
-                        effect->setOpacity(show ? 1.0 : 0.0);
-                }
+                for (auto *fade : headerControls.values(header))
+                    fade->move(show ? 1.0 : 0.0);
             }
         }
-        auto *grip = qobject_cast<QToolButton *>(watched);
-        if (activeGrip && (event->type() == QEvent::MouseMove || event->type() == QEvent::MouseButtonRelease ||
+        if (activeTitle && ((event->type() == QEvent::WindowDeactivate && watched == scroll->window())
+                           || (event->type() == QEvent::Hide && (watched == scroll || watched == activeTitle))
+                           || (event->type() == QEvent::Resize && watched == scroll->viewport())))
+            stopDrag(activeTitle);
+        auto *button = qobject_cast<QAbstractButton *>(watched);
+        if (activeTitle && (event->type() == QEvent::MouseMove || event->type() == QEvent::MouseButtonRelease ||
                            event->type() == QEvent::KeyPress)) {
             auto *widget = qobject_cast<QWidget *>(watched);
             if (widget && widget->window() == scroll->window())
-                grip = activeGrip;
+                button = activeTitle;
         }
-        const QString id = grip ? grip->property("dolphinSection").toString() : QString();
+        const QString id = button ? button->property("dolphinSection").toString() : QString();
         if (id.isEmpty()) {
             const auto type = event->type();
             if ((type == QEvent::Resize || type == QEvent::Show || type == QEvent::StyleChange)
@@ -351,63 +440,55 @@ protected:
         }
 
         switch (event->type()) {
+        case QEvent::MouseButtonDblClick:
         case QEvent::MouseButtonPress: {
             auto *mouse = static_cast<QMouseEvent *>(event);
             if (mouse->button() != Qt::LeftButton)
                 break;
+            finishTransition();
             pressed = id;
-            activeGrip = grip;
+            activeTitle = button;
             qApp->installEventFilter(this);
             startPoint = mouse->globalPosition().toPoint();
-            grip->setFocus(Qt::MouseFocusReason);
-            grip->grabMouse();
+            button->setFocus(Qt::MouseFocusReason);
+            button->setDown(true);
+            button->grabMouse();
+            hold.start(qMax(1, QApplication::startDragTime()));
             return true;
         }
         case QEvent::MouseMove: {
             auto *mouse = static_cast<QMouseEvent *>(event);
-            if (pressed != id || !(mouse->buttons() & Qt::LeftButton))
+            if (pressed != id)
                 break;
-            const QPoint global = mouse->globalPosition().toPoint();
-            if (!dragging && (global - startPoint).manhattanLength() >= QApplication::startDragDistance()) {
-                dragging = true;
-                grip->setCursor(Qt::ClosedHandCursor);
-                auto *section = sections.value(id);
-                auto image = section->frame->grab();
-                if (image.deviceIndependentSize().height() > 94) {
-                    const QRect crop(0, 0, image.width(), qRound(94 * image.devicePixelRatio()));
-                    image = image.copy(crop);
-                }
-                ghost->setPixmap(image);
-                ghost->resize(image.deviceIndependentSize().toSize().boundedTo(QSize(scroll->viewport()->width() - 9, 94)));
-                auto *fade = new QGraphicsOpacityEffect(section->frame);
-                fade->setOpacity(0.40);
-                section->frame->setGraphicsEffect(fade);
-                ghost->show();
-                autoScroll.start();
+            if (!(mouse->buttons() & Qt::LeftButton)) {
+                stopDrag(button);
+                break;
             }
-            if (dragging)
-                placeDrag(global);
+            const QPoint global = mouse->globalPosition().toPoint();
+            trackPointer(button, global);
             return true;
         }
         case QEvent::MouseButtonRelease: {
             auto *mouse = static_cast<QMouseEvent *>(event);
             if (pressed != id || mouse->button() != Qt::LeftButton)
                 break;
-            if (dragging) {
-                placeDrag(mouse->globalPosition().toPoint());
-                if (targetValid)
-                    move(id, before, after);
-            }
-            stopDrag(grip);
+            // The title also opens This PC or folds the section. Only
+            // activate it on a release inside the original hit target.
+            const QPoint global = mouse->globalPosition().toPoint();
+            trackPointer(button, global);
+            const bool click = !dragging && button->rect().contains(button->mapFromGlobal(global));
+            stopDrag(button, true);
+            if (click)
+                button->click();
             return true;
         }
         case QEvent::KeyPress: {
             const auto *key = static_cast<QKeyEvent *>(event);
             if (key->key() == Qt::Key_Escape && pressed == id) {
-                stopDrag(grip);
+                stopDrag(button);
                 return true;
             }
-            if (key->key() == Qt::Key_Up || key->key() == Qt::Key_Down) {
+            if (key->modifiers() == Qt::ShiftModifier && (key->key() == Qt::Key_Up || key->key() == Qt::Key_Down)) {
                 moveStep(id, key->key() == Qt::Key_Up ? -1 : 1);
                 return true;
             }
@@ -415,7 +496,7 @@ protected:
         }
         case QEvent::UngrabMouse:
             if (pressed == id)
-                stopDrag(grip);
+                stopDrag(button);
             break;
         default:
             break;
@@ -495,46 +576,29 @@ private:
         DolphinTransition turn;
     };
 
-    class ComputerGrip final : public QToolButton
+    class SectionTitle final : public QPushButton
     {
     public:
-        using QToolButton::QToolButton;
+        using QPushButton::QPushButton;
 
     protected:
-        void paintEvent(QPaintEvent *event) override
+        void paintEvent(QPaintEvent *) override
         {
-            QToolButton::paintEvent(event);
+            QStyleOptionButton option;
+            initStyleOption(&option);
+            const auto area = style()->subElementRect(QStyle::SE_PushButtonContents, &option, this);
+            option.text = fontMetrics().elidedText(text(), Qt::ElideRight, qMax(0, area.width()), Qt::TextShowMnemonic);
             QPainter painter(this);
-            painter.setRenderHint(QPainter::Antialiasing);
-            painter.setPen(Qt::NoPen);
-            painter.setBrush(underMouse() || hasFocus() ? palette().windowText() : palette().placeholderText());
-            painter.translate(QRectF(rect()).center());
-            for (const int x : {-2, 2})
-                for (const int y : {-5, 0, 5})
-                    painter.drawEllipse(QPointF(x, y), 1.15, 1.15);
+            style()->drawControl(QStyle::CE_PushButton, &option, &painter, this);
         }
     };
 
-    QMultiHash<QWidget *, QToolButton *> headerControls;
+    QMultiHash<QWidget *, DolphinTransition *> headerControls;
     QWidget *railTools = nullptr;
-    QToolButton *railToggle = nullptr;
     QList<QPair<QUrl, QToolButton *>> railLinks;
     std::optional<bool> expandedOverride;
     std::optional<bool> automaticRail;
     bool railVisible = false;
-
-    void updateRailToggle()
-    {
-        const auto title = label(railVisible ? "Expand sidebar" : "Collapse sidebar");
-        railToggle->setIcon(QIcon::fromTheme(QString::fromLatin1(railVisible ?
-            "sidebar-expand-symbolic" : "sidebar-collapse-symbolic")));
-        railToggle->setAccessibleName(title);
-        railToggle->setToolTip(title);
-        railToggle->setText(railVisible ? QString() : label("Collapse"));
-        railToggle->setToolButtonStyle(railVisible ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
-        railToggle->setMinimumWidth(32);
-        railToggle->setMaximumWidth(railVisible ? 32 : QWIDGETSIZE_MAX);
-    }
 
     static QToolButton *railButton(QWidget *parent, const char *icon, const char *description)
     {
@@ -576,17 +640,24 @@ private:
     QFrame *computerSeparator = nullptr;
     QTimer groupTimer;
     QTimer autoScroll;
-    QLabel *const ghost;
-    QFrame *const insertion;
+    QTimer hold{this};
+    DolphinSectionLift *const lift;
+    DolphinTransition shift{contents, 165, [this](qreal progress) { paintPositions(progress); }};
+    QMap<QString, int> origins, destinations;
+    QString landing;
+    QStringList neighbors;
+    int slotY = 0, slotIndex = -1, originalIndex = -1, scrollStep = 0;
+    QPoint lastGlobal;
     QStringList order;
     QUrl location;
     int hiddenRole = -1;
     int groupHiddenRole = -1;
     int groupRole = -1;
     QString pressed;
-    QPointer<QToolButton> activeGrip;
+    QPointer<QAbstractButton> activeTitle;
     QPoint startPoint;
     bool dragging = false;
+    bool moved = false;
     bool targetValid = false;
     QString before;
     QString after;
@@ -639,6 +710,30 @@ private:
         return ordered;
     }
 
+    static QString dragHint()
+    {
+        return label("Drag to move this section, or use Shift+Up/Down");
+    }
+
+    void enableSectionDrag(QAbstractButton *button, const QString &id)
+    {
+        button->setProperty("dolphinSection", id);
+        button->setCursor(Qt::PointingHandCursor);
+        button->setContextMenuPolicy(Qt::CustomContextMenu);
+        button->installEventFilter(this);
+        connect(button, &QWidget::customContextMenuRequested, this, [this, button, id](const QPoint &point) {
+            QMenu menu(button);
+            auto *up = menu.addAction(label("Move section up"));
+            auto *down = menu.addAction(label("Move section down"));
+            const auto visible = visibleIds();
+            up->setEnabled(visible.indexOf(id) > 0);
+            down->setEnabled(visible.indexOf(id) < visible.size() - 1);
+            const auto *selected = menu.exec(button->mapToGlobal(point));
+            if (selected == up || selected == down)
+                moveStep(id, selected == up ? -1 : 1);
+        });
+    }
+
     Section *createSection(const QString &id, const QString &text)
     {
         auto *frame = new QWidget(contents);
@@ -650,41 +745,18 @@ private:
         auto *header = new QWidget(frame);
         header->setObjectName(QStringLiteral("DolphinSectionHeader"));
         auto *heading = new QHBoxLayout(header);
-        heading->setContentsMargins(5, 0, 3, 0);
+        heading->setContentsMargins(1, 0, 3, 0);
         heading->setSpacing(3);
-        auto *grip = id == computerId() ? new ComputerGrip(header) : new QToolButton(header);
-        grip->setObjectName(QStringLiteral("DolphinSectionGrip"));
-        grip->setProperty("dolphinSection", id);
-        if (id != computerId())
-            grip->setIcon(QIcon::fromTheme(QStringLiteral("drag-handle-symbolic")));
-        grip->setIconSize(QSize(14, 14));
-        grip->setFixedSize(26, 26);
-        grip->setAutoRaise(true);
-        grip->setFocusPolicy(Qt::StrongFocus);
-        grip->setCursor(Qt::OpenHandCursor);
-        grip->setContextMenuPolicy(Qt::CustomContextMenu);
-        grip->installEventFilter(this);
-        connect(grip, &QWidget::customContextMenuRequested, this, [this, grip, id](const QPoint &point) {
-            QMenu menu(grip);
-            auto *up = menu.addAction(label("Move section up"));
-            auto *down = menu.addAction(label("Move section down"));
-            const auto visible = visibleIds();
-            up->setEnabled(visible.indexOf(id) > 0);
-            down->setEnabled(visible.indexOf(id) < visible.size() - 1);
-            const auto *selected = menu.exec(grip->mapToGlobal(point));
-            if (selected == up || selected == down)
-                moveStep(id, selected == up ? -1 : 1);
-        });
-        auto *title = new QPushButton(text, header);
+        auto *title = new SectionTitle(text, header);
         title->setFlat(true);
-        title->setCursor(Qt::PointingHandCursor);
+        if (id != computerId())
+            enableSectionDrag(title, id);
         title->setFocusPolicy(Qt::StrongFocus);
         title->setMinimumHeight(qMax(30, title->fontMetrics().height() + 12));
         title->setObjectName(QStringLiteral("DolphinSectionTitle"));
         title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         title->setToolTip(text);
         heading->addWidget(title, 1);
-        heading->addWidget(grip);
         auto *toggle = id == computerId() ? new ComputerToggle(header) : new QToolButton(header);
         toggle->setObjectName(QStringLiteral("DolphinSectionToggle"));
         toggle->setIconSize(QSize(12, 12));
@@ -694,12 +766,9 @@ private:
         connect(title, &QPushButton::clicked, toggle, &QToolButton::click);
         toggle->setCheckable(true);
         heading->addWidget(toggle);
-        revealOnInteraction(header, grip);
         if (id != computerId())
             revealOnInteraction(header, toggle);
         body->addWidget(header);
-        grip->setAccessibleName(label("Move section %1").arg(text));
-        grip->setToolTip(label("Move section %1").arg(text));
         auto *section = new Section{frame, body, heading, title, toggle};
         QSettings settings(settingsPath(), QSettings::IniFormat);
         section->collapsed = settings.value(collapseKey(id), false).toBool();
@@ -712,11 +781,20 @@ private:
                 prefs.setValue(collapseKey(id), collapsed);
                 prefs.sync();
             }
+            // Reparenting a focused header can transfer focus to a distant
+            // row and scroll the title away from a second click.
             QWidget *focus = QApplication::focusWidget();
+            const bool restore = focus == section->toggle || focus == section->title;
+            auto *bar = scroll->verticalScrollBar();
+            const int position = bar->value();
+            if (restore && section->view)
+                focus->clearFocus();
             describeToggle(section);
             updateSectionPresentation(section);
-            if (focus == section->toggle || focus == section->title)
+            if (restore) {
                 focus->setFocus(Qt::OtherFocusReason);
+                bar->setValue(position);
+            }
             schedule();
         });
         sections.insert(id, section);
@@ -779,8 +857,9 @@ private:
         const auto title = label("This PC");
         const auto hint = show ? title + QStringLiteral(" · ") + description : title;
         for (auto *button : {computerPlace.data(), computerRail.data()}) {
-            button->setAccessibleDescription(description);
-            button->setToolTip(hint);
+            const auto help = button == computerPlace ? QStringLiteral("\n") + dragHint() : QString();
+            button->setAccessibleDescription((description + help).trimmed());
+            button->setToolTip(hint + help);
         }
     }
 
@@ -809,7 +888,6 @@ private:
         header->setMinimumHeight(36);
         auto *heading = section->heading;
         // Use the same icon and label columns as Places and the drive tree.
-        // The trailing toggle keeps a fixed hit target when the grip appears.
         heading->setContentsMargins(0, 0, 3, 0);
         heading->setSpacing(0);
         section->title->hide();
@@ -831,8 +909,8 @@ private:
             open(dolphinComputerUrl());
             syncComputerHeader();
         });
-        QWidget::setTabOrder(computerPlace, headerControls.value(header));
-        QWidget::setTabOrder(headerControls.value(header), section->toggle);
+        enableSectionDrag(computerPlace, computerId());
+        QWidget::setTabOrder(computerPlace, section->toggle);
         driveFold = new DolphinFold(section->frame);
         auto *clip = new QVBoxLayout(driveFold);
         clip->setContentsMargins(0, 0, 0, 0);
@@ -858,7 +936,8 @@ private:
             "arrow-right-symbolic" : "arrow-down-symbolic")));
         const auto text = label(section->collapsed ? "Expand %1" : "Collapse %1").arg(section->title->text().remove(QLatin1Char('&')));
         section->title->setAccessibleName(text);
-        section->title->setToolTip(text);
+        section->title->setAccessibleDescription(dragHint());
+        section->title->setToolTip(text + QStringLiteral("\n") + dragHint());
         section->toggle->setToolTip(text);
         section->toggle->setAccessibleName(text);
     }
@@ -994,68 +1073,202 @@ private:
         return visible;
     }
 
+    using Positions = QMap<QString, int>;
+
+    Positions positions() const
+    {
+        Positions result;
+        for (const auto &id : visibleIds())
+            result.insert(id, sections.value(id)->frame->y());
+        return result;
+    }
+
+    void animateSections(const Positions &from, const Positions &to)
+    {
+        shift.stop();
+        origins = from;
+        destinations = to;
+        shift.move(0., false);
+        shift.move(1.);
+    }
+
+    void paintPositions(qreal progress)
+    {
+        for (auto it = destinations.cbegin(); it != destinations.cend(); ++it) {
+            auto *frame = sections.value(it.key())->frame;
+            const int from = origins.value(it.key(), it.value());
+            const int y = qRound(from + (it.value() - from) * progress);
+            if (frame->y() != y)
+                frame->move(frame->x(), y);
+        }
+        if (!landing.isEmpty()) {
+            auto *frame = sections.value(landing)->frame;
+            if (progress < 1.) {
+                const int shown = qRound(lift->gap() + (frame->height() - lift->gap()) * progress);
+                frame->setMask(QRegion(0, 0, frame->width(), qMax(1, shown)));
+                lift->settle(frame->mapTo(scroll->viewport(), QPoint()).y(), progress);
+            } else {
+                frame->clearMask();
+                lift->hide();
+                landing.clear();
+            }
+        }
+        if (progress >= 1. && !dragging && !layout->isEnabled()) {
+            layout->setEnabled(true);
+            layout->invalidate();
+            layout->activate();
+        }
+    }
+
+    void finishTransition()
+    {
+        if (shift.state() == QAbstractAnimation::Running)
+            shift.move(1., false);
+    }
+
+    void trackPointer(QAbstractButton *button, const QPoint &global)
+    {
+        if (!moved && (global - startPoint).manhattanLength() >= QApplication::startDragDistance()) {
+            moved = true;
+            if (!dragging)
+                beginDrag(button);
+        }
+        if (dragging)
+            placeDrag(global);
+    }
+
+    void beginDrag(QAbstractButton *button)
+    {
+        hold.stop();
+        finishTransition();
+        layout->activate();
+        dragging = true;
+        button->setDown(false);
+        button->setCursor(Qt::ClosedHandCursor);
+        auto *section = sections.value(pressed);
+        const auto title = section->title->text().remove(QLatin1Char('&'));
+        lift->pickUp(title);
+        // Keep the grab, the model and the real height of every section.
+        // Freeze layout only while manually positioning sibling widgets.
+        layout->setEnabled(false);
+        originalIndex = visibleIds().indexOf(pressed);
+        slotIndex = -1;
+        section->frame->move(section->frame->x(), -section->frame->height() - 8);
+    }
+
     void placeDrag(const QPoint &global)
     {
         auto *viewport = scroll->viewport();
-        const QPoint point = viewport->mapFromGlobal(global);
+        const auto point = viewport->mapFromGlobal(global);
+        lastGlobal = global;
         targetValid = viewport->rect().contains(point);
-        insertion->setVisible(targetValid);
-        ghost->setVisible(targetValid);
-        if (!targetValid)
-            return;
+        auto *bar = scroll->verticalScrollBar();
+        const int edge = qMin(36, viewport->height() / 4);
+        const int distance = qMin(point.y(), viewport->height() - point.y());
+        scrollStep = moved && targetValid && distance < edge ?
+            (point.y() < edge ? -1 : 1) * qBound(2, (edge - distance) / 2, 14) : 0;
+        if (scrollStep && bar->maximum() > 0) {
+            if (!autoScroll.isActive())
+                autoScroll.start();
+        } else {
+            autoScroll.stop();
+        }
 
         auto candidates = visibleIds();
         candidates.removeAll(pressed);
-        before.clear();
-        after.clear();
-        int lineY = 0;
+        const int top = layout->contentsMargins().top();
+        int slot = 0;
+        int y = top;
+        // Test against stable midpoints, not the current animated positions.
+        // A little hysteresis prevents repeated swaps near a boundary.
         for (const auto &id : candidates) {
-            auto *frame = sections.value(id)->frame;
-            const int top = frame->mapTo(viewport, QPoint()).y();
-            if (point.y() < top + frame->height() / 2) {
-                before = id;
-                lineY = top;
+            const int height = sections.value(id)->frame->height();
+            const int midpoint = y + (height + lift->gap()) / 2;
+            const int margin = slotIndex < 0 ? 0 : slotIndex > slot ? -4 : 4;
+            if (contents->mapFromGlobal(global).y() < midpoint + margin)
                 break;
-            }
-            after = id;
-            lineY = top + frame->height();
+            ++slot;
+            y += height;
         }
-        insertion->setGeometry(4, qBound(0, lineY - 1, viewport->height() - 3), qMax(1, viewport->width() - 8), 3);
-        auto *screenArea = ghost->parentWidget();
-        const auto dockOrigin = viewport->mapTo(screenArea, QPoint());
-        const QPoint mouse = screenArea->mapFromGlobal(global);
-        ghost->move(qBound(0, qMax(dockOrigin.x() + viewport->width() * 3 / 5, mouse.x() + 16),
-                           screenArea->width() - ghost->width()),
-                    qBound(dockOrigin.y(), mouse.y() - ghost->height() - 12, screenArea->height() - ghost->height()));
-        ghost->raise();
-        insertion->raise();
+        if (!moved || !targetValid)
+            slot = qBound(0, originalIndex, int(candidates.size()));
+        if (slot != slotIndex || candidates != neighbors) {
+            neighbors = candidates;
+            slotIndex = slot;
+            before = candidates.value(slot);
+            after = candidates.value(slot - 1);
+            Positions targets;
+            y = top;
+            for (int i = 0; i <= candidates.size(); ++i) {
+                if (i == slot) {
+                    slotY = y;
+                    y += lift->gap();
+                }
+                if (i < candidates.size()) {
+                    auto *frame = sections.value(candidates.at(i))->frame;
+                    targets.insert(candidates.at(i), y);
+                    y += frame->height();
+                }
+            }
+            animateSections(positions(), targets);
+        }
+        lift->follow(point.y(), contents->mapTo(viewport, QPoint(0, slotY)).y(), targetValid);
     }
 
-    void stopDrag(QToolButton *grip)
+    void stopDrag(QAbstractButton *button, bool commit = false)
     {
-        if (auto *section = sections.value(pressed); section && dragging)
-            section->frame->setGraphicsEffect(nullptr);
+        const auto id = pressed;
+        const bool moving = dragging;
         pressed.clear();
-        activeGrip.clear();
+        activeTitle.clear();
+        hold.stop();
+        moved = false;
         qApp->removeEventFilter(this);
-        dragging = false;
-        targetValid = false;
         autoScroll.stop();
-        ghost->hide();
-        insertion->hide();
-        if (QWidget::mouseGrabber() == grip)
-            grip->releaseMouse();
-        grip->setCursor(Qt::OpenHandCursor);
+        dragging = false;
+        if (moving) {
+            shift.stop();
+            auto from = positions();
+            from.insert(id, slotY);
+            layout->setEnabled(true);
+            if (commit && targetValid && slotIndex != originalIndex)
+                move(id, before, after);
+            layout->invalidate();
+            layout->activate();
+            const auto to = positions();
+            if (to.contains(id) && scroll->isVisible()) {
+                landing = id;
+                layout->setEnabled(false);
+                animateSections(from, to);
+            } else {
+                lift->hide();
+            }
+        }
+        targetValid = false;
+        if (QWidget::mouseGrabber() == button)
+            button->releaseMouse();
+        button->setDown(false);
+        button->setCursor(Qt::PointingHandCursor);
     }
 
     void moveStep(const QString &id, int step)
     {
+        if (dragging)
+            return;
         const auto visible = visibleIds();
         const auto next = visible.indexOf(id) + step;
         if (next < 0 || next >= visible.size())
             return;
+        finishTransition();
+        const auto from = positions();
         move(id, step < 0 ? visible[next] : QString(), step > 0 ? visible[next] : QString());
+        layout->activate();
+        const auto to = positions();
+        sections.value(id)->frame->raise();
+        layout->setEnabled(false);
+        animateSections(from, to);
     }
+
 
     void move(const QString &id, const QString &beforeId, const QString &afterId)
     {

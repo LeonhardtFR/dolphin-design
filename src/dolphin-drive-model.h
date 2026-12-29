@@ -268,6 +268,25 @@ static QList<DolphinDrive> collectDolphinDrives(const QAbstractItemModel *model,
             entries.append({kind, name, url, item, details, mount, setup, dolphinDriveBusy(item, accessRole)});
         }
     }
+    // A connected phone can also publish its temporary SSHFS transport.
+    // Suppress only the exact runtime mount of a device already represented
+    // by its KDE Connect URL. Keep other SSHFS mounts and their actions.
+    QSet<QUrl> transports;
+    for (const auto &drive : std::as_const(entries)) {
+        if (!dolphinKdeConnect(drive.root) || drive.root.host().isEmpty() || drive.needsMount)
+            continue;
+        const auto path = QStringLiteral("/run/user/%1/%2").arg(geteuid()).arg(drive.root.host());
+        if (mounts.value(path).type == "fuse.sshfs")
+            transports.insert(QUrl::fromLocalFile(path));
+    }
+    // KFilePlacesModel may already contain the local mount as a device or
+    // remote place, before the mount-only fallback below gets a chance.
+    if (!transports.isEmpty()) {
+        entries.removeIf([&](const DolphinDrive &drive) {
+            return drive.kind == DolphinDrive::Network && transports.contains(drive.root);
+        });
+        listed.unite(transports);
+    }
     // System mounts (e.g. /mnt/team from fstab) need not have a Places row.
     for (auto it = mounts.cbegin(); it != mounts.cend(); ++it) {
         const bool media = it.key().startsWith(QLatin1String("/run/media/")) ||

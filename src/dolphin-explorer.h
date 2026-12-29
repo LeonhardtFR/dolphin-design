@@ -131,7 +131,7 @@ QWidget#DolphinComputerTrail QFrame#DolphinComputerRule { background: transparen
 KToolBar#mainToolBar QLineEdit#DolphinSearchInput:focus,
 KToolBar#mainToolBar QLineEdit#DolphinComputerFilter:focus { border-color: %1; }
 QWidget#DolphinComputerHeader[active="true"], KFilePlacesView#DolphinGroupView::item:selected {
-    background: palette(highlight); border-left: 3px solid %1; border-radius: 4px;
+    background: palette(highlight); border: 0; border-radius: 6px;
 }
 QWidget#DolphinSectionHeader QPushButton#DolphinSectionTitle { font-weight: normal; }
 QWidget#DolphinFileArea, QFrame#DolphinFileFrame { background: palette(base); border: 0; border-radius: 0; }

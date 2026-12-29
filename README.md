@@ -2,51 +2,55 @@
   <strong>English</strong> &nbsp;·&nbsp; <a href="README.fr.md" lang="fr">Français</a>
 </p>
 
-<h1 align="center"><img src="docs/2.3/banner.svg" width="100%" alt="Dolphin Design 2.3.0 for KDE Plasma on Linux"></h1>
+<h1 align="center"><img src="docs/2.4.4/banner.svg" width="100%" alt="Dolphin Design 2.4.4 for KDE Plasma on Linux"></h1>
 
 <p align="center">
-  <strong>Organize tabs, color folders and explore drives in KDE’s file manager.</strong><br>
-  Four themes, a shared toolbar and quick previews, all in your existing Dolphin.
+  <strong>Four themes for Dolphin, the KDE file manager.</strong><br>
+  Browse drives in This PC, organize tabs and preview files without leaving your folder.
 </p>
 
 <p align="center">
-  <a href="https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.3.0"><strong>Download v2.3.0</strong></a> &nbsp;·&nbsp;
+  <a href="https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.4.4"><strong>Download v2.4.4</strong></a> &nbsp;·&nbsp;
   <a href="#quick-start">Quick start</a> &nbsp;·&nbsp;
+  <a href="#selecting-files">Selection</a> &nbsp;·&nbsp;
   <a href="#themes">Themes</a> &nbsp;·&nbsp;
   <a href="#build-from-source">Build</a> &nbsp;·&nbsp;
   <a href="#recovery">Recovery</a>
 </p>
 
-![Explorer 11 showing the Projects drive highlighted in both the sidebar and This PC](docs/2.3/explorer-en.png)
+![Explorer 11 showing internal storage, network shares and a USB drive in This PC](docs/2.4.4/explorer-en.png)
 
 <p align="center"><sub>Explorer 11 · This PC · All screenshots use sample folders and simulated drives.</sub></p>
 
-## New in 2.3
+## New in 2.4.4
 
-**Find the same drive in both panes.** Hover over **Projects** in the sidebar and its card lights up. Hover over the card and the matching row lights up. The marker stays on the folder you have open.
+**Start a selection beside any folder.** The margin before the icons in Details view now works even when a folder contains subfolders. Drag up or down to select rows. A click in that space leaves the folder closed. [See the gesture](#selecting-files).
 
-- **Follow a branch.** Expand a drive to browse its folders. Short transitions follow the pointer, and chevrons turn as you open or close a branch. The effects respect KDE’s animation setting.
-- **See what a partition belongs to.** Unmounted internal volumes start in a collapsed group. When Linux can identify a single shared disk, the details name another volume on that disk. Select a volume to inspect it. Use **Mount** to request a mount.
-- **Search inside closed groups.** Press <kbd>Ctrl</kbd> + <kbd>F</kbd> in **This PC**. Matching groups open while you type. Clear the filter to restore the previous layout.
+| Changes since 2.3 | Try it |
+| --- | --- |
+| **Sidebar** | Drag a section title to move it. Click to fold it. Pull the divider toward the edge for an icon-only sidebar, then drag it back to restore the labels. |
+| **This PC** | Hover over a drive to highlight it in both panes. Drive meters animate on entry. Capacity and file sizes use decimal units, with 1 TB equal to 1,000 GB. |
+| **Motion** | Choose a speed for transitions across tabs, menus, search and previews. Turning off animations in KDE also disables these effects. |
+| **Commands** | Open **⋯ → Tools → Open KDE Connect** when available. The command keeps out of the address bar, and the file context menu no longer repeats the main menu. |
 
 ## Quick start
 
 | Choose a download | When to use it |
 | --- | --- |
-| [**Linux x86_64 kit**](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.3.0/dolphin-design-v2.3.0-linux-x86_64.tar.gz) | Built and tested on **Fedora Kinoite 45** with native **Dolphin 26.12.0**. Requires Python 3.11+ and the KDE runtime. |
-| [**Source archive**](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.3.0/dolphin-design-v2.3.0-source.tar.gz) | For another native Linux setup, [build locally](#build-from-source) against its Qt and KDE libraries. Flatpak and Snap are outside the supported setup. |
+| [**Linux x86_64 kit**](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.4.4/dolphin-design-v2.4.4-linux-x86_64.tar.gz) | Built and tested on **Fedora Kinoite 45** with native **Dolphin 26.12.0**. Requires Python 3.11+ and the KDE runtime. |
+| [**Source archive**](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.4.4/dolphin-design-v2.4.4-source.tar.gz) | For another native Linux setup, [build locally](#build-from-source) against its Qt and KDE libraries. Flatpak and Snap are outside the supported setup. |
 
 ### Try it first
 
-Download the Linux kit and [SHA256SUMS](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.3.0/SHA256SUMS) to the same directory. Run the following there and check that the kit reports `OK`.
+Download the Linux kit and [SHA256SUMS](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.4.4/SHA256SUMS) to the same directory. Run the following there and check that the kit reports `OK`.
 
 ```bash
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 
 ```bash
-tar -xzf dolphin-design-v2.3.0-linux-x86_64.tar.gz
-cd dolphin-design-2.3.0
+tar -xzf dolphin-design-v2.4.4-linux-x86_64.tar.gz
+cd dolphin-design-2.4.4
 python3 preview.py --explorer
 ```
 
@@ -66,20 +70,32 @@ python3 installer.py check
 
 Reopen Dolphin from the KDE application menu. The installer adds a per-user launcher and menu entry, applies the palette and icons, and fills in missing layout defaults. It preserves your startup folder, tab restoration and close confirmation settings.
 
+## Selecting files
+
+Press <kbd>Ctrl</kbd> + <kbd>3</kbd> for **Details** view. In this example, the selection rectangle stays entirely in the margin and spans five folders and one file.
+
+![Details view with six rows selected from the left margin and the action bar below](docs/2.4.4/details-en.png)
+
+- **To select rows**, drag in the margin or in the space after the names. This works even on a selected row. You can still expand and collapse folders with <kbd>→</kbd> and <kbd>←</kbd> when folder expansion is enabled.
+- **To move an item**, drag its icon or name. Select multiple items to reveal the bottom bar, where you can copy them, move them to Trash or clear the selection.
+
 ## Themes
 
 Choose **View → Theme**. Explorer 11 keeps the tabs, address bar, search box and commands in place as you switch between folders and **This PC**. To use the shared layout in the other themes, enable **View → Dolphin Design settings… → Same toolbar in This PC and folders**.
 
 | Graphite · Default | Slate · Blue gray | Porcelain · Light |
 | :---: | :---: | :---: |
-| [![Graphite with colored folders](docs/2.3/graphite-en.png)](docs/2.3/graphite-en.png) | [![Slate with the same folders](docs/2.3/slate-en.png)](docs/2.3/slate-en.png) | [![Porcelain with the same folders](docs/2.3/porcelain-en.png)](docs/2.3/porcelain-en.png) |
+| [![Graphite with colored folders](docs/2.4.4/graphite-en.png)](docs/2.4.4/graphite-en.png) | [![Slate with the same folders](docs/2.4.4/slate-en.png)](docs/2.4.4/slate-en.png) | [![Porcelain with the same folders](docs/2.4.4/porcelain-en.png)](docs/2.4.4/porcelain-en.png) |
 
-**Make it yours.** In **Dolphin Design settings…**, adjust toolbar density, row height and accent color, toggle **Interface animations**, or import a JSON preset. Review the settings before applying and reopen Dolphin to load every change.
+In **Dolphin Design settings…**, adjust toolbar density, row height and accent color. Choose **Fast**, **Balanced** (default), **Smooth** or **Slow motion ×3**. Clear **Interface animations** to disable transitions. JSON presets from 2.3 still work. Review the settings before applying and reopen Dolphin to load every change.
 
 ## Everyday shortcuts
 
 | Action | How |
 | --- | --- |
+| Reorder the sidebar | Hold the left mouse button on a heading to lift its section. Drop it in place or press <kbd>Esc</kbd> to cancel. With the heading focused, use <kbd>Shift</kbd> + <kbd>↑</kbd> or <kbd>↓</kbd>. |
+| Filter drives | Press <kbd>Ctrl</kbd> + <kbd>F</kbd> in **This PC** to search inside collapsed groups. Clear the filter to restore the previous layout. |
+| Inspect a partition | Expand **Unmounted volumes**. Open a volume to see its details. Only **Mount** requests mounting. |
 | Preview a local file | <kbd>Space</kbd> opens Quick Look for images, PDFs and the first 256 KiB of UTF-8 text or JSON. <kbd>Esc</kbd> closes it. <kbd>F11</kbd> toggles the separate preview panel. |
 | Compare folders | <kbd>F3</kbd> toggles split view. Open **This PC** from a split and both folders stay in the previous tab. |
 | Switch drive views | In **This PC**, press <kbd>Ctrl</kbd> + <kbd>1</kbd> for the grid or <kbd>Ctrl</kbd> + <kbd>3</kbd> for the list. Drive sorting is independent of folder sorting. |
@@ -89,7 +105,7 @@ Choose **View → Theme**. Explorer 11 keeps the tabs, address bar, search box a
 
 ## Build from source
 
-Use the [source archive](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.3.0/dolphin-design-v2.3.0-source.tar.gz) or a Git checkout. Run from the project root in an environment matching your desktop.
+Use the [source archive](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.4.4/dolphin-design-v2.4.4-source.tar.gz) or a Git checkout. Run from the project root in an environment matching your desktop.
 
 ```bash
 ./build.sh
@@ -112,7 +128,7 @@ The script compiles both modules, runs CTest and stages a local kit in `resource
 
 Use `./build.sh -DDOLPHIN_SDK_ROOT=/path/to/sdk/usr` for extracted development files. Repeat the tests with `ctest --test-dir build --output-on-failure`.
 
-**2.3.0 validation.** All nine CTest suites passed on Fedora Kinoite 45 x86_64 with native Dolphin 26.12.0. Layout checks covered 51 cases at each of 100% and 150% scaling. A temporary profile was upgraded from 2.2.1 to 2.3.0, restored to 2.2.1 and upgraded again. The Debian package list is a build reference. This release has not been validated on a full Debian desktop.
+**2.4.4 validation** — All 15 CTest suites passed on Fedora Kinoite 45 x86_64 with native Dolphin 26.12.0. Layout checks covered 51 cases at 100% and the same 51 at 150%. Selection tests covered folders containing subfolders with animations on and off. A test profile went through 2.4.3 → 2.4.4 → 2.4.3 → 2.4.4. The Debian package list is a build reference. This release has not been validated on a full Debian desktop.
 
 </details>
 

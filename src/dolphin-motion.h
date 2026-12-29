@@ -26,7 +26,7 @@ public:
             QSignalBlocker block(this);
             setStartValue(from);
             setEndValue(end);
-            setDuration(durationMs);
+            setDuration(dolphinDuration(durationMs));
             setCurrentTime(0);
         }
         start();

@@ -9,6 +9,7 @@
 #include <QSet>
 #include <QTemporaryDir>
 #include <QUrl>
+#include <unistd.h>
 
 namespace {
 QString label(const char *text) { return QString::fromUtf8(text); }
@@ -160,6 +161,18 @@ int main(int argc, char **argv)
     };
     const auto shares = places.collect({});
     CHECK(shares.size() == 3);
+    const auto bridge = QStringLiteral("/run/user/%1/device0001").arg(geteuid());
+    DolphinMounts transport{{bridge, {"23", "fuse.sshfs", {}}}};
+    CHECK(places.collect(transport).size() == 3);
+    places.rows.append({Group::Remote, QUrl::fromLocalFile(bridge + "/")});
+    CHECK(places.collect(transport).size() == 3);
+    places.rows.last().group = Group::Device;
+    const auto paired = places.collect(transport);
+    CHECK(paired.size() == 3 && paired[1].root.scheme() == "kdeconnect");
+    transport.insert(bridge + "-second", {"24", "fuse.sshfs", {}});
+    CHECK(places.collect(transport).size() == 4);
+    transport[bridge].type = "nfs";
+    CHECK(places.collect(transport).size() == 5);
     CHECK(shares[1].name == "KDE Connect" && shares[1].details == "KDE Connect");
     CHECK(shares[2].name == "Studio_A" && shares[2].details == QStringLiteral("SMB · nas.invalid"));
     return 0;

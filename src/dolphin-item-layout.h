@@ -263,6 +263,8 @@ struct FilePaint {
     bool stacked;
 };
 thread_local FilePaint filePaint{};
+bool dolphinPaintBackdrop(QGraphicsWidget *, QPainter *, QWidget *);
+thread_local QGraphicsWidget *paintedBackdrop = nullptr;
 FilePaint fileLabelPaint(QGraphicsWidget *item, QPainter *painter)
 {
     auto *list = item->parentWidget();
@@ -295,6 +297,7 @@ void dolphin_widget_paint(QGraphicsWidget *item, QPainter *painter, const QStyle
 {
     static const auto paint = symbol<decltype(&dolphin_widget_paint)>(widgetPaint, RTLD_NEXT);
     const QScopedValueRollback scope(filePaint, fileLabelPaint(item, painter));
+    const QScopedValueRollback background(paintedBackdrop, dolphinPaintBackdrop(item, painter, widget) ? item : nullptr);
     paint(item, painter, option, widget);
 }
 
@@ -305,6 +308,8 @@ void dolphin_file_paint(QGraphicsItem *base, QPainter *painter, const QStyleOpti
 {
     static const auto paint = symbol<decltype(&dolphin_file_paint)>(delegatePaint, RTLD_NEXT);
     const QScopedValueRollback scope(filePaint, fileLabelPaint(static_cast<QGraphicsWidget *>(base), painter));
+    auto *item = static_cast<QGraphicsWidget *>(base);
+    const QScopedValueRollback background(paintedBackdrop, dolphinPaintBackdrop(item, painter, widget) ? item : nullptr);
     paint(base, painter, option, widget);
 }
 
@@ -491,6 +496,88 @@ private:
     QGraphicsWidget *const header;
     const QGraphicsWidget *const list;
 };
+}
+
+// Dolphin normally treats the entire width of a selected item as a drag
+// handle. Leave clicks and native file drags intact, but let the controller
+// start its usual rubber band when a plain press lands past the name.
+extern "C" __attribute__((visibility("default")))
+bool dolphin_row_press(void *, const QPointF &, Qt::KeyboardModifiers, Qt::MouseButtons)
+    asm("_ZN19KItemListController7onPressERK7QPointF6QFlagsIN2Qt16KeyboardModifierEES3_INS4_11MouseButtonEE");
+bool dolphin_row_press(void *controller, const QPointF &pos, Qt::KeyboardModifiers modifiers, Qt::MouseButtons buttons)
+{
+    static const auto native = symbol<decltype(&dolphin_row_press)>(
+        "_ZN19KItemListController7onPressERK7QPointF6QFlagsIN2Qt16KeyboardModifierEES3_INS4_11MouseButtonEE", RTLD_NEXT);
+    static const auto view = symbol<const QGraphicsWidget *(*)(const void *)>("_ZNK19KItemListController4viewEv");
+    static const auto selectionMode = symbol<bool (*)(const void *)>("_ZNK19KItemListController13selectionModeEv");
+    static const auto selected = symbol<bool (*)(const QGraphicsWidget *)>("_ZNK15KItemListWidget10isSelectedEv");
+    static const auto nameRect = symbol<QRectF (*)(const QGraphicsWidget *)>("_ZNK23KStandardItemListWidget8textRectEv");
+    if (layoutEnabled && buttons == Qt::LeftButton && !modifiers && view && selectionMode && selected && nameRect
+        && !selectionMode(controller)) {
+        const auto *list = view(controller);
+        if (dolphinItemLayout(list) == 2) {
+            for (auto *child : list->childItems()) {
+                if (!child->isWidget() || !child->isVisible())
+                    continue;
+                auto *cell = static_cast<QGraphicsWidget *>(child);
+                const auto point = cell->mapFromItem(list, pos);
+                if (!cell->rect().contains(point) || !cell->inherits("KFileItemListWidget") || !selected(cell))
+                    continue;
+                const auto name = nameRect(cell);
+                const bool beyond = cell->layoutDirection() == Qt::LeftToRight ? point.x() > name.right() : point.x() < name.left();
+                if (!name.isEmpty() && beyond) {
+                    native(controller, pos, modifiers, buttons);
+                    return false;
+                }
+                break;
+            }
+        }
+    }
+    return native(controller, pos, modifiers, buttons);
+}
+
+// Even without a visible arrow, expandable folders have a toggle in
+// the Details gutter. Remove its pointer target, leaving the indentation,
+// keyboard tree navigation and the separate Places panel unchanged.
+extern "C" __attribute__((visibility("default")))
+QRectF dolphin_row_expander(const QGraphicsWidget *)
+    asm("_ZNK23KStandardItemListWidget19expansionToggleRectEv");
+QRectF dolphin_row_expander(const QGraphicsWidget *item)
+{
+    static const auto native = symbol<decltype(&dolphin_row_expander)>(
+        "_ZNK23KStandardItemListWidget19expansionToggleRectEv", RTLD_NEXT);
+    if (layoutEnabled && item->inherits("KFileItemListWidget") && dolphinItemLayout(item->parentWidget()) == 2)
+        return {};
+    return native ? native(item) : QRectF{};
+}
+
+// The gutter is background on press. Once a rubber band is active, it
+// intersects the entire row even if it never reaches the first icon.
+extern "C" __attribute__((visibility("default")))
+QRectF dolphin_row_selection(const QGraphicsWidget *)
+    asm("_ZNK23KStandardItemListWidget17selectionRectFullEv");
+QRectF dolphin_row_selection(const QGraphicsWidget *item)
+{
+    static const auto native = symbol<decltype(&dolphin_row_selection)>(
+        "_ZNK23KStandardItemListWidget17selectionRectFullEv", RTLD_NEXT);
+    static const auto band = symbol<const void *(*)(const void *)>("_ZNK13KItemListView10rubberBandEv");
+    static const auto active = symbol<bool (*)(const void *)>("_ZNK19KItemListRubberBand8isActiveEv");
+    if (layoutEnabled && band && active && item->inherits("KFileItemListWidget")) {
+        const auto *list = item->parentWidget();
+        if (dolphinItemLayout(list) == 2) {
+            if (const auto *selection = band(list); selection && active(selection))
+                return item->rect();
+            // The visual highlight also includes padding before the icon.
+            // Keep that narrow strip draggable as background on selected rows.
+            if (const auto *style = dolphinLabelStyle(item); native && style) {
+                const auto rect = native(item);
+                return item->layoutDirection() == Qt::RightToLeft
+                    ? rect.adjusted(0, 0, -style->padding, 0)
+                    : rect.adjusted(style->padding, 0, 0, 0);
+            }
+        }
+    }
+    return native ? native(item) : item->rect();
 }
 
 extern "C" __attribute__((visibility("default")))

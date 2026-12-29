@@ -38,7 +38,7 @@ public:
     {
         setAccessibleName(file.fileName());
         setToolTip(file.filePath());
-        bytes = QLocale().formattedDataSize(file.size());
+        bytes = QLocale().formattedDataSize(file.size(), 2, QLocale::DataSizeSIFormat);
         dimensions.clear();
         updateText();
     }

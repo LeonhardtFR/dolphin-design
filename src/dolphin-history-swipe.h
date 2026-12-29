@@ -242,15 +242,15 @@ private:
         activated = commit;
         releaseProgress = progress();
         releaseAlpha = 0.3 + 0.7 * releaseProgress;
-        const int duration = !designFlag("animations") ? 0 : hint->style()->styleHint(QStyle::SH_Widget_Animation_Duration, nullptr, hint);
+        const bool animate = dolphinMotionEnabled(hint);
         if (commit)
             motion->reset();
-        if (!hint->isVisible() || duration <= 0) {
+        if (!animate) {
             hint->hide();
             motion->reset();
             return;
         }
-        dismissal.setDuration(qMin(duration, 165));
+        dismissal.setDuration(dolphinDuration(165));
         dismissal.setStartValue(1.);
         dismissal.setEndValue(0.);
         dismissal.start();
@@ -314,7 +314,7 @@ private:
             auto *viewport = pane->viewport();
             outline = QRect(viewport->mapTo(content, QPoint()), viewport->size());
             caption = destination(direction > 0);
-            reducedMotion = !designFlag("animations") || hint->style()->styleHint(QStyle::SH_Widget_Animation_Duration, nullptr, hint) <= 0;
+            reducedMotion = !dolphinMotionEnabled(viewport);
             if (!reducedMotion)
                 motion->capture(viewport, outline);
         } else if (y >= axisThreshold && y > x) {

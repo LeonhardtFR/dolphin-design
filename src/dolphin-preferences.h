@@ -39,6 +39,11 @@ bool designColorValid(const QString &hex)
     return hex.size() == 7 && hex.startsWith(QLatin1Char('#')) && QColor::isValidColorName(hex);
 }
 
+// A missing speed key denotes a pre-2.4 preset. The existing switch remains
+// authoritative, including when a 2.4 preset is loaded in an older version.
+const QStringList motionSpeeds{QStringLiteral("fast"), QStringLiteral("normal"),
+                               QStringLiteral("soft"), QStringLiteral("slow")};
+
 bool designValidPreset(const QJsonObject &preset)
 {
     if (preset.value("format") != QJsonValue("dolphin-design-2"))
@@ -51,6 +56,8 @@ bool designValidPreset(const QJsonObject &preset)
         return false;
     // 2.0 and 2.1 presets have no unifiedHeader key.
     if (preset.contains("unifiedHeader") && !preset.value("unifiedHeader").isBool())
+        return false;
+    if (preset.contains("motionSpeed") && !motionSpeeds.contains(preset.value("motionSpeed").toString()))
         return false;
     const int padding = preset.value("padding").toInt(-1);
     if (padding < 0 || padding > 12)
@@ -66,6 +73,7 @@ QJsonObject designDefaults()
 {
     QJsonObject settings{{"format", "dolphin-design-2"}, {"density", "auto"}, {"padding", 0}, {"accent", ""}};
     settings.insert("unifiedHeader", false);
+    settings.insert("motionSpeed", "normal");
     for (const auto &toggle : designToggles)
         settings.insert(QLatin1String(toggle.key), true);
     return settings;

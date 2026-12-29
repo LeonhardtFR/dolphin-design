@@ -100,6 +100,16 @@ QList<DolphinDrive> dolphinDriveEntries(const QAbstractItemModel *model, const D
         const auto device = places->deviceForIndex(drive.index);
         const auto *block = device.as<Solid::Block>();
         const auto *volume = device.as<Solid::StorageVolume>();
+        // Solid's generated description may still contain a rounded IEC
+        // value. Use the actual byte count, without mounting the volume.
+        if (volume && !node.isEmpty()) {
+            const auto bytes = volume->size();
+            if (bytes > 0 && bytes <= qulonglong(std::numeric_limits<qint64>::max())) {
+                const auto capacity = QLocale().formattedDataSize(qint64(bytes), 2, QLocale::DataSizeSIFormat);
+                drive.name = label("Partition of %1").arg(QString(capacity).replace(QLatin1Char(' '), QChar::Nbsp));
+                drive.blockName = node;
+            }
+        }
         if (volume && !volume->fsType().isEmpty())
             drive.details = volume->fsType() + QStringLiteral(" · ") + drive.details;
         if (!block)

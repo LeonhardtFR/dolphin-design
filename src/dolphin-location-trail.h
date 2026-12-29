@@ -100,6 +100,15 @@ protected:
         if (!button)
             return false;
         const auto url = button->property("dolphinCrumbUrl").toUrl();
+        if (event->type() == QEvent::Enter || event->type() == QEvent::Leave) {
+            const int index = row->indexOf(button);
+            for (int i : {index - 1, index + 1}) {
+                if (i >= 0 && i < row->count()) {
+                    if (auto *separator = dynamic_cast<Separator *>(row->itemAt(i)->widget()))
+                        separator->glow.move(event->type() == QEvent::Enter ? 1. : 0.);
+                }
+            }
+        }
         if (event->type() == QEvent::FocusIn && button->property("dolphinShortParent").toBool()) {
             const auto reason = static_cast<QFocusEvent *>(event)->reason();
             if (reason == Qt::TabFocusReason || reason == Qt::BacktabFocusReason)
@@ -135,6 +144,7 @@ private:
     class Separator final : public QWidget
     {
     public:
+        DolphinTransition glow{this, 100, [this](qreal) { update(); }};
         explicit Separator(QWidget *parent) : QWidget(parent)
         {
             setObjectName(QStringLiteral("DolphinPathSeparator"));
@@ -147,9 +157,10 @@ private:
         {
             QPainter painter(this);
             painter.setRenderHint(QPainter::Antialiasing);
-            painter.setPen(QPen(palette().placeholderText().color(), 1.15, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            painter.setPen(QPen(dolphinMixColor(palette().placeholderText().color(), palette().link().color(), glow.value()), 1.15, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
             const auto center = QRectF(rect()).center();
             const qreal direction = isRightToLeft() ? -1 : 1;
+            painter.translate(direction * 1.3 * glow.value(), 0);
             painter.drawPolyline(QPolygonF{center + QPointF(-direction, -3), center + QPointF(direction, 0),
                                           center + QPointF(-direction, 3)});
         }
