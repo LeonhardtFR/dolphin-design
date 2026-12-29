@@ -1,10 +1,16 @@
 #!/bin/sh
+native=/usr/bin/dolphin
+if [ ! -x "$native" ]; then
+    for bin in /usr/local/bin /bin /run/current-system/sw/bin /opt/kde/bin /opt/kf6/bin; do
+        if [ -x "$bin/dolphin" ]; then native="$bin/dolphin"; break; fi
+    done
+fi
 # Recovery must work even when Python or a module fails to load.
 if [ -e "${XDG_CONFIG_HOME:-"$HOME/.config"}/dolphin-design-safe-mode" ]; then
-    exec /usr/bin/dolphin "$@"
+    exec "$native" "$@"
 fi
 module=${XDG_DATA_HOME:-"$HOME/.local/share"}/dolphin/appearance/design-installe
 if [ -r "$module/runtime.py" ] && command -v python3 >/dev/null; then
     exec python3 -I "$module/runtime.py" --launch "$@"
 fi
-exec /usr/bin/dolphin "$@"
+exec "$native" "$@"

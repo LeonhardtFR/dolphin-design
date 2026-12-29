@@ -1,0 +1,37 @@
+QWidget { color: @ink; font-size: 14px; }
+QWidget#wall, QWidget#content, QDialog, QMessageBox, QScrollArea, QScrollArea > QWidget > QWidget { background: @base; }
+QFrame#rail { background: @rail; border-right: 1px solid @edge; }
+QFrame#card, QPushButton#row { background: @surface; border: 1px solid @edge; border-radius: 12px; }
+QLabel { background: transparent; border: none; }
+QLabel#heading { font-size: 29px; font-weight: 690; }
+QLabel#section { font-size: 17px; font-weight: 640; }
+QLabel#sub { font-size: 13px; color: @sub; }
+QLabel#body { font-size: 14px; color: @sub; }
+QLabel#system { font-size: 13px; font-weight: 600; }
+QLabel#status { background: @rail; padding: 10px 24px; color: @green; }
+QLabel#notes, QLabel#warning { background: @surface; padding: 18px; border-radius: 10px; }
+QLabel#warning { color: @red; }
+QLabel#chip { background: @button; border-radius: 10px; }
+QLabel#strong { font-size: 14px; font-weight: 600; }
+QLabel#tag { font-size: 11px; color: @sub; background: @button; border-radius: 5px; padding: 2px 4px; }
+QPushButton, QComboBox { background: @button; border: 1px solid @edge; border-radius: 8px; padding: 8px 13px; }
+QPushButton:hover, QPushButton#row:hover, QPushButton#flat:hover, QPushButton#nav:hover, QPushButton#theme:hover { background: @hover; }
+QPushButton#nav { background: transparent; border-color: transparent; text-align: left; padding: 11px 12px; }
+QPushButton#nav:checked, QPushButton#selected { background: @chosen; color: @ink; font-weight: 600; }
+QPushButton#primary { color: @contrast; background: @accent; font-weight: 600; }
+QPushButton#primary:hover { border-color: @ink; }
+QPushButton#danger { color: white; background: #ad3537; font-weight: 600; }
+QPushButton#theme { background: @surface; padding: 0; border: 1px solid @edge; }
+QPushButton#theme:checked { background: @chosen; border-color: @accent; }
+QPushButton#flat { background: transparent; color: @accent; border-color: transparent; padding: 6px 9px; }
+QPushButton#row { padding: 0; }
+QPushButton:focus, QPushButton#row:focus, QPushButton#flat:focus, QPushButton#theme:focus, QPushButton#nav:focus { border-color: @sub; }
+QPushButton:pressed, QPushButton#row:pressed { background: @chosen; }
+QLineEdit, QPlainTextEdit, QComboBox QAbstractItemView { background: @surface; padding: 8px; border-radius: 7px; border: 1px solid @edge; selection-background-color: @chosen; selection-color: @ink; }
+QCheckBox { padding: 6px; spacing: 9px; }
+QProgressBar { max-height: 6px; min-height: 6px; background: @edge; border: none; }
+QProgressBar::chunk { background: @green; }
+QScrollBar:vertical { width: 9px; background: transparent; }
+QScrollBar::handle:vertical { background: @edge; min-height: 25px; border-radius: 4px; }
+QScrollBar::handle:vertical:hover { background: @sub; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }

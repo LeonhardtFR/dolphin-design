@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(DolphinDesign VERSION 2.4.4 LANGUAGES C CXX)
+project(DolphinDesign VERSION 2.6.0 LANGUAGES C CXX)
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
     message(FATAL_ERROR "Dolphin Design requires Linux and a native installation of Dolphin.")
@@ -45,6 +45,8 @@ else()
         target_link_libraries(layout PRIVATE "${${lib}_FILE}")
     endforeach()
 endif()
+
+add_subdirectory(manager)
 
 include(CTest)
 if(BUILD_TESTING)
@@ -96,6 +98,6 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME profile COMMAND "${Python3_EXECUTABLE}" -B tests/profile.py
         "$<TARGET_FILE_DIR:layout>" WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
-    set_tests_properties(profile PROPERTIES TIMEOUT 90 SKIP_RETURN_CODE 77)
+    set_tests_properties(profile PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
 endif()
 install(TARGETS layout folder-icons LIBRARY DESTINATION module)

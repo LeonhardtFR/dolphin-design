@@ -69,7 +69,7 @@ class TranslationTests(unittest.TestCase):
             text = (installer.ROOT / f"{action}.desktop").read_text()
             self.assertIn("Name[fr]=", text)
             self.assertIn("installer.py", text)
-            self.assertIn(f"%k {action}", text)
+            self.assertIn("%k gui" if action=="install" else "%k remove-gui", text)
 
     def test_overlay_preserves_parent(self):
         env = runtime.overlay({"LD_PRELOAD": "parent.so"}, Path("module"), ["layout.so", "folder-icons.so"])

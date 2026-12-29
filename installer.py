@@ -16,6 +16,14 @@ import tempfile
 
 sys.dont_write_bytecode = True
 from resources.module import runtime
+from resources import preflight, library, releases
+from resources.library import t
+
+app = sys.modules[__name__]
+
+VERSION = "2.6.0"
+THEMES = {"graphite": "DolphinGraphiteV3", "slate": "DolphinArdoise",
+          "porcelain": "DolphinPorcelaine", "explorer": "DolphinExplorer11"}
 
 ROOT = Path(__file__).resolve().parent
 PAYLOAD = ROOT / "resources"
@@ -33,8 +41,8 @@ SAFE_MODE = CONFIG / "dolphin-design-safe-mode"
 APPLICATIONS = DATA / "applications"
 # Keep the original backup keys, theme IDs and menu entry IDs for in-place upgrades.
 CONTROLS = {
-    "installer": ("Install Dolphin Design", "preferences-desktop-theme", "install"),
-    "desinstaller": ("Uninstall Dolphin Design", "edit-undo", "uninstall"),
+    "installer": ("Dolphin Design", "preferences-desktop-theme", "gui"),
+    "desinstaller": ("Uninstall Dolphin Design", "edit-undo", "remove-gui"),
 }
 MODE_CONTROLS = {
     "safe": ("Dolphin — Safe Mode", "preferences-system-windows", "safe"),
@@ -70,6 +78,11 @@ THEME_KEYS = {("UiSettings", "ColorScheme"), ("Icons", "Theme")}
 RETIRED_KEYS = {("PreviewSettings", "Plugins"), ("General", "HomeUrl"),
                 ("General", "ModifiedStartupSettings"), ("General", "RememberOpenedTabs"),
                 ("General", "ConfirmClosingMultipleTabs")}
+
+
+def step(value, en, fr):
+    if os.getenv("DOLPHIN_MANAGER_PROGRESS"):
+        print(f"DDSTEP {value} {t(en, fr)}", flush=True)
 
 
 def exists(path):
@@ -160,9 +173,9 @@ def recover():
         previous = read_json(marker)
         if previous["destinations"] not in (
                 {key: str(path) for key, path in targets.items()}
-                for targets in (TARGETS, V21_TARGETS, V1_TARGETS, LEGACY_TARGETS, mode_targets())):
+                for targets in (TARGETS, V21_TARGETS, V1_TARGETS, LEGACY_TARGETS, mode_targets(), library.locations(app))):
             raise RuntimeError(tr("The same KDE profile is required to recover a previous transaction."))
-        for name, target in reversed(list(TARGETS.items())):
+        for name, target in reversed(list(library.locations(app).items())):
             if name not in previous["destinations"]:
                 continue
             snapshot = JOURNAL / name
@@ -186,7 +199,10 @@ def transaction(targets=None):
         (JOURNAL / "preparation.json").rename(JOURNAL / "pret.json")
         yield
     except BaseException:
+        step(95, "Restoring the previous state", "Restauration de l’état précédent")
         recover()
+        step(100, "Previous state restored", "État précédent restauré")
+        raise
         raise
     else:
         (JOURNAL / "pret.json").unlink()
@@ -254,18 +270,154 @@ def edit_config(entries, restore=False):
             replace(target, staged)
 
 
-def validate_runtime():
+def current_version(record):
+    if record.get("version"):
+        return record["version"]
+    # Before 2.5 the installer did not record its version. Only label a known binary.
+    layout = record.get("fichiers", {}).get("module") or {}
+    if layout.get("layout.so", {}).get("sha256") == "ead75f7d0f3bd0d3fe0c3f59c401485fc257cc3e9cc831eb11af3351f09191c2":
+        return "2.4.4"
+    return tr("Previous release")
+
+
+def keep_previous(saved, previous, changed):
+    if current_version(previous) == VERSION:
+        return
+    if not set(ASSETS).issubset(previous["fichiers"]):
+        # Older installations may predate individual palettes. Never claim a
+        # complete rollback point for a partial legacy payload.
+        previous.pop("rollback", None)
+        return
+    if set(ASSETS).intersection(changed) or any(not exists(TARGETS[key]) for key in ASSETS):
+        raise RuntimeError(tr("Restore missing or edited design files before upgrading."))
+    backup = saved / "previous"
+    if exists(backup):
+        shutil.rmtree(backup)
+    backup.mkdir(mode=0o700)
+    for key in ASSETS:
+        copy(TARGETS[key], backup / key)
+    expected = {key: previous["fichiers"][key] for key in ASSETS}
+    if any(signature(backup / key) != expected[key] for key in ASSETS):
+        raise RuntimeError(tr("Could not verify the previous version."))
+    previous["rollback"] = {"version": current_version(previous), "files": expected}
+
+
+def verify_installed(binary):
+    # This must run inside the same transaction as the copy, before deleting the journal.
+    module = TARGETS["module"]
+    return runtime.validate(binary, module, read_json(module / "compatibility.json"), force=True)
+
+
+def rollback():
+    record = read_json(RECORD / "etat.json")
+    saved = record.get("rollback")
+    backup = RECORD / "previous"
+    if not saved or backup.is_symlink() or any(signature(backup / k) != saved["files"].get(k) or not exists(backup / k)
+                        for k in ASSETS):
+        raise RuntimeError(tr("No verified previous version is available."))
+    report = {}
+    binary = preflight.session(report, CONFIG)
+    module = backup / "module"
+    preflight.modules(binary, module, read_json(module / "compatibility.json"), report["dolphin"])
+    snapshot("restore")
+    with transaction():
+        changed = [key for key in edited_files(record) if key in ASSETS]
+        archive = archive_conflicts(changed)
+        for key in ASSETS:
+            replace(TARGETS[key], backup / key)
+            if signature(TARGETS[key]) != saved["files"][key]:
+                raise RuntimeError(tr("Could not verify the previous version."))
+        paths = verify_installed(binary)
+        record["fichiers"].update(saved["files"])
+        record["version"] = saved["version"]
+        del record["rollback"]
+        write_json(RECORD / "etat.json", record)
+        shutil.rmtree(backup)
+    runtime.remember(binary, TARGETS["module"], paths)
+    return tr("Version %1 restored. Reopen Dolphin.").replace("%1", saved["version"]) + backup_notice(archive)
+
+
+def validate_runtime(report=None):
+    if report is None:
+        report = {}
+    binary = preflight.session(report, CONFIG)
+    system_desktop()
+    if TARGETS["config"].is_symlink():
+        raise RuntimeError(tr("Settings file is a symlink. Profile unchanged."))
     manifest = PAYLOAD / "compatibility.json"
     if not manifest.is_file():
-        raise RuntimeError(tr("Build the modules with ./build.sh first."))
-    for tool in ("kreadconfig6", "kwriteconfig6", "ldd"):
-        if not shutil.which(tool):
-            raise RuntimeError(tr("Missing command") + " — " + tool)
+        raise preflight.Blocked("build", "Build the modules with ./build.sh first.",
+                                "Compile les modules avec ./build.sh avant de continuer.")
+    paths = preflight.modules(binary, PAYLOAD / "module", read_json(manifest), report["dolphin"])
+    report["stage"] = "ready"
+    return binary, paths
+
+
+def diagnose():
+    report = dict(version=VERSION, stage="session", installed="", previous="", safe=SAFE_MODE.exists(),
+                  pending=JOURNAL.exists(), build=False, language=runtime.language())
     try:
-        binary = runtime.executable()
-        return binary, runtime.validate(binary, PAYLOAD / "module", read_json(manifest), force=True)
-    except runtime.ERRORS as error:
-        raise RuntimeError(tr("Compatibility check failed. Rebuild with ./build.sh.") + " " + str(error)) from error
+        if (RECORD / "etat.json").is_file():
+            record = read_json(RECORD / "etat.json")
+            report.update(installed=current_version(record), previous=record.get("rollback", {}).get("version", ""))
+        validate_runtime(report)
+        if report["installed"] and ROOT != KIT.resolve():
+            report["replacement"] = signature(PAYLOAD / "module") != signature(KIT / "resources/module")
+        if report["pending"]:
+            raise preflight.Blocked("pending", "Recover the interrupted operation first.",
+                                    "Récupère d’abord l’opération interrompue.")
+    except runtime.ERRORS as e:
+        report.update(error=str(e), code=getattr(e, "code", "error"))
+        if report["code"] == "build":
+            missing = preflight.compiler_tools()
+            report["build"] = (ROOT / "build.sh").is_file() and (ROOT / "src").is_dir() and not missing
+            if missing:
+                report["error"] += "\n" + tr("Missing command") + " — " + ", ".join(missing)
+            elif not report["build"]:
+                report["error"] += "\n" + tr("Open the source kit to build locally.")
+    report.update(preflight.platform_details())
+    report.update(preferences=library.settings(app), backups=library.listing(app),
+                  theme="", damaged=[], active=False, origin=ROOT == KIT.resolve())
+    if report["installed"]:
+        report["active"] = not report["safe"]
+        try:
+            report["theme"] = library.palette(app)
+            report["damaged"] = [key for key in ASSETS if key in record["fichiers"]
+                                 and signature(TARGETS[key]) != record["fichiers"][key]]
+        except runtime.ERRORS as e:
+            report.update(error=str(e), code="profile")
+    return report
+
+
+def manager(remove):
+    program = PAYLOAD / "dolphin-design-manager"
+    args = [sys.executable, str(ROOT / "installer.py"), runtime.language(), "remove" if remove else "normal"]
+    if os.access(program, os.X_OK):
+        try:
+            result = subprocess.run([program, *args])
+            if result.returncode not in (126, 127):
+                return result.returncode
+        except OSError:
+            pass
+    # A source checkout or foreign binary can bootstrap just the Qt Widgets UI.
+    if (ROOT / "manager/CMakeLists.txt").is_file() and shutil.which("cmake"):
+        with tempfile.TemporaryDirectory(prefix="dolphin-ui-") as build:
+            subprocess.run(["cmake", "-S", ROOT / "manager", "-B", build], check=True)
+            subprocess.run(["cmake", "--build", build], check=True)
+            return subprocess.call([Path(build) / program.name, *args])
+    raise RuntimeError(tr("The manager requires Qt 6 Widgets. Use a compatible kit or build from source."))
+
+
+def build_local():
+    report = diagnose()
+    if not report["build"]:
+        raise RuntimeError(report.get("error") or tr("No local build required."))
+    if ROOT == KIT.resolve():
+        raise RuntimeError(tr("Open the source kit to build locally."))
+    subprocess.run(["bash", ROOT / "build.sh"], cwd=ROOT, check=True)
+    validate_runtime()
+    return tr("Local build passed. You can now install the design.")
+
 
 
 def system_desktop():
@@ -343,6 +495,10 @@ def register_controls():
             stage = Path(folder)
             copy(ROOT / "installer.py", stage / "installer.py")
             copy(PAYLOAD, stage / "resources")
+            gallery = ROOT / "docs/2.4.4"
+            if gallery.is_dir():
+                (stage / "docs").mkdir()
+                copy(gallery, stage / "docs/2.4.4")
             replace(KIT, stage)
 
     script = desktop_argument(KIT / "installer.py")
@@ -350,9 +506,12 @@ def register_controls():
         for name, (title, icon, command) in (CONTROLS | MODE_CONTROLS).items():
             destination = TARGETS[name]
             path = Path(temp) / destination.name
+            visibility = "" if name == "installer" else "NoDisplay=true\n"
+            if name == "installer":
+                icon = str(KIT / "resources/manager-icon.svg")
             path.write_text("[Desktop Entry]\nType=Application\n"
                             f"Name={title}\nName[fr]={FRENCH[title]}\nIcon={icon}\nExec=python3 {script} {command}\n"
-                            "Terminal=false\nCategories=Settings;DesktopSettings;\n", encoding="utf-8")
+                            f"Terminal=false\n{visibility}Categories=Settings;DesktopSettings;\n", encoding="utf-8")
             path.chmod(0o755)
             replace(destination, path)
 
@@ -388,39 +547,82 @@ def backup_notice(archive):
     return "\n" + tr("Local edits and previous backups saved in") + " " + str(archive)
 
 
-def install():
-    binary, paths = validate_runtime()
+def snapshot(reason, label="", pinned=False):
+    if (RECORD / "etat.json").is_file():
+        record = read_json(RECORD / "etat.json")
+        if set(ASSETS).issubset(record["fichiers"]):
+            step(40, "Saving current version", "Sauvegarde de la version actuelle")
+            return library.capture(app, reason, label, pinned)
+    if reason == "manual":
+        raise RuntimeError(t("Install the design first.", "Installe d’abord le design."))
+
+
+def install(theme=None, restore_id=None, repair=False):
+    step(30, "Checking compatibility and starting Dolphin in isolation",
+         "Compatibilité et démarrage isolé de Dolphin")
+    restored = None
+    if restore_id:
+        folder, restored = library.checked(app, restore_id)
+        report = {}
+        binary = preflight.session(report, CONFIG)
+        module = folder / "module"
+        preflight.modules(binary, module, read_json(module / "compatibility.json"), report["dolphin"])
+        theme = restored["theme"]
+    else:
+        binary, paths = validate_runtime()
     current_state = RECORD / "etat.json"
     upgrading = current_state.is_file()
     changed = []
-    with transaction(), tempfile.TemporaryDirectory(prefix="installation-", dir=STATE) as temp:
+    if upgrading:
+        old = read_json(current_state)
+        if repair and current_version(old) != VERSION:
+            raise RuntimeError(t("Repair requires the matching kit.", "Utilise le kit de la version installée."))
+        damaged = [k for k in ASSETS if k in old["fichiers"] and signature(TARGETS[k]) != old["fichiers"][k]]
+        if damaged and not repair and not restore_id:
+            raise RuntimeError(tr("Restore missing or edited design files before upgrading."))
+        if not damaged:
+            snapshot("restore" if restored else "repair" if repair else "upgrade")
+    elif repair:
+        raise RuntimeError(t("No installation found.", "Aucune installation détectée."))
+    step(52, "Preparing the transaction", "Préparation de la transaction")
+    with transaction(library.locations(app) if restored else None), tempfile.TemporaryDirectory(prefix="installation-", dir=STATE) as temp:
         stage = Path(temp)
         saved = stage / "installation"
         if upgrading:
             copy(RECORD, saved)
             previous = read_json(saved / "etat.json")
             changed = edited_files(previous)
+            if not restored:
+                keep_previous(saved, previous, changed)
             release_old_settings(previous)
         else:
             saved.mkdir(mode=0o700)
             (saved / "originaux").mkdir(mode=0o700)
             previous = {"reglages": initial_settings(), "vue": get_view(), "vue_installee": None, "fichiers": {}}
+            if theme:
+                for entry in previous["reglages"]:
+                    if (*entry[0], entry[1]) == ("UiSettings", "ColorScheme"):
+                        entry[3] = THEMES[theme]
+        previous["version"] = restored["version"] if restored else VERSION
         # Only back up each original when first taking ownership, including
         # new shortcuts introduced after this profile was first installed.
         for name in MANAGED_FILES:
             if name not in previous["fichiers"] and exists(TARGETS[name]):
                 copy(TARGETS[name], saved / "originaux" / name)
         archive = archive_conflicts([name for name in changed if name != "application"])
-        copy(ASSETS["module"][1], stage / "module")
-        copy(PAYLOAD / "compatibility.json", stage / "module/compatibility.json")
-        copy(PAYLOAD / "i18n/fr.json", stage / "module/fr.json")
+        step(65, "Installing design files", "Installation des fichiers du design")
+        if not restored:
+            copy(ASSETS["module"][1], stage / "module")
+            copy(PAYLOAD / "compatibility.json", stage / "module/compatibility.json")
+            copy(PAYLOAD / "i18n/fr.json", stage / "module/fr.json")
         for name, old in PREFERENCES.items():
             source = CONFIG / f"dolphin-{old}.ini"
             if not exists(TARGETS[name]) and source.is_file() and not source.is_symlink():
                 replace(TARGETS[name], source)
         for name, (destination, source) in ASSETS.items():
             if name != "lanceur":
-                replace(destination, stage / "module" if name == "module" else source)
+                payload = stage / "module" if name == "module" else source
+                replace(destination, folder / name if restored else payload)
         if not upgrading:
             edit_config(previous["reglages"])
             if previous["vue"] is None:
@@ -428,7 +630,7 @@ def install():
                 set_view(previous["vue_installee"])
         if not exists(TARGETS["sections"]):
             replace(TARGETS["sections"], PAYLOAD / "dolphin-sections.ini")
-        replace(LAUNCHER, ASSETS["lanceur"][1])
+        replace(LAUNCHER, folder / "lanceur" if restored else ASSETS["lanceur"][1])
         # Do not silently adopt a user's changes as the new factory desktop
         # entry. Its old signature must survive the upgrade for removal.
         if "application" not in changed:
@@ -439,7 +641,15 @@ def install():
                 previous["fichiers"][name] = signature(TARGETS[name])
         write_json(saved / "etat.json", previous)
         replace(RECORD, saved)
+        if restored:
+            if any(signature(TARGETS[k]) != restored["files"][k] for k in ASSETS):
+                raise ValueError(tr("Could not verify the previous version."))
+            library.restore_preferences(app, folder, restored)
+        step(86, "Testing the installed design", "Test du design installé")
+        paths = verify_installed(binary)
     runtime.remember(binary, TARGETS["module"], paths)
+    if restored:
+        return tr("Version %1 restored. Reopen Dolphin.").replace("%1", restored["version"]) + backup_notice(archive)
     if SAFE_MODE.exists():
         return tr("Design updated. Safe mode remains on.") + backup_notice(archive)
     return tr("Design installed. Restart Dolphin to apply it.") + backup_notice(archive)
@@ -551,29 +761,119 @@ def notify(message, error=False):
             subprocess.run([dialog, "--title", tr("Dolphin Design"), *args], stdout=silent, stderr=silent)
 
 
+def audit():
+    step(15, "Checking session and kit", "Contrôle de la session et du kit")
+    result = diagnose()
+    if not result.get("error") and result["installed"] and not result["damaged"]:
+        step(75, "Testing installed modules", "Test des modules installés")
+        try:
+            verify_installed(runtime.executable())
+        except runtime.ERRORS as e:
+            result.update(error=str(e), code="probe")
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("install", "uninstall", "check", "safe", "enable"))
+    parser.add_argument("action", nargs="?", default="gui",
+                        choices=("gui", "remove-gui", "diagnose", "build", "install", "uninstall",
+                                 "check", "safe", "enable", "rollback", "recover", "audit", "repair",
+                                 "preferences", "backup", "pin", "unpin", "delete", "restore", "theme",
+                                 "releases", "update", "purge", "close-dolphin", "verify-backup"))
+    parser.add_argument("--id")
+    parser.add_argument("--name", default="")
+    parser.add_argument("--pinned", action="store_true")
+    parser.add_argument("--retention", type=int, choices=(1, 3, 5))
+    parser.add_argument("--channel", choices=("stable", "beta"))
+    parser.add_argument("--follow", choices=("yes", "no"))
+    parser.add_argument("--reduced", choices=("yes", "no"))
+    parser.add_argument("--confirm")
+    parser.add_argument("--theme", choices=THEMES)
     args = parser.parse_args()
+    action = args.action
+    if args.theme and action not in ("theme", "install"):
+        parser.error("--theme requires install or theme")
     if os.geteuid() == 0:
         notify(tr("Run the installer as your regular user, without sudo."), error=True)
         return 1
     try:
-        if args.action == "check":
+        if action in ("gui", "remove-gui"):
+            return manager(action == "remove-gui")
+        if action in ("diagnose", "audit"):
+            print(json.dumps(audit() if action == "audit" else diagnose(), ensure_ascii=False))
+            return 0
+        if action in ("releases", "update"):
+            current = current_version(read_json(RECORD / "etat.json")) if (RECORD / "etat.json").is_file() else VERSION
+            channel = args.channel or library.settings(app)["channel"]
+            if action == "update":
+                preflight.session({}, CONFIG)
+                return releases.update(app, channel, current, args.confirm)
+            print(json.dumps(releases.query(channel, current)))
+            return 0
+        if action == "close-dolphin":
+            preflight.request_close(CONFIG)
+            return 0
+        if action == "build":
+            notify(build_local())
+            return 0
+        if action == "check":
             runtime.compatible(runtime.executable(), TARGETS["module"], force=True)
             notify(tr("Dolphin startup check passed."))
             return 0
-        if args.action in MODE_CONTROLS and not JOURNAL.exists() and not (RECORD / "etat.json").is_file():
+        # Reject unsupported sessions before creating any state. Recovery, safe mode
+        # and removal remain accessible if a KDE upgrade breaks the environment.
+        if action in ("install", "enable", "rollback", "restore", "repair", "theme"):
+            step(6, "Checking the session", "Contrôle de la session")
+            preflight.session({}, CONFIG)
+        if action in ("uninstall", "purge", "safe", "backup") and preflight.active_dolphin(CONFIG):
+            raise RuntimeError(t("Close Dolphin first.", "Ferme d’abord Dolphin."))
+        if action in MODE_CONTROLS and not JOURNAL.exists() and not (RECORD / "etat.json").is_file():
             notify(tr("Dolphin Design is inactive in this profile."))
             return 0
         STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
         with (STATE / "verrou").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             recover()
-            if args.action in MODE_CONTROLS:
-                message = change_mode(args.action == "safe")
-            else:
-                message = install() if args.action == "install" else uninstall()
+            if action == "recover":
+                message = tr("Recovery complete.")
+            elif action == "rollback":
+                message = rollback()
+            elif action in MODE_CONTROLS:
+                message = change_mode(action == "safe")
+            elif action in ("install", "restore", "repair"):
+                if action == "restore" and not args.id:
+                    raise ValueError("Missing backup ID")
+                message = install(args.theme, args.id if action == "restore" else None, action == "repair")
+            elif action == "theme":
+                with transaction(mode_targets()):
+                    library.set_palette(app, args.theme)
+                message = t("Theme applied.", "Thème appliqué.")
+            elif action == "backup":
+                snapshot("manual", args.name, args.pinned)
+                message = t("Backup created.", "Sauvegarde créée.")
+            elif action == "preferences":
+                library.configure(app, args)
+                message = t("Preferences saved.", "Préférences enregistrées.")
+            elif action == "verify-backup":
+                library.checked(app, args.id)
+                message = t("Backup verified.", "Sauvegarde vérifiée.")
+            elif action in ("pin", "unpin"):
+                library.pin(app, args.id, action == "pin")
+                message = t("Backup policy updated.", "Conservation mise à jour.")
+            elif action == "delete":
+                shutil.rmtree(library.folder(app, args.id))
+                message = t("Backup deleted.", "Sauvegarde supprimée.")
+            elif action == "purge":
+                library.purge(app, args.confirm)
+                message = t("Manager and design data removed.", "Gestionnaire et données du design supprimés.")
+            elif action == "uninstall":
+                message = uninstall()
+            if action in ("backup", "install", "repair", "restore", "rollback"):
+                try:
+                    library.prune(app)
+                except OSError:
+                    message += "\n" + t("Older copies retained. Check permissions.",
+                                        "Anciennes copies conservées. Vérifie les permissions.")
     except runtime.ERRORS as error:
         notify(str(error), error=True)
         return 1

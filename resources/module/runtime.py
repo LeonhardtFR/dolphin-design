@@ -28,7 +28,7 @@ def language():
 
 def executable():
     # Ignore the per-user wrapper even when it comes first in PATH.
-    binary = shutil.which("dolphin", path="/usr/bin:/usr/local/bin:/bin")
+    binary = shutil.which("dolphin", path="/usr/bin:/usr/local/bin:/bin:/run/current-system/sw/bin:/opt/kde/bin:/opt/kf6/bin")
     if not binary:
         raise RuntimeError("Dolphin executable not found.")
     return Path(binary)
