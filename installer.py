@@ -21,7 +21,7 @@ from resources.library import t
 
 app = sys.modules[__name__]
 
-VERSION = "2.7.2"
+VERSION = "2.7.4"
 THEMES = {"graphite": "DolphinGraphiteV3", "slate": "DolphinArdoise",
           "porcelain": "DolphinPorcelaine", "explorer": "DolphinExplorer11"}
 

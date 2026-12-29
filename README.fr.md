@@ -2,7 +2,7 @@
   <a href="README.md" lang="en">English</a> &nbsp;·&nbsp; <strong>Français</strong>
 </p>
 
-<h1 align="center"><img src="docs/2.7.2/banner.svg" width="100%" alt="Dolphin Design 2.7.2 pour KDE Plasma sous Linux"></h1>
+<h1 align="center"><img src="docs/2.7.4/banner.svg" width="100%" alt="Dolphin Design 2.7.4 pour KDE Plasma sous Linux"></h1>
 
 <p align="center">
   <strong>Quatre thèmes pour Dolphin, le gestionnaire de fichiers de KDE.</strong><br>
@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.7.2"><strong>Version 2.7.2</strong></a> &nbsp;·&nbsp;
+  <a href="https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.7.4"><strong>Version 2.7.4</strong></a> &nbsp;·&nbsp;
   <a href="#premiers-pas">Premiers pas</a> &nbsp;·&nbsp;
   <a href="#le-gestionnaire">Gestionnaire</a> &nbsp;·&nbsp;
   <a href="#thèmes">Thèmes</a> &nbsp;·&nbsp;
@@ -19,19 +19,22 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.2/dolphin-design-2.7.2-fedora45-x86_64.run"><strong>Télécharger l’installateur signé · Fedora 45 · x86_64</strong></a> &nbsp;·&nbsp; <a href="#premiers-pas">Vérifier et installer</a>
+  <a href="https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.4/dolphin-design-2.7.4-fedora45-x86_64.run"><strong>Télécharger l’installateur signé · Fedora 45 · x86_64</strong></a> &nbsp;·&nbsp; <a href="#premiers-pas">Vérifier et installer</a>
 </p>
 
-## Les nouveautés de la 2.7.2
+## Les nouveautés de la 2.7.4
 
-Les quatre thèmes proposent les mêmes gestes. Cliquez sur une capture pour l’agrandir.
+| Sélection multiple | Envoyer vers |
+| :---: | :---: |
+| [![Dix éléments sélectionnés et barre flottante dans la vue Détails](docs/2.7.4/details-fr.png)](docs/2.7.4/details-fr.png) | [![Dossier personnel et Téléchargements avec leurs flèches de sous-menu](docs/2.7.4/send-fr.png)](docs/2.7.4/send-fr.png) |
+| Dès le deuxième élément sélectionné, la barre apparaît au-dessus de la liste. Elle suit le volet actif sans décaler les fichiers ni réserver de bande en bas. | Dans les sous-menus, un espace sépare les noms longs comme **Dossier personnel** et **Téléchargements** de la flèche qui ouvre le niveau suivant. |
+
+Ces changements s’appliquent aux quatre thèmes. Cliquez sur une capture pour l’agrandir.
 
 | Menu contextuel | Onglets et espaces de travail | Aperçu rapide |
 | :---: | :---: | :---: |
-| [![Actions du dossier Archives et accès au menu KDE](docs/2.7.2/menu-fr.png)](docs/2.7.2/menu-fr.png) | [![Menu d’onglet avec groupes et espaces de travail](docs/2.7.2/tabs-fr.png)](docs/2.7.2/tabs-fr.png) | [![Itinéraire de démonstration dans l’aperçu rapide](docs/2.7.2/quick-fr.png)](docs/2.7.2/quick-fr.png) |
+| [![Actions du dossier Archives et accès au menu KDE](docs/2.7.4/menu-fr.png)](docs/2.7.4/menu-fr.png) | [![Menu d’onglet avec groupes et espaces de travail](docs/2.7.4/tabs-fr.png)](docs/2.7.4/tabs-fr.png) | [![Notes de terrain dans l’aperçu rapide](docs/2.7.4/quick-fr.png)](docs/2.7.4/quick-fr.png) |
 | Un clic droit affiche les actions courantes. **Maj+F10** ouvre le menu KDE complet. | Faites un clic droit sur un onglet pour l’épingler, le grouper ou enregistrer une disposition. | Sélectionnez un fichier local et appuyez sur **Espace**. Parcourez la liste avec **←** et **→**. |
-
-**Correctifs de la 2.7.2** · L’aperçu d’un onglet s’affiche même si la souris s’arrête dès son entrée. Un clic du milieu interrompu laisse l’onglet ouvert. Dans l’aperçu rapide, les flèches du pavé numérique fonctionnent avec Verr Num désactivé.
 
 Retrouvez les menus classiques dans les réglages du design. Pour vérifier la destination d’un glisser-déposer, survolez un dossier. Maintenez **Ctrl** pour copier ou **Maj** pour déplacer.
 
@@ -39,7 +42,7 @@ Rouvrir un espace ajoute ses onglets à ceux déjà ouverts. Chaque espace retie
 
 ## Premiers pas
 
-**[Télécharger l’installateur signé · Fedora 45 · x86_64](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.2/dolphin-design-2.7.2-fedora45-x86_64.run)** &nbsp;·&nbsp; [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.2/dolphin-design-2.7.2-fedora45-x86_64.run.sig) &nbsp;·&nbsp; [Clé publique](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.2/release.pub) &nbsp;·&nbsp; [Tous les fichiers de la V2.7.2](https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.7.2)
+**[Télécharger l’installateur signé · Fedora 45 · x86_64](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.4/dolphin-design-2.7.4-fedora45-x86_64.run)** &nbsp;·&nbsp; [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.4/dolphin-design-2.7.4-fedora45-x86_64.run.sig) &nbsp;·&nbsp; [Clé publique](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.4/release.pub) &nbsp;·&nbsp; [Tous les fichiers de la V2.7.4](https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.7.4)
 
 Le fichier `.run` ouvre directement le gestionnaire. L’installation concerne votre compte et ne demande pas `sudo`. Le kit est testé sur Fedora Kinoite 45 avec **KDE Plasma 6** et **Dolphin natif 26.12**. Il nécessite Qt 6 Widgets, OpenSSL 3 ou supérieur et Python 3.11 ou supérieur avec `tarfile.data_filter`. Les éditions Flatpak et Snap de Dolphin ne sont pas prises en charge.
 
@@ -49,19 +52,23 @@ Le fichier `.run` ouvre directement le gestionnaire. L’installation concerne v
 2. **Ouvrez l’installateur** depuis Dolphin. Au besoin, activez **Propriétés → Droits d’accès → Est exécutable**. Le gestionnaire contrôle la session, l’architecture, les bibliothèques et la version de Dolphin.
 3. **Terminez vos transferts** et fermez les fenêtres de Dolphin. Le service de fichiers de KDE peut rester actif.
 
+[![Premier lancement de Dolphin Design 2.7.4 avec les quatre thèmes, les contrôles de compatibilité et le bouton Installer](docs/2.7.4/start-fr.png)](docs/2.7.4/start-fr.png)
+
+<p align="center"><sub>Premier lancement · Graphite sélectionné · Contrôles de compatibilité réussis</sub></p>
+
 | Première installation | Depuis une version précédente |
 | --- | --- |
 | Dans **Accueil**, choisissez un thème, puis **Installer**. Sélectionnez votre mode de mise à jour et confirmez. | Dans le nouveau gestionnaire, choisissez **Mises à jour → Kit local → Appliquer**. Le gestionnaire conserve vos réglages et sauvegarde le design actuel si ses fichiers sont intacts. |
 
-Relancez Dolphin depuis le menu des applications KDE. Ouvrez **Dolphin Design** pour changer de thème, modifier la fréquence des mises à jour ou [restaurer une sauvegarde](#restauration).
+Le mode **Manuel** est sélectionné par défaut. Pour vérifier le résultat, relancez Dolphin depuis le menu des applications KDE. Ouvrez **Dolphin Design** pour changer de thème, modifier la fréquence des mises à jour ou [restaurer une sauvegarde](#restauration).
 
 <details>
 <summary><strong>Vérifier la signature et ouvrir le gestionnaire depuis un terminal</strong></summary>
 
-Enregistrez [l’installateur](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.2/dolphin-design-2.7.2-fedora45-x86_64.run), [sa signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.2/dolphin-design-2.7.2-fedora45-x86_64.run.sig) et [la clé publique](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.2/release.pub) dans le même dossier. Depuis ce dossier, exécutez le bloc suivant. La première vérification compare l’empreinte de la clé à celle du projet. Les suivantes vérifient la signature du fichier puis celle du kit intégré avant d’ouvrir le gestionnaire.
+Enregistrez [l’installateur](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.4/dolphin-design-2.7.4-fedora45-x86_64.run), [sa signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.4/dolphin-design-2.7.4-fedora45-x86_64.run.sig) et [la clé publique](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.4/release.pub) dans le même dossier. Depuis ce dossier, exécutez le bloc suivant. La première vérification compare l’empreinte de la clé à celle du projet. Les suivantes vérifient la signature du fichier puis celle du kit intégré avant d’ouvrir le gestionnaire.
 
 ```bash
-kit=dolphin-design-2.7.2-fedora45-x86_64.run
+kit=dolphin-design-2.7.4-fedora45-x86_64.run
 echo '367d786e962449360dbf53e4c7dfe44ee4dfef0ef9d4a14273987b5216c09fc5  release.pub' | sha256sum --check - &&
 openssl pkeyutl -verify -rawin -pubin -inkey release.pub -sigfile "$kit.sig" -in "$kit" &&
 chmod +x "$kit" && "./$kit" --check && "./$kit"
@@ -76,9 +83,9 @@ Si une vérification échoue, interrompez l’installation. Pour vérifier l’a
 
 | Fichier | Utilisation |
 | --- | --- |
-| [Sources V2.7.2](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.2/dolphin-design-2.7.2-source.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.2/dolphin-design-2.7.2-source.tar.gz.sig) | Pour une autre distribution, architecture ou série de Dolphin, [compilez localement](#compilation). |
-| [Archive Fedora 45](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.2/dolphin-design-2.7.2-fedora45-x86_64.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.2/dolphin-design-2.7.2-fedora45-x86_64.tar.gz.sig) | Pour examiner les fichiers ou utiliser le terminal, extrayez le kit vérifié puis lancez `python3 installer.py gui`. |
-| [Empreintes SHA-256](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.2/SHA256SUMS) | Enregistrez ce fichier à côté des téléchargements et lancez `sha256sum --check --ignore-missing SHA256SUMS`. Vérifiez que le fichier attendu est bien contrôlé. |
+| [Sources V2.7.4](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.4/dolphin-design-2.7.4-source.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.4/dolphin-design-2.7.4-source.tar.gz.sig) | Pour une autre distribution, architecture ou série de Dolphin, [compilez localement](#compilation). |
+| [Archive Fedora 45](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.4/dolphin-design-2.7.4-fedora45-x86_64.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.4/dolphin-design-2.7.4-fedora45-x86_64.tar.gz.sig) | Pour examiner les fichiers ou utiliser le terminal, extrayez le kit vérifié puis lancez `python3 installer.py gui`. |
+| [Empreintes SHA-256](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.4/SHA256SUMS) | Enregistrez ce fichier à côté des téléchargements et lancez `sha256sum --check --ignore-missing SHA256SUMS`. Vérifiez que le fichier attendu est bien contrôlé. |
 
 Les commandes qui suivent utilisent le dossier extrait du kit ou des sources.
 
@@ -115,7 +122,7 @@ Lors de la première installation, ajoutez `--theme graphite`, `--theme slate`, 
 
 ## Le gestionnaire
 
-![Accueil de Dolphin Design avec l’aperçu d’Explorateur 11, les quatre thèmes et un point de restauration local](docs/2.7.2/manager-fr.png)
+![Accueil de Dolphin Design avec l’aperçu d’Explorateur 11, les quatre thèmes et un point de restauration local](docs/2.7.4/manager-fr.png)
 
 <p align="center"><sub>Accueil du gestionnaire · Explorateur 11 actif · Profil de démonstration</sub></p>
 
@@ -123,7 +130,7 @@ Utilisez <kbd>Alt</kbd> + <kbd>1</kbd> pour revenir à **Accueil**. Sélectionne
 
 | Mises à jour · Alt + 2 | Sauvegardes · Alt + 3 | Maintenance · Alt + 4 |
 | :---: | :---: | :---: |
-| [![Mode manuel et canal stable avec les nouveautés en français](docs/2.7.2/updates-fr.png)](docs/2.7.2/updates-fr.png) | [![Deux sauvegardes locales dont la copie Atelier épinglée](docs/2.7.2/backups-fr.png)](docs/2.7.2/backups-fr.png) | [![Analyse, réparation et retour à Dolphin natif](docs/2.7.2/maintenance-fr.png)](docs/2.7.2/maintenance-fr.png) |
+| [![Mode manuel et canal stable avec les nouveautés en français](docs/2.7.4/updates-fr.png)](docs/2.7.4/updates-fr.png) | [![Deux sauvegardes locales dont la copie Atelier épinglée](docs/2.7.4/backups-fr.png)](docs/2.7.4/backups-fr.png) | [![Analyse, réparation et retour à Dolphin natif](docs/2.7.4/maintenance-fr.png)](docs/2.7.4/maintenance-fr.png) |
 | Choisissez un mode de mise à jour et lisez les nouveautés en français ou en anglais. | Nommez une copie et épinglez-la pour la conserver au-delà de la limite choisie. | Analysez les modules, consultez le rapport local ou réparez le design. |
 
 ### Choisir le mode de mise à jour
@@ -132,7 +139,7 @@ Utilisez <kbd>Alt</kbd> + <kbd>1</kbd> pour revenir à **Accueil**. Sélectionne
 
 | Manuel · par défaut | Vérifier et me prévenir | Installer automatiquement |
 | :---: | :---: | :---: |
-| [![Installation manuelle sur le canal stable](docs/2.7.2/install-fr.png)](docs/2.7.2/install-fr.png) | [![Notification quotidienne dans Plasma](docs/2.7.2/notify-fr.png)](docs/2.7.2/notify-fr.png) | [![Installation automatique hebdomadaire](docs/2.7.2/auto-fr.png)](docs/2.7.2/auto-fr.png) |
+| [![Installation manuelle sur le canal stable](docs/2.7.4/install-fr.png)](docs/2.7.4/install-fr.png) | [![Notification quotidienne dans Plasma](docs/2.7.4/notify-fr.png)](docs/2.7.4/notify-fr.png) | [![Installation automatique hebdomadaire](docs/2.7.4/auto-fr.png)](docs/2.7.4/auto-fr.png) |
 | Aucune tâche en arrière-plan. Cliquez sur **Vérifier** pour consulter GitHub. | Plasma vous prévient dès qu’une version est disponible. Vous choisissez quand l’installer. | Le gestionnaire attend la fermeture de Dolphin, vérifie le kit, sauvegarde le design et installe la mise à jour. |
 
 Les deux derniers modes proposent une vérification **tous les jours** ou **toutes les semaines** et nécessitent `notify-send` ou KDialog. La première vérification a lieu peu après l’activation ou la connexion à Plasma. Une erreur peut déclencher une nouvelle tentative au bout d’une heure. Si la session est fermée, la prochaine vérification attend la reconnexion. Repasser en manuel supprime le démarrage automatique. Restaurer une sauvegarde ou désinstaller le design rétablit le mode manuel.
@@ -143,13 +150,13 @@ Un clic droit sur le fond d’un dossier ouvre un menu sans la rangée de couleu
 
 ## Thèmes
 
-Même dossier de démonstration dans les quatre thèmes de la 2.7.2. Les fichiers et les sauvegardes sont fictifs.
+Même dossier de démonstration dans les quatre thèmes de la 2.7.4. Les fichiers et les sauvegardes sont fictifs.
 
 | Graphite · par défaut | Explorateur 11 |
 | :---: | :---: |
-| [![Dossier Documents sous Graphite](docs/2.7.2/graphite-fr.png)](docs/2.7.2/graphite-fr.png) | [![Dossier Documents sous Explorateur 11](docs/2.7.2/explorer-fr.png)](docs/2.7.2/explorer-fr.png) |
+| [![Dossier Documents sous Graphite](docs/2.7.4/graphite-fr.png)](docs/2.7.4/graphite-fr.png) | [![Dossier Documents sous Explorateur 11](docs/2.7.4/explorer-fr.png)](docs/2.7.4/explorer-fr.png) |
 | **Ardoise** | **Porcelaine** |
-| [![Dossier Documents sous Ardoise](docs/2.7.2/slate-fr.png)](docs/2.7.2/slate-fr.png) | [![Dossier Documents sous Porcelaine](docs/2.7.2/porcelain-fr.png)](docs/2.7.2/porcelain-fr.png) |
+| [![Dossier Documents sous Ardoise](docs/2.7.4/slate-fr.png)](docs/2.7.4/slate-fr.png) | [![Dossier Documents sous Porcelaine](docs/2.7.4/porcelain-fr.png)](docs/2.7.4/porcelain-fr.png) |
 
 Ouvrez **Affichage → Thème**. Explorateur 11 conserve les onglets, la barre d’adresse, la recherche et les commandes au même endroit entre **Ce PC** et les dossiers. Pour retrouver cette disposition dans les autres thèmes, activez **Affichage → Configurer Dolphin Design… → Même barre dans Ce PC et les dossiers**.
 
@@ -159,10 +166,8 @@ Dans **Configurer Dolphin Design…**, ajustez la densité de la barre d’outil
 
 Passez en vue **Détails** avec <kbd>Ctrl</kbd> + <kbd>3</kbd>. Faites glisser la souris dans la marge à gauche des icônes ou utilisez <kbd>Ctrl</kbd> + <kbd>A</kbd> pour tout sélectionner.
 
-[![Huit éléments sélectionnés et barre d’actions en bas de la vue Détails](docs/2.7.2/details-fr.png)](docs/2.7.2/details-fr.png)
-
 - **Pour sélectionner**, faites glisser la souris dans la marge ou dans l’espace après les noms, même sur une ligne déjà sélectionnée. Les flèches <kbd>→</kbd> et <kbd>←</kbd> permettent toujours de déplier et replier les dossiers lorsque cette fonction est activée.
-- **Pour déplacer un élément**, saisissez son icône ou son nom. Dès que vous sélectionnez plusieurs éléments, la barre du bas permet de les copier, de les mettre à la corbeille ou de vider la sélection.
+- **Pour déplacer un élément**, saisissez son icône ou son nom. La barre flottante permet de copier les éléments sélectionnés, de les mettre à la corbeille ou de vider la sélection. Son compteur se raccourcit dans les volets étroits.
 
 ## Raccourcis et gestes utiles
 
@@ -203,7 +208,7 @@ Le script compile le gestionnaire Qt et les deux modules, exécute CTest et pré
 
 Pour un SDK extrait, utilisez `./build.sh -DDOLPHIN_SDK_ROOT=/chemin/vers/sdk/usr`. Relancez les tests avec `ctest --test-dir build --output-on-failure`.
 
-**Validation locale** — 15 suites CTest réussies, dont 67 tests Python, sous Fedora Kinoite 45, x86_64, Plasma 6 et Dolphin natif 26.12. Les autres distributions sont couvertes par des simulations de détection. La compatibilité de chaque combinaison nécessite un test local.
+**Validation locale** — 16 suites CTest réussies, dont 67 tests Python, sous Fedora Kinoite 45, x86_64, Plasma 6 et Dolphin natif 26.12. Les autres distributions sont couvertes par des simulations de détection. La compatibilité de chaque combinaison nécessite un test local.
 
 </details>
 

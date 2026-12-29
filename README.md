@@ -2,7 +2,7 @@
   <strong>English</strong> &nbsp;·&nbsp; <a href="README.fr.md" lang="fr">Français</a>
 </p>
 
-<h1 align="center"><img src="docs/2.7.2/banner.svg" width="100%" alt="Dolphin Design 2.7.2 for KDE Plasma on Linux"></h1>
+<h1 align="center"><img src="docs/2.7.4/banner.svg" width="100%" alt="Dolphin Design 2.7.4 for KDE Plasma on Linux"></h1>
 
 <p align="center">
   <strong>Four themes for Dolphin, the KDE file manager.</strong><br>
@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.7.2"><strong>Release 2.7.2</strong></a> &nbsp;·&nbsp;
+  <a href="https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.7.4"><strong>Release 2.7.4</strong></a> &nbsp;·&nbsp;
   <a href="#quick-start">Quick start</a> &nbsp;·&nbsp;
   <a href="#the-manager">Manager</a> &nbsp;·&nbsp;
   <a href="#themes">Themes</a> &nbsp;·&nbsp;
@@ -19,19 +19,22 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.2/dolphin-design-2.7.2-fedora45-x86_64.run"><strong>Download the signed installer · Fedora 45 · x86_64</strong></a> &nbsp;·&nbsp; <a href="#quick-start">Verify and install</a>
+  <a href="https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.4/dolphin-design-2.7.4-fedora45-x86_64.run"><strong>Download the signed installer · Fedora 45 · x86_64</strong></a> &nbsp;·&nbsp; <a href="#quick-start">Verify and install</a>
 </p>
 
-## What’s new in 2.7.2
+## What’s new in 2.7.4
 
-The same gestures work across all four themes. Select a screenshot to enlarge it.
+| Multiple selection | Send to |
+| :---: | :---: |
+| [![Ten items selected in Details view with the floating toolbar](docs/2.7.4/details-en.png)](docs/2.7.4/details-en.png) | [![Home Folder and Downloads with space before each submenu arrow](docs/2.7.4/send-en.png)](docs/2.7.4/send-en.png) |
+| Select a second item and the toolbar appears over the file list. It follows the active pane without shifting files or reserving a strip at the bottom. | Folder names now have space before the submenu arrow. This keeps long names readable as you browse destinations under **Home Folder**. |
+
+Both changes apply to all four themes. Select a screenshot to enlarge it.
 
 | Context menu | Tabs and workspaces | Quick Look |
 | :---: | :---: | :---: |
-| [![Actions for the Archives folder and access to the KDE menu](docs/2.7.2/menu-en.png)](docs/2.7.2/menu-en.png) | [![Tab menu with groups and workspaces](docs/2.7.2/tabs-en.png)](docs/2.7.2/tabs-en.png) | [![Sample train itinerary in Quick Look](docs/2.7.2/quick-en.png)](docs/2.7.2/quick-en.png) |
+| [![Actions for the Archives folder and access to the KDE menu](docs/2.7.4/menu-en.png)](docs/2.7.4/menu-en.png) | [![Tab menu with groups and workspaces](docs/2.7.4/tabs-en.png)](docs/2.7.4/tabs-en.png) | [![Field notes in Quick Look](docs/2.7.4/quick-en.png)](docs/2.7.4/quick-en.png) |
 | Right-click for common actions. **Shift+F10** opens the full KDE menu. | Right-click a tab to pin it, group it or save a workspace. | Select a local file and press **Space**. Use **←** and **→** to browse the list. |
-
-**2.7.2 fixes** · Tab previews appear even if the pointer stops as it enters a tab. An interrupted middle click leaves the tab open. Quick Look accepts keypad arrows when Num Lock is off.
 
 You can switch back to classic menus in the design settings. Drag over a folder to preview the destination. Hold **Ctrl** to copy or **Shift** to move.
 
@@ -39,7 +42,7 @@ Opening a workspace adds its tabs to your current ones. Workspaces save up to 64
 
 ## Quick start
 
-**[Download the signed installer · Fedora 45 · x86_64](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.2/dolphin-design-2.7.2-fedora45-x86_64.run)** &nbsp;·&nbsp; [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.2/dolphin-design-2.7.2-fedora45-x86_64.run.sig) &nbsp;·&nbsp; [Public key](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.2/release.pub) &nbsp;·&nbsp; [All 2.7.2 downloads](https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.7.2)
+**[Download the signed installer · Fedora 45 · x86_64](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.4/dolphin-design-2.7.4-fedora45-x86_64.run)** &nbsp;·&nbsp; [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.4/dolphin-design-2.7.4-fedora45-x86_64.run.sig) &nbsp;·&nbsp; [Public key](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.4/release.pub) &nbsp;·&nbsp; [All 2.7.4 downloads](https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.7.4)
 
 The `.run` file opens the manager directly. Installation applies to your account and runs without `sudo`. The kit was tested on Fedora Kinoite 45 with **KDE Plasma 6** and **native Dolphin 26.12**. It requires Qt 6 Widgets, OpenSSL 3+ and Python 3.11+ with `tarfile.data_filter`. Flatpak and Snap builds of Dolphin are unsupported.
 
@@ -49,19 +52,23 @@ The `.run` file opens the manager directly. Installation applies to your account
 2. **Open the installer** from Dolphin. If needed, enable **Properties → Permissions → Is executable**. The manager checks your session, architecture, libraries and Dolphin release.
 3. **Finish file transfers** and close all Dolphin windows. KDE’s background file manager service can keep running.
 
+[![Dolphin Design 2.7.4 on first launch with four themes, compatibility checks and the Install button](docs/2.7.4/start-en.png)](docs/2.7.4/start-en.png)
+
+<p align="center"><sub>First launch · Graphite selected · Compatibility checks passed</sub></p>
+
 | First installation | Upgrading from an earlier version |
 | --- | --- |
 | On **Home**, select a theme and choose **Install**. Pick an update mode and confirm. | In the new manager, select **Updates → Local kit → Apply**. The manager preserves your settings and backs up the current design if its files are intact. |
 
-Reopen Dolphin from the KDE application menu. Launch **Dolphin Design** to switch themes, change the update schedule or [restore a backup](#recovery).
+Updates are **Manual** by default. To check the result, reopen Dolphin from the KDE application menu. Launch **Dolphin Design** to switch themes, change the update schedule or [restore a backup](#recovery).
 
 <details>
 <summary><strong>Verify the signature and launch the manager from a terminal</strong></summary>
 
-Save [the installer](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.2/dolphin-design-2.7.2-fedora45-x86_64.run), [its signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.2/dolphin-design-2.7.2-fedora45-x86_64.run.sig) and [the public key](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.2/release.pub) in one directory. Run this block from that directory. The first check compares the key fingerprint with the project fingerprint. The remaining commands verify the installer and its embedded kit before opening the manager.
+Save [the installer](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.4/dolphin-design-2.7.4-fedora45-x86_64.run), [its signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.4/dolphin-design-2.7.4-fedora45-x86_64.run.sig) and [the public key](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.4/release.pub) in one directory. Run this block from that directory. The first check compares the key fingerprint with the project fingerprint. The remaining commands verify the installer and its embedded kit before opening the manager.
 
 ```bash
-kit=dolphin-design-2.7.2-fedora45-x86_64.run
+kit=dolphin-design-2.7.4-fedora45-x86_64.run
 echo '367d786e962449360dbf53e4c7dfe44ee4dfef0ef9d4a14273987b5216c09fc5  release.pub' | sha256sum --check - &&
 openssl pkeyutl -verify -rawin -pubin -inkey release.pub -sigfile "$kit.sig" -in "$kit" &&
 chmod +x "$kit" && "./$kit" --check && "./$kit"
@@ -76,9 +83,9 @@ Stop if verification fails. To verify either archive, use the same OpenSSL comma
 
 | File | When to use it |
 | --- | --- |
-| [2.7.2 source code](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.2/dolphin-design-2.7.2-source.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.2/dolphin-design-2.7.2-source.tar.gz.sig) | For another distribution, architecture or Dolphin series, [build locally](#build-from-source). |
-| [Fedora 45 archive](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.2/dolphin-design-2.7.2-fedora45-x86_64.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.2/dolphin-design-2.7.2-fedora45-x86_64.tar.gz.sig) | To inspect the files or use the terminal, extract the verified kit and run `python3 installer.py gui`. |
-| [SHA-256 checksums](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.2/SHA256SUMS) | Save the file next to the downloads and run `sha256sum --check --ignore-missing SHA256SUMS`. Check that the output includes the expected file. |
+| [2.7.4 source code](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.4/dolphin-design-2.7.4-source.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.4/dolphin-design-2.7.4-source.tar.gz.sig) | For another distribution, architecture or Dolphin series, [build locally](#build-from-source). |
+| [Fedora 45 archive](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.4/dolphin-design-2.7.4-fedora45-x86_64.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.4/dolphin-design-2.7.4-fedora45-x86_64.tar.gz.sig) | To inspect the files or use the terminal, extract the verified kit and run `python3 installer.py gui`. |
+| [SHA-256 checksums](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.4/SHA256SUMS) | Save the file next to the downloads and run `sha256sum --check --ignore-missing SHA256SUMS`. Check that the output includes the expected file. |
 
 The commands below run from the extracted kit or source directory.
 
@@ -115,7 +122,7 @@ On first installation, pass `--theme graphite`, `--theme slate`, `--theme porcel
 
 ## The manager
 
-![Dolphin Design Home with the Explorer 11 preview, four theme choices and a local restore point](docs/2.7.2/manager-en.png)
+![Dolphin Design Home with the Explorer 11 preview, four theme choices and a local restore point](docs/2.7.4/manager-en.png)
 
 <p align="center"><sub>Manager home · Explorer 11 active · Demo profile</sub></p>
 
@@ -123,7 +130,7 @@ Press <kbd>Alt</kbd> + <kbd>1</kbd> for **Home**. Select a theme to preview it, 
 
 | Updates · Alt + 2 | Backups · Alt + 3 | Maintenance · Alt + 4 |
 | :---: | :---: | :---: |
-| [![Manual updates on the stable channel with English release notes](docs/2.7.2/updates-en.png)](docs/2.7.2/updates-en.png) | [![Two local backups with the Studio copy pinned](docs/2.7.2/backups-en.png)](docs/2.7.2/backups-en.png) | [![Installation checks, repair and return to native Dolphin](docs/2.7.2/maintenance-en.png)](docs/2.7.2/maintenance-en.png) |
+| [![Manual updates on the stable channel with English release notes](docs/2.7.4/updates-en.png)](docs/2.7.4/updates-en.png) | [![Two local backups with the Studio copy pinned](docs/2.7.4/backups-en.png)](docs/2.7.4/backups-en.png) | [![Installation checks, repair and return to native Dolphin](docs/2.7.4/maintenance-en.png)](docs/2.7.4/maintenance-en.png) |
 | Choose an update mode and read release notes in English or French. | Name a copy and pin it to keep it outside the retention limit. | Check the modules, preview a local diagnostic report or repair the design. |
 
 ### Choose how to update
@@ -132,7 +139,7 @@ During installation or in **Updates → Preferences**, select a stable or beta c
 
 | Manual · default | Check and notify | Install automatically |
 | :---: | :---: | :---: |
-| [![Manual installation on the stable channel](docs/2.7.2/install-en.png)](docs/2.7.2/install-en.png) | [![Daily notifications in Plasma](docs/2.7.2/notify-en.png)](docs/2.7.2/notify-en.png) | [![Weekly automatic installation](docs/2.7.2/auto-en.png)](docs/2.7.2/auto-en.png) |
+| [![Manual installation on the stable channel](docs/2.7.4/install-en.png)](docs/2.7.4/install-en.png) | [![Daily notifications in Plasma](docs/2.7.4/notify-en.png)](docs/2.7.4/notify-en.png) | [![Weekly automatic installation](docs/2.7.4/auto-en.png)](docs/2.7.4/auto-en.png) |
 | No background task. Select **Check now** to contact GitHub. | Plasma notifies you when a release is available. You choose when to install it. | The manager waits for Dolphin to close, verifies the kit, backs up the design and installs the update. |
 
 Both scheduled modes support **daily** and **weekly** checks and require `notify-send` or KDialog. The first check runs shortly after you opt in or log into Plasma. A failed check may retry after one hour. If you are signed out, the next check waits until you sign in. Switching to manual removes the autostart entry. Restoring a backup or uninstalling the design resets updates to manual.
@@ -143,13 +150,13 @@ Right-clicking the folder background opens a menu without the color strip. Use *
 
 ## Themes
 
-The same demo folder in all four 2.7.2 themes. Files and backups are sample data.
+The same demo folder in all four 2.7.4 themes. Files and backups are sample data.
 
 | Graphite · default | Explorer 11 |
 | :---: | :---: |
-| [![Documents folder in Graphite](docs/2.7.2/graphite-en.png)](docs/2.7.2/graphite-en.png) | [![Documents folder in Explorer 11](docs/2.7.2/explorer-en.png)](docs/2.7.2/explorer-en.png) |
+| [![Documents folder in Graphite](docs/2.7.4/graphite-en.png)](docs/2.7.4/graphite-en.png) | [![Documents folder in Explorer 11](docs/2.7.4/explorer-en.png)](docs/2.7.4/explorer-en.png) |
 | **Slate** | **Porcelain** |
-| [![Documents folder in Slate](docs/2.7.2/slate-en.png)](docs/2.7.2/slate-en.png) | [![Documents folder in Porcelain](docs/2.7.2/porcelain-en.png)](docs/2.7.2/porcelain-en.png) |
+| [![Documents folder in Slate](docs/2.7.4/slate-en.png)](docs/2.7.4/slate-en.png) | [![Documents folder in Porcelain](docs/2.7.4/porcelain-en.png)](docs/2.7.4/porcelain-en.png) |
 
 Choose **View → Theme**. Explorer 11 keeps the tabs, address bar, search box and commands in place as you switch between folders and **This PC**. To use the shared layout in the other themes, enable **View → Dolphin Design settings… → Same toolbar in This PC and folders**.
 
@@ -159,10 +166,8 @@ In **Dolphin Design settings…**, adjust toolbar density, row height and accent
 
 Press <kbd>Ctrl</kbd> + <kbd>3</kbd> for **Details**. Drag in the margin to the left of the icons or press <kbd>Ctrl</kbd> + <kbd>A</kbd> to select all.
 
-[![Eight items selected with the action bar below in Details view](docs/2.7.2/details-en.png)](docs/2.7.2/details-en.png)
-
 - **To select rows**, drag in the margin or in the space after the names. This works even on a selected row. You can still expand and collapse folders with <kbd>→</kbd> and <kbd>←</kbd> when folder expansion is enabled.
-- **To move an item**, drag its icon or name. Select multiple items to reveal the bottom bar, where you can copy them, move them to Trash or clear the selection.
+- **To move an item**, drag its icon or name. Use the floating toolbar to copy selected items, move them to Trash or clear the selection. Its counter shortens in narrow panes.
 
 ## Everyday shortcuts
 
@@ -203,7 +208,7 @@ The script compiles the Qt manager and both modules, runs CTest and stages a loc
 
 Use `./build.sh -DDOLPHIN_SDK_ROOT=/path/to/sdk/usr` for extracted development files. Repeat the tests with `ctest --test-dir build --output-on-failure`.
 
-**Local validation** — 15 CTest suites passed, including 67 Python tests, on Fedora Kinoite 45, x86_64, Plasma 6 and native Dolphin 26.12. Other distribution names were simulated in detection tests. Each configuration requires a local compatibility check.
+**Local validation** — 16 CTest suites passed, including 67 Python tests, on Fedora Kinoite 45, x86_64, Plasma 6 and native Dolphin 26.12. Other distribution names were simulated in detection tests. Each configuration requires a local compatibility check.
 
 </details>
 

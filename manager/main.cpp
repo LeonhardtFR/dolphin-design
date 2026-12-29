@@ -375,7 +375,7 @@ class Manager final : public QWidget {
         logo->setPixmap(QIcon(asset("manager-icon.svg")).pixmap(34,28));
         h->addWidget(logo);
         h->addWidget(text("Dolphin Design","strong"));
-        if (side->width()>=210) h->addWidget(text("2.7.2","tag"));
+        if (side->width()>=210) h->addWidget(text("2.7.4","tag"));
         h->addStretch();
         rail->addWidget(brand);
         rail->addSpacing(17);
@@ -703,8 +703,8 @@ class Manager final : public QWidget {
         panel->addLayout(notes);
         QString body=release.value("notes").toString();
         if (!available)
-            body=english?QStringLiteral("•  Browse Quick Look with keypad arrows when Num Lock is off.\n•  Tab previews work when the pointer enters and stops.\n•  Interrupted middle clicks leave tabs open."):
-                QStringLiteral("•  Utilisez les flèches du pavé numérique dans l’aperçu rapide, Verr Num désactivé.\n•  L’aperçu apparaît même si le pointeur s’immobilise en entrant sur l’onglet.\n•  Un clic du milieu interrompu laisse l’onglet ouvert.");
+            body=english?QStringLiteral("The floating toolbar responds as you extend a selection. Submenus leave extra room between folder names and arrows."):
+                QStringLiteral("La barre flottante réagit dès que vous étendez la sélection. Les sous-menus laissent davantage de place entre les noms de dossiers et les flèches.");
         else {
             auto re=QRegularExpression("(?ims)^#{1,4}\\s*"+QString(english?"(?:EN|English)":"(?:FR|Français)")+
                                        "\\s*\\n(.*?)(?=^#{1,4}\\s*(?:EN|English|FR|Français)\\s*$|\\z)");
@@ -1109,7 +1109,7 @@ public:
         });
         auto *help=new QShortcut(QKeySequence::HelpContents,this);
         connect(help,&QShortcut::activated,this,[this]{
-            info("Dolphin Design 2.7.2",t("Alt+1 to Alt+4 switch sections. Select a theme to preview it, then apply it. "
+            info("Dolphin Design 2.7.4",t("Alt+1 to Alt+4 switch sections. Select a theme to preview it, then apply it. "
                 "Choose an update mode in Preferences. Pin a backup to keep it outside automatic rotation.",
                 "Alt+1 à Alt+4 permettent de changer de section. Sélectionne un thème pour le prévisualiser puis applique-le. "
                 "Choisis le mode de mise à jour dans Préférences. Épingle une copie pour la conserver sans limite de durée."));

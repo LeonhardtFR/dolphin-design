@@ -946,6 +946,39 @@ void testDetailsSelection(QTabWidget *pages)
 #include "tab-workspaces.h"
 #include "menu-keys.h"
 
+void checkBatchOverlay(QWidget *batch, QWidget *surface)
+{
+    auto *frame = batch->parentWidget();
+    require(frame && frame->isAncestorOf(surface) && frame->layout() && frame->layout()->indexOf(batch) == -1,
+            "selection toolbar does not reserve a full row");
+    const QRect files(surface->mapTo(frame, QPoint()), surface->size());
+    const auto bar = batch->geometry();
+    require(files.contains(bar) && qAbs(files.center().x() - bar.center().x()) <= 1 &&
+            files.bottom() - bar.bottom() == 8, "toolbar centered over active viewport above its bottom edge");
+    for (int x : {bar.left() - 3, bar.right() + 3}) {
+        auto *hit = frame->childAt(x, bar.center().y());
+        require(hit == surface || surface->isAncestorOf(hit), "files receive clicks on both sides of selection toolbar");
+    }
+}
+
+void checkSubmenuSpacing(QWidget *window)
+{
+    // Use a single item so another action cannot mask missing arrow space.
+    for (const auto &name : {QStringLiteral("Dossier personnel"), QStringLiteral("Téléchargements"),
+                             QStringLiteral("Notes et documentation des projets en cours")}) {
+        QMenu parent(window);
+        auto *child = parent.addMenu(QIcon::fromTheme(QStringLiteral("folder")), name);
+        parent.ensurePolished();
+        parent.resize(parent.sizeHint());
+        const int width = parent.actionGeometry(child->menuAction()).width();
+        const int icon = parent.style()->pixelMetric(QStyle::PM_SmallIconSize, nullptr, &parent);
+        const int label = parent.fontMetrics().horizontalAdvance(name);
+        // Space for both the icon and the submenu arrow, plus their insets
+        // and a readable gap even when this is the widest row in the menu.
+        require(width - label >= 2 * icon + 26, "folder label leaves room before submenu arrow");
+    }
+}
+
 void testMotion(QMainWindow *window, QTabWidget *pages)
 {
     require(pages->count() == 2, "isolated tabs");
@@ -991,6 +1024,7 @@ void testMotion(QMainWindow *window, QTabWidget *pages)
             continue;
         }
         testConnectButton(window);
+        checkSubmenuSpacing(window);
         QGraphicsView *files = nullptr;
         for (auto *view : pages->currentWidget()->findChildren<QGraphicsView *>())
             if (view->isVisible() && view->scene())
@@ -1016,10 +1050,30 @@ void testMotion(QMainWindow *window, QTabWidget *pages)
         gesture(surface, surface->rect().bottomRight() - QPoint(30, 30), false);
         wait(150);
         require(glow->currentValue().toPointF().x() < .01, "hover released");
+        // Going from one selected item to several is debounced by Dolphin.
+        // The small toolbar must not wait for the full selection notification.
+        key(files, Qt::Key_Home);
+        wait(350);
+        require(!batch->isVisible(), "single selection keeps the toolbar hidden");
         key(files, Qt::Key_A, Qt::ControlModifier);
-        until([&] { return batch->isVisible() && copy->isEnabled(); }, "folder batch actions");
-        wait(230);
+        wait(60);
+        require(batch->isVisible() && batch->isEnabled(), "toolbar responds to the live selection");
+        wait(135);
+        require(copy->isEnabled(), "folder batch actions");
         require(!batch->graphicsEffect() && glow->currentValue().toPointF().y() > .99, "selection and controls settled");
+        checkBatchOverlay(batch, surface);
+        auto *counter = batch->findChild<QLabel *>();
+        require(counter && counter->text() == "3 selected", "full selection count");
+        const int fullWidth = batch->width();
+        window->resize(720, 600);
+        wait(240);
+        checkBatchOverlay(batch, surface);
+        require(batch->width() < fullWidth && counter->text() == "3" && counter->accessibleName() == "3 selected",
+                "compact count keeps its accessible name");
+        window->resize(1110, 800);
+        wait(240);
+        checkBatchOverlay(batch, surface);
+        require(batch->width() == fullWidth && counter->text() == "3 selected", "full count after resize");
         QApplication::clipboard()->clear();
         gesture(copy, copy->rect().center(), true);
         wait();
@@ -1283,6 +1337,7 @@ void run()
     auto *batch = part<QWidget>(window, "DolphinBatchBar");
     until([&] { return batch->isVisible(); }, "show multi-selection controls in search");
     require(!batch->graphicsEffect(), "no transition when animations disabled");
+    checkBatchOverlay(batch, results->viewport());
     part<QToolButton>(batch, "DolphinBatchCopy")->click();
     wait();
     require(QApplication::clipboard()->mimeData() && QApplication::clipboard()->mimeData()->urls().size() == 4,

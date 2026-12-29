@@ -486,6 +486,15 @@ public:
         previewDock = window->findChild<QDockWidget *>(QStringLiteral("infoDock"));
         refresh.setSingleShot(true);
         connect(&refresh, &QTimer::timeout, this, [this] { updateLayout(); });
+        // DolphinView batches selectionChanged for up to several hundred
+        // milliseconds. Coalesce the live changes for the small toolbar only.
+        batchRefresh.setSingleShot(true);
+        connect(&batchRefresh, &QTimer::timeout, this, [this] {
+            if (inComputer || inSearch)
+                return;
+            auto *view = activeFileView();
+            updateBatchBar(view, selectedCount(view));
+        });
         revealSelection.setSingleShot(true);
         revealSelection.setInterval(90);
         connect(&revealSelection, &QTimer::timeout, this, [this] { keepCurrentSelectionVisible(); });
@@ -518,8 +527,7 @@ public:
                 return {};
             for (auto *parent = focus; parent && parent != view; parent = parent->parentWidget()) {
                 if (parent->inherits("KItemListContainer")) {
-                    static const auto count = symbol<int (*)(const void *)>("_ZNK11DolphinView18selectedItemsCountEv");
-                    return singleSelection(view, count ? count(view) : 0);
+                    return singleSelection(view, selectedCount(view));
                 }
             }
             return {};
@@ -692,6 +700,7 @@ protected:
 private:
     QMainWindow *const window;
     QTimer refresh;
+    QTimer batchRefresh;
     QTimer revealSelection;
     QTimer searchRefresh;
     QSignalMapper loadingStarted;
@@ -828,7 +837,7 @@ private:
     int previewDragY = 0;
     int previewDragHeight = 0;
     QPointer<QWidget> selectionBar;
-    QPointer<QWidget> batchBar, batchView, batchSlot;
+    QPointer<QWidget> batchBar, batchView, batchSurface;
     QPointer<QLabel> batchCount;
     QList<QUrl> pressedUrls;
     QPointer<QWidget> fileArea;
@@ -1648,8 +1657,7 @@ private:
         if (inComputer)
             return {};
         auto *view = activeFileView();
-        static const auto selectedCount = symbol<int (*)(const void *)>("_ZNK11DolphinView18selectedItemsCountEv");
-        const int count = view && selectedCount ? selectedCount(view) : 0;
+        const int count = selectedCount(view);
         if (count > 1)
             return {};
         const auto choice = inSearch && searchPanel ? searchPanel->selectedUrl() : singleSelection(view, count);
@@ -2610,11 +2618,20 @@ private:
         for (auto *view : tabs->currentWidget()->findChildren<QWidget *>()) {
             if (!view->inherits("DolphinView") || view->isHidden())
                 continue;
-            QObject::connect(view, SIGNAL(selectionChanged(KFileItemList)), &refresh, SLOT(start()), Qt::UniqueConnection);
-            QObject::connect(view, SIGNAL(activated()), &refresh, SLOT(start()), Qt::UniqueConnection);
-            QObject::connect(view, SIGNAL(modeChanged(DolphinView::Mode,DolphinView::Mode)), &refresh, SLOT(start()), Qt::UniqueConnection);
             if (!view->property("dolphinSignalsInstalled").toBool()) {
                 view->setProperty("dolphinSignalsInstalled", true);
+                QObject::connect(view, SIGNAL(selectionChanged(KFileItemList)), &refresh, SLOT(start()));
+                QObject::connect(view, SIGNAL(activated()), &refresh, SLOT(start()));
+                QObject::connect(view, SIGNAL(modeChanged(DolphinView::Mode,DolphinView::Mode)), &refresh, SLOT(start()));
+                // Keep the high-level signal above as the fallback and for
+                // the inspector, footer and commands that need the full list.
+                for (auto *object : view->findChildren<QObject *>()) {
+                    if (object->inherits("KItemListSelectionManager") &&
+                        object->metaObject()->indexOfSignal("selectionChanged(KItemSet,KItemSet)") >= 0) {
+                        QObject::connect(object, SIGNAL(selectionChanged(KItemSet,KItemSet)), &batchRefresh, SLOT(start()));
+                        break;
+                    }
+                }
                 dolphinAttachFileMotion(view);
                 view->installEventFilter(this);
                 QObject::connect(view, SIGNAL(zoomLevelChanged(int,int)), &refresh, SLOT(start()));
@@ -3098,13 +3115,11 @@ private:
         return searchApi.selected(batchView).urlList();
     }
 
-    void setupBatchBar(QWidget *frame, QVBoxLayout *column)
+    void setupBatchBar(QWidget *frame)
     {
-        batchSlot = new QWidget(frame);
-        auto *slot = new QHBoxLayout(batchSlot);
-        slot->setContentsMargins(0, 5, 0, 8);
-        batchBar = new QWidget(batchSlot);
-        slot->addWidget(batchBar, 0, Qt::AlignHCenter);
+        // Only the toolbar itself sits above the files. A row in the frame
+        // layout would shrink the viewport and intercept both side margins.
+        batchBar = new QWidget(frame);
         batchBar->setObjectName(QStringLiteral("DolphinBatchBar"));
         batchBar->setAttribute(Qt::WA_StyledBackground);
         auto *row = new QHBoxLayout(batchBar);
@@ -3112,8 +3127,6 @@ private:
         row->setSpacing(4);
         batchCount = new DolphinElidedLabel(Qt::ElideRight, batchBar);
         row->addWidget(batchCount, 1);
-        // Keep space below the last row, including in compact and split views.
-        column->addWidget(batchSlot);
         const auto add = [this, row](const char *name, const char *icon, const char *title, const char *id) {
             auto *button = iconButton(batchBar, name, icon, title);
             button->setFixedSize(30, 30);
@@ -3144,7 +3157,13 @@ private:
         add("DolphinBatchCopy", "edit-copy-symbolic", "Copy", "edit_copy");
         add("DolphinBatchTrash", "user-trash-symbolic", "Move to Trash", "movetotrash");
         add("DolphinBatchClear", "window-close-symbolic", "Clear selection", nullptr);
-        batchSlot->hide();
+        batchBar->hide();
+    }
+
+    static int selectedCount(const QWidget *view)
+    {
+        static const auto count = symbol<int (*)(const void *)>("_ZNK11DolphinView18selectedItemsCountEv");
+        return view && count ? count(view) : 0;
     }
 
     void updateBatchBar(QWidget *view, int count)
@@ -3155,35 +3174,67 @@ private:
             count = searchPanel->selectedUrls().size();
             view = observedSearchView;
         }
-        const int room = fileFrame->width() - 12;
-        if (inComputer || !view || count < 2 || room < 175 || fileFrame->height() < 145 ||
+        QWidget *surface = nullptr;
+        if (!inComputer && view && count >= 2) {
+            if (inSearch && searchPanel)
+                surface = searchPanel->list->viewport();
+            else if (auto *files = view->findChild<QGraphicsView *>())
+                surface = files->viewport();
+        }
+        // Track the viewport, including changes to scrollbars and split panes.
+        if (surface != batchSurface) {
+            if (batchSurface)
+                batchSurface->removeEventFilter(this);
+            batchSurface = surface;
+            if (batchSurface)
+                batchSurface->installEventFilter(this);
+        }
+        const int room = surface ? surface->width() - 12 : 0;
+        if (!surface || !surface->isVisible() || !fileFrame->isAncestorOf(surface) || room < 175 || surface->height() < 90 ||
             !searchApi.selected || !searchApi.clear) {
-            if (batchView && batchSlot->isVisible() && batchView == view && !inComputer) {
-                batchSlot->setEnabled(false);
-                DolphinReveal::play(batchBar, DolphinReveal::Actions, 160, true,
-                                    [slot = batchSlot] { if (slot && !slot->isEnabled()) slot->hide(); });
-            } else if (batchSlot->isEnabled() || !view || inComputer) {
-                batchSlot->hide();
+            if (batchView && batchBar->isVisible() && batchView == view && !inComputer) {
+                batchBar->setEnabled(false);
+                DolphinReveal::play(batchBar, DolphinReveal::Actions, 80, true,
+                                    [bar = batchBar] { if (bar && !bar->isEnabled()) bar->hide(); });
+            } else if (batchBar->isEnabled() || !view || inComputer) {
+                batchBar->hide();
             }
             batchView.clear();
             pressedUrls.clear();
             return;
         }
-        if (batchView != view)
+        const bool changedView = batchView != view;
+        if (changedView)
             pressedUrls.clear();
         batchView = view;
+        batchBar->ensurePolished();
         const auto title = label("%1 selected").arg(count);
-        const int width = qMin(room, batchBar->fontMetrics().horizontalAdvance(title) + 146);
-        if (batchBar->width() != width)
-            batchBar->setFixedWidth(width);
-        if (batchCount->text() != title)
-            batchCount->setText(title);
-        if (batchSlot->isHidden() || !batchSlot->isEnabled()) {
-            batchSlot->setEnabled(true);
-            batchSlot->show();
-            DolphinReveal::play(batchBar, DolphinReveal::Actions, 160);
-            revealSelection.start();
+        // Keep room for filenames in narrow windows and split panes. The
+        // ignored-width label is the only part missing from the layout hint.
+        const auto hint = batchBar->sizeHint();
+        const int controls = hint.width() + 8;
+        const auto metrics = batchCount->fontMetrics();
+        const bool compact = room < controls + metrics.horizontalAdvance(title) + 360;
+        const auto text = compact ? QString::number(count) : title;
+        if (batchCount->text() != text) {
+            batchCount->setText(text);
+            batchCount->setAccessibleName(title);
+            batchCount->setToolTip(compact ? title : QString());
         }
+        const int width = qMin(room, controls + metrics.horizontalAdvance(text));
+        const int height = hint.height();
+        const auto topLeft = surface->mapTo(fileFrame, QPoint((surface->width() - width) / 2,
+                                                             surface->height() - height - 8));
+        batchBar->setGeometry(QRect(topLeft, QSize(width, height)));
+        const bool entering = batchBar->isHidden() || !batchBar->isEnabled();
+        if (entering) {
+            batchBar->setEnabled(true);
+            batchBar->show();
+        }
+        if (entering || changedView)
+            batchBar->raise();
+        if (entering)
+            DolphinReveal::play(batchBar, DolphinReveal::Actions, 95);
     }
 
     void setupSelection()
@@ -3227,7 +3278,7 @@ private:
         if (auto *reload = nativeAction("view_redisplay"))
             connect(reload, &QAction::triggered, computerView, &DolphinComputerView::reload);
         contentStack->setCurrentWidget(tabArea);
-        setupBatchBar(frame, column);
+        setupBatchBar(frame);
         selectionBar = new QWidget(frame);
         selectionBar->setObjectName(QStringLiteral("DolphinSelectionBar"));
         selectionBar->setMinimumHeight(35);
@@ -3521,7 +3572,7 @@ private:
         const auto style = narrow ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon;
         const bool showActions = count > 0 && !showViews;
         for (auto *button : selectionButtons) {
-            if (button->objectName() == QLatin1String("DolphinSelectionCopy") && batchBar && !batchSlot->isHidden()) {
+            if (button->objectName() == QLatin1String("DolphinSelectionCopy") && batchView) {
                 button->hide();
                 continue;
             }
@@ -3753,9 +3804,8 @@ private:
         locatePreviewBody();
         updatePreviewDetails();
         orientPreview(narrow);
-        static const auto countSelected = symbol<int (*)(const void *)>("_ZNK11DolphinView18selectedItemsCountEv");
         auto *view = inSearch || inComputer ? nullptr : activeFileView();
-        const int count = view && countSelected ? countSelected(view) : 0;
+        const int count = selectedCount(view);
         const auto selected = singleSelection(view, count);
         const bool wasPdf = hasInteractivePdf;
         updateInteractivePreview(narrow, inSearch ? searchPanel->selectedUrl() : selected);
@@ -3763,6 +3813,7 @@ private:
         const bool changedReserve = fileArea && fileArea->minimumHeight() != reserve;
         if (changedReserve)
             fileArea->setMinimumHeight(reserve);
+        batchRefresh.stop();
         updateBatchBar(view, count);
         updateSelection(view, count, selected, narrow);
         updateEmptyFolder();

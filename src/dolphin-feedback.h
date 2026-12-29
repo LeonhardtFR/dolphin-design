@@ -63,7 +63,8 @@ protected:
         case NextFile: case PreviousFile:
             painter->translate((parentWidgetRTL != (kind == PreviousFile) ? -1 : 1) * 6. * left, 0.);
             break;
-        case Actions: case Empty: painter->translate(0, 10. * left); break;
+        case Actions: painter->translate(0, 4. * left); break;
+        case Empty: painter->translate(0, 10. * left); break;
         }
         QPoint offset;
         const auto surface = sourcePixmap(Qt::LogicalCoordinates, &offset, NoPad);

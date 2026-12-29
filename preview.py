@@ -51,11 +51,11 @@ def samples(home):
     for folder in folders:
         (home / folder).mkdir()
     title = "Bienvenue" if fr else "Welcome"
-    text = ("Aperçu de Dolphin Design 2.7.2\n\nCe profil est temporaire. Ne déplacez pas de vrais fichiers ici.\n"
+    text = ("Aperçu de Dolphin Design 2.7.4\n\nCe profil est temporaire. Ne déplacez pas de vrais fichiers ici.\n"
             "Espace ouvre un aperçu. Clic droit sur un onglet pour créer un groupe ou l’épingler.\n"
             "Essayez le thème Explorateur 11 dans Affichage → Thème.\n"
             "Ouvrez Affichage pour choisir une couleur de dossier ou configurer le design.\n"
-            if fr else "Dolphin Design 2.7.2 preview\n\nTemporary profile. Do not move real files here.\n"
+            if fr else "Dolphin Design 2.7.4 preview\n\nTemporary profile. Do not move real files here.\n"
             "Press Space to preview a file. Right-click a tab to pin it or create a group.\n"
             "Try Explorer 11 under View → Theme.\n"
             "Use View to color a folder or configure the design.\n")
@@ -86,7 +86,7 @@ def start(home, module, env, folders, *, driver=None):
 
 def preview_kit():
     # Keep a preview-only build separate from the installer's resources.
-    for root in (RES, ROOT / "build/preview-2.7.2", ROOT / "build/preview"):
+    for root in (RES, ROOT / "build/preview-2.7.4", ROOT / "build/preview"):
         if (root / "compatibility.json").is_file() and all(
                 (root / "module" / name).is_file() for name in (*runtime.MODULES, "style.qss")):
             return root
