@@ -4,6 +4,10 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFileInfo>
+#include <QSaveFile>
+#include <QJsonObject>
+#include <QJsonDocument>
+#include <QJsonArray>
 #include <QLockFile>
 #include <QSettings>
 #include <QTabBar>
@@ -17,6 +21,7 @@
 static bool designFlag(const char *) { return true; }
 static QUrl dolphinComputerUrl() { return QUrl::fromLocalFile(QStringLiteral("/locations/Ce PC")); }
 #include "../src/dolphin-tab-tools.h"
+#include "../src/dolphin-tab-workspaces.h"
 
 static void check(bool result, const char *description)
 {
@@ -114,6 +119,53 @@ int main(int argc, char **argv)
         check(one.state.recentFolders() == QStringList{a.toLocalFile(), b.toLocalFile()}, "recent local folders");
         two.state.clearHistory();
         check(one.state.recentFolders().isEmpty(), "clear shared history");
+    }
+    {
+        Window colored({c, b, a});
+        auto *page = colored.pages.widget(1);
+        page->setProperty("designTabColor", 2);
+        page->setProperty("designTabFolded", true);
+        colored.mark(1, false, "Studio");
+    }
+    {
+        Window restored({c, b, a});
+        const auto *page = restored.pages.widget(1);
+        check(DolphinTabState::color(page) == 2 && DolphinTabState::folded(page), "group color and fold restored");
+    }
+    {
+        using Spaces = DolphinTabWorkspaces;
+        Window original({a, QUrl("smb://user:secret@example.invalid/photos"),
+                         QUrl("file:///private?query=secret"), dolphinComputerUrl(), a});
+        original.pages.setCurrentIndex(3);
+        original.pages.widget(0)->setProperty("designTabColor", 3);
+        original.pages.widget(0)->setProperty("designTabFolded", true);
+        original.mark(0, true, "Studio");
+        const auto workspace = Spaces::capture(&original.pages, original.folders);
+        check(Spaces::valid(workspace), "valid named local workspace");
+        const auto tabs = workspace.value("tabs").toArray();
+        check(tabs.size() == 3 && workspace.value("current").toInt() == 1, "unsupported URLs skipped");
+        check(Spaces::location(tabs.at(1).toObject()) == dolphinComputerUrl(), "This PC restored");
+        check(Spaces::location(tabs.at(2).toObject()) == a, "duplicate locations preserved");
+        const auto mark = tabs.at(0).toObject();
+        check(mark.value("group") == QStringLiteral("Studio") && mark.value("pin").toBool() &&
+              mark.value("fold").toBool() && mark.value("color").toInt() == 3, "saved tab attributes");
+        check(Spaces::store(QStringLiteral("Été"), workspace, {}), "atomic save");
+        check(!Spaces::store(QStringLiteral("Été"), workspace, {}), "stale overwrite refused");
+        check(Spaces::read().value("Été").toObject() == workspace, "UTF-8 round trip");
+        QFile catalog(tmp.filePath(QStringLiteral("dolphin-design/workspaces.json")));
+        check(catalog.open(QIODevice::ReadOnly), "workspace file available");
+        const auto data = catalog.readAll();
+        check(!data.contains("secret") && !data.contains("example.invalid"), "no credentials in workspaces");
+        check(!(catalog.permissions() & (QFile::ReadGroup | QFile::ReadOther | QFile::WriteGroup | QFile::WriteOther)),
+              "workspace file private");
+        catalog.close();
+        check(Spaces::store(QStringLiteral("Été"), {}, workspace) && Spaces::read().isEmpty(), "remove workspace");
+        check(!Spaces::location(QJsonObject{{"path", "smb://example.invalid"}}).isValid(), "remote catalogue path rejected");
+        check(!Spaces::location(QJsonObject{{"path", "../relative"}}).isValid(), "relative catalogue path rejected");
+        check(catalog.open(QIODevice::WriteOnly | QIODevice::Truncate), "create broken catalogue");
+        catalog.write("{");
+        catalog.close();
+        check(!Spaces::store(QStringLiteral("Broken"), workspace, {}), "never overwrite a damaged catalogue");
     }
     return 0;
 }

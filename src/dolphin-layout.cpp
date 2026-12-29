@@ -1,4 +1,5 @@
 #include <KFilePlacesView>
+#include <KFileCopyToMenu>
 #include <KFormat>
 #include <Solid/Block>
 #include <Solid/Device>
@@ -7,6 +8,8 @@
 #include <QAbstractScrollArea>
 #include <QAbstractButton>
 #include <QAction>
+#include <QElapsedTimer>
+#include <QtMath>
 #include <QActionEvent>
 #include <QActionGroup>
 #include <QApplication>
@@ -37,6 +40,10 @@
 #include <QEvent>
 #include <QFile>
 #include <QJsonDocument>
+#include <QJsonArray>
+#include <QHelpEvent>
+#include <QPropertyAnimation>
+#include <QDragMoveEvent>
 #include <QJsonObject>
 #include <cstdio>
 #include <QFileDialog>
@@ -215,6 +222,8 @@ static QIcon dolphinLocationIcon(const QUrl &url);
 #include "dolphin-image-inspector.h"
 #include "dolphin-design-dialog.h"
 #include "dolphin-quick-look.h"
+#include "dolphin-context.h"
+#include "dolphin-file-motion.h"
 
 // Paint outside the buttons whose style can mask a native focus indicator.
 // One transparent window child preserves both toolbar geometry and hit areas.
@@ -293,6 +302,8 @@ protected:
                         menu->removeAction(action);
                 }, Qt::SingleShotConnection);
             }
+            if (menu)
+                DolphinContext::watch(menu, window);
         }
         if (event->type() == QEvent::Show && qobject_cast<QMenu *>(widget)) {
             // Menus are separate Qt windows, even when they have a parent.
@@ -484,6 +495,10 @@ public:
         connect(&searchRefresh, &QTimer::timeout, this, [this] { updateSearchResults(); });
         setupTabs();
         setupCommandBar();
+        for (const auto *name : {"go_back", "go_up"}) {
+            if (auto *action = nativeAction(name))
+                connect(action, &QAction::triggered, this, [this] { reverseNavigation.start(); });
+        }
         // Some releases create the Places model in the first showEvent.
         // Leave the native dock intact until it can actually be shared.
         if (places)
@@ -491,6 +506,8 @@ public:
         setupFavorites();
         setupPreview();
         setupSelection();
+        new DolphinContextCommands(window, [this](const QUrl &url) { openUrl(url); },
+            [this](const QUrl &url) { showQuickLook(url); });
         new DolphinQuickLookKeys(window, [this](QWidget *focus) -> QUrl {
             if (inComputer)
                 return {};
@@ -506,7 +523,7 @@ public:
                 }
             }
             return {};
-        });
+        }, [this](const QUrl &url) { showQuickLook(url); });
         if (tabs && fileFrame) {
             connect(tabs, &QTabWidget::currentChanged, this, [this](int index) {
                 if (index < 0 || !fileFrame || !tabs || tabs->count() < 2 || !dolphinMotionEnabled(fileFrame))
@@ -750,6 +767,7 @@ private:
     bool restoreComputerPreview = false;
     QPointer<DolphinComputerView> computerView;
     QUrl motionLocation;
+    QElapsedTimer reverseNavigation;
     QPointer<QLineEdit> computerFilter;
     QPointer<QToolButton> computerSort;
     QPointer<QToolButton> driveGrid, driveList;
@@ -1185,7 +1203,8 @@ private:
         row->setContentsMargins(9, 9, 9, 0);
         row->setSpacing(4);
         headerTabs = new DolphinHeaderTabs(header, tabs,
-            [this](const QUrl &url) { openUrl(url); }, [this] { refresh.start(); });
+            [this](const QUrl &url) { openUrl(url); }, [this] { refresh.start(); },
+            [this](const QUrl &url) { openDriveTab(url); });
         headerTabs->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
         headerTabs->setFixedHeight(headerTabs->preferredHeight());
         row->addWidget(headerTabs, 0, Qt::AlignBottom);
@@ -1522,6 +1541,8 @@ private:
         addActions(menu, {"show_filter_bar", "show_hidden_files"});
         menu->addSeparator();
         addActions(menu, {"panels"});
+        if (headerTabs)
+            headerTabs->addWorkspaces(menu);
         auto *editing = menu->addMenu(QIcon::fromTheme(QStringLiteral("document-edit")), label("Edit"));
         addActions(editing, {"edit_undo", "edit_redo", "edit_cut", "edit_copy", "toggle_selection_mode",
                              "basic_actions"});
@@ -2531,6 +2552,54 @@ private:
         }
     }
 
+    void showQuickLook(const QUrl &url)
+    {
+        if (inComputer || !designFlag("quickLook") || !url.isLocalFile() ||
+            window->findChild<QDialog *>(QStringLiteral("DolphinQuickLook")))
+            return;
+        const QFileInfo target(url.toLocalFile());
+        if (!target.isFile() || !target.isReadable())
+            return;
+        // Only use the live model's ordering. Never enumerate a directory or fetch remote files.
+        QList<QUrl> files;
+        auto *view = activeFileView();
+        if (inSearch && searchPanel) {
+            auto *model = searchPanel->list->model();
+            for (int i = 0; i < model->rowCount(); ++i) {
+                const auto index = model->index(i, 0);
+                const auto file = index.data(DolphinSearchResults::Url).toUrl();
+                if (file.isLocalFile() && !index.data(DolphinSearchResults::Directory).toBool())
+                    files.append(file);
+            }
+        } else if (view && searchApi.items) {
+            const auto items = searchApi.items(view);
+            for (const auto &item : items)
+                if (item.isLocalFile() && !item.isDir())
+                    files.append(item.url());
+        }
+        auto *dialog = new DolphinQuickLook(window, url, std::move(files),
+            [this, source = QPointer<QWidget>(view)](const QUrl &next) {
+                if (inSearch && searchPanel) {
+                    auto *list = searchPanel->list;
+                    auto *model = list->model();
+                    for (int i = 0; i < model->rowCount(); ++i) {
+                        auto index = model->index(i, 0);
+                        if (index.data(DolphinSearchResults::Url).toUrl() == next) {
+                            list->setCurrentIndex(index);
+                            break;
+                        }
+                    }
+                } else if (source && source == activeFileView() && searchApi.available() &&
+                           searchApi.mirror(source, {next})) {
+                    if (searchApi.notify)
+                        searchApi.notify(source);
+                    keepCurrentSelectionVisible();
+                    refresh.start();
+                }
+            });
+        dialog->open();
+    }
+
     QWidget *activeFileView()
     {
         static const auto isActive = symbol<bool (*)(const void *)>("_ZNK11DolphinView8isActiveEv");
@@ -2546,6 +2615,7 @@ private:
             QObject::connect(view, SIGNAL(modeChanged(DolphinView::Mode,DolphinView::Mode)), &refresh, SLOT(start()), Qt::UniqueConnection);
             if (!view->property("dolphinSignalsInstalled").toBool()) {
                 view->setProperty("dolphinSignalsInstalled", true);
+                dolphinAttachFileMotion(view);
                 view->installEventFilter(this);
                 QObject::connect(view, SIGNAL(zoomLevelChanged(int,int)), &refresh, SLOT(start()));
                 QObject::connect(view, SIGNAL(itemCountChanged()), &searchRefresh, SLOT(start()));
@@ -3472,11 +3542,25 @@ private:
         const auto location = currentLocation();
         if (location.isValid() && motionLocation != location) {
             if (motionLocation.isValid() && !inSearch && fileFrame && dolphinMotionEnabled(fileFrame)) {
-                if (!pageFade)
-                    pageFade = new DolphinPageFade(fileFrame);
-                if (!pageFade->isVisible())
+                const bool back = location.isParentOf(motionLocation) ||
+                    (reverseNavigation.isValid() && reverseNavigation.elapsed() < 450);
+                // Animate the live viewport only. The sidebar, split divider,
+                // selection and drop coordinates stay in place during navigation.
+                auto *view = activeFileView();
+                auto *scene = view ? view->findChild<QGraphicsView *>() : nullptr;
+                auto *surface = scene ? scene->viewport() : nullptr;
+                if (pageFade && pageFade->isVisible()) {
+                    // Switching tabs already plays the lighter page transition.
+                } else if (surface && surface->isVisible() && location != dolphinComputerUrl() &&
+                           surface->width() * surface->height() * qPow(surface->devicePixelRatioF(), 2.) < 5000000.) {
+                    DolphinReveal::play(surface, back ? DolphinReveal::PreviousFile : DolphinReveal::NextFile, 165);
+                } else {
+                    if (!pageFade)
+                        pageFade = new DolphinPageFade(fileFrame);
                     pageFade->reveal();
+                }
             }
+            reverseNavigation.invalidate();
             motionLocation = location;
         }
         const bool active = location == dolphinComputerUrl();
@@ -3871,8 +3955,13 @@ bool dolphinPaintBackdrop(QGraphicsWidget *item, QPainter *painter, QWidget *vie
     static const auto isCurrent = symbol<bool (*)(const void *)>("_ZNK15KItemListWidget9isCurrentEv");
     if (!selectionRect || !isCurrent || !index || !isHovered || !isSelected)
         return false;
+    // Dolphin recycles a removed cell after fading it out. Use that same
+    // timeline for the exit, never move, hide or destroy the cell ourselves.
+    if (item->opacity() < 1. && index(item) < 0 && dolphinMotionEnabled(view))
+        filePaint.fade = 1. - item->opacity();
     const bool selected = isSelected(item);
-    const bool hover = isHovered(item);
+    const int drop = item->property("dolphinFileDropState").toInt();
+    const bool hover = drop || isHovered(item);
     const bool active = view->isActiveWindow();
     const bool focused = active && isCurrent(item) &&
         view->window()->property("dolphinKeyboardNavigation").toBool();
@@ -3884,11 +3973,13 @@ bool dolphinPaintBackdrop(QGraphicsWidget *item, QPainter *painter, QWidget *vie
         item->setProperty("dolphinCellMotion", QVariant::fromValue(static_cast<QObject *>(motion)));
     }
     const auto level = motion->sample(index(item), QPointF(hover ? 1. : 0., selected ? 1. : 0.), view);
-    if (level.isNull() && !focused)
+    if (level.isNull() && !focused && !drop)
         return true;
     // Grids have their own inter-cell gap. Use the whole tile so long labels
     // never sit on its outline. Keep a small gap between adjacent list rows.
     const bool grid = dolphinItemLayout(item->parentWidget()) == 0;
+    if (grid && level.x() > 0. && dolphinMotionEnabled(view))
+        filePaint.lift = 1.5 * level.x();
     const auto bounds = selectionRect(item).intersected(item->rect());
     const auto rect = grid ? bounds.adjusted(.5, .5, -.5, -.5) : bounds.adjusted(1.5, 1.5, -1.5, -1.5);
     if (rect.width() < 12 || rect.height() < 12)
@@ -3897,15 +3988,15 @@ bool dolphinPaintBackdrop(QGraphicsWidget *item, QPainter *painter, QWidget *vie
     painter->setRenderHint(QPainter::Antialiasing);
     const auto colors = view->palette();
     const auto base = colors.base().color();
-    const auto accent = colors.link().color();
+    const auto accent = drop < 0 ? QColor(base.lightness() > 130 ? "#b42331" : "#ff9098") : colors.link().color();
     // Make highlighted text legible immediately on strongly inverted palettes.
     const bool inverted = qAbs(colors.highlightedText().color().lightness() - colors.text().color().lightness()) > 120;
     const auto strength = inverted ? (selected ? .8 + .2 * level.y() : .2 * level.y()) : level.y();
     const auto tint = dolphinMixColor(base, colors.text().color(), .08 * level.x());
     const auto fill = dolphinMixColor(tint, colors.highlight().color(), strength * (active ? 1. : .78));
     const auto edge = dolphinMixColor(fill, accent, qMax(.22 * level.x(), (active ? .48 : .3) * level.y()));
-    painter->setPen(focused ? QPen(accent, 1.5) : QPen(edge, 1.));
-    painter->setBrush(fill);
+    painter->setPen(focused || drop ? QPen(accent, 1.5) : QPen(edge, 1.));
+    painter->setBrush(drop ? dolphinMixColor(fill, accent, .1) : fill);
     const qreal radius = grid ? 10. : 8.;
     painter->drawRoundedRect(rect, radius, radius);
     painter->restore();

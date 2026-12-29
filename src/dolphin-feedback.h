@@ -3,7 +3,7 @@
 class DolphinReveal final : public QGraphicsEffect
 {
 public:
-    enum Kind { Menu, Filters, DockSide, DockBelow, QuickLook, Actions, Empty };
+    enum Kind { Menu, Filters, DockSide, DockBelow, QuickLook, NextFile, PreviousFile, Actions, Empty };
     static void play(QWidget *widget, Kind kind, int ms, bool reverse = false,
                      std::function<void()> done = {})
     {
@@ -54,7 +54,15 @@ protected:
             break;
         case DockBelow: painter->translate(0, area.height() * left); break;
         case Filters: painter->translate(0, -area.height() * left); break;
-        case Menu: painter->translate(0, -6. * left); break;
+        case Menu:
+            painter->setRenderHint(QPainter::SmoothPixmapTransform);
+            painter->translate(area.center());
+            painter->scale(1. - .02 * left, 1. - .02 * left);
+            painter->translate(-area.center());
+            break;
+        case NextFile: case PreviousFile:
+            painter->translate((parentWidgetRTL != (kind == PreviousFile) ? -1 : 1) * 6. * left, 0.);
+            break;
         case Actions: case Empty: painter->translate(0, 10. * left); break;
         }
         QPoint offset;

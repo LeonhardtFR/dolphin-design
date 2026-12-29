@@ -75,6 +75,10 @@ public:
             grid->addWidget(box, 1 + i / 2, i % 2);
             ++i;
         }
+        auto *classic = new QCheckBox(label("Use classic KDE context menus"), group);
+        classic->setObjectName(QStringLiteral("Design_classicMenus"));
+        boxes.insert(QStringLiteral("classicMenus"), classic);
+        grid->addWidget(classic, 1 + (i + 1) / 2, 0, 1, 2);
         connect(boxes.value(QStringLiteral("animations")), &QCheckBox::toggled, speed, &QComboBox::setEnabled);
         column->addWidget(group);
         auto *hint = new QLabel(label("Appearance changes immediately. Reopen Dolphin to apply all feature switches."), this);

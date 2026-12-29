@@ -24,6 +24,18 @@ public:
         return page && designFlag("tabs") ? page->property("designTabGroup").toString() : QString();
     }
 
+    static int color(const QWidget *page)
+    {
+        bool ok = false;
+        const int n = page ? page->property("designTabColor").toInt(&ok) : -1;
+        return ok && n >= 0 && n < 4 ? n : -1;
+    }
+
+    static bool folded(const QWidget *page)
+    {
+        return page && !group(page).isEmpty() && page->property("designTabFolded").toBool();
+    }
+
     void visit(const QUrl &url)
     {
         if (!designFlag("recents") || probe)
@@ -82,6 +94,8 @@ public:
                         !page->property("designTabGroup").isValid()) {
                     page->setProperty("designTabPinned", mark.value(QStringLiteral("pin")).toBool());
                     page->setProperty("designTabGroup", mark.value(QStringLiteral("group")).toString());
+                    page->setProperty("designTabColor", mark.value(QStringLiteral("color"), -1).toInt());
+                    page->setProperty("designTabFolded", mark.value(QStringLiteral("fold")).toBool());
                 }
             }
         }
@@ -92,7 +106,9 @@ public:
             const auto *page = tabs->widget(i);
             if (local.at(i) && (pinned(page) || !group(page).isEmpty()))
                 marks.insert(QString::number(i), QVariantMap{{QStringLiteral("pin"), pinned(page)},
-                                                           {QStringLiteral("group"), group(page)}});
+                                                           {QStringLiteral("group"), group(page)},
+                                                           {QStringLiteral("color"), color(page)},
+                                                           {QStringLiteral("fold"), folded(page)}});
         }
         if (marks == lastMarks && (marks.isEmpty() || fingerprint == lastFingerprint))
             return;
@@ -153,6 +169,7 @@ private:
         }
     }
 
+public:
     static QString stateFile()
     {
         auto root = qEnvironmentVariable("XDG_STATE_HOME");
@@ -169,6 +186,7 @@ private:
         return QDir::cleanPath(url.toLocalFile());
     }
 
+private:
     const bool probe = qEnvironmentVariableIsSet("DOLPHIN_DESIGN_PROBE");
     QSettings state;
     bool initialized = false;

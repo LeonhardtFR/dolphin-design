@@ -57,6 +57,8 @@ bool designValidPreset(const QJsonObject &preset)
     // 2.0 and 2.1 presets have no unifiedHeader key.
     if (preset.contains("unifiedHeader") && !preset.value("unifiedHeader").isBool())
         return false;
+    if (preset.contains("classicMenus") && !preset.value("classicMenus").isBool())
+        return false;
     if (preset.contains("motionSpeed") && !motionSpeeds.contains(preset.value("motionSpeed").toString()))
         return false;
     const int padding = preset.value("padding").toInt(-1);
@@ -73,6 +75,7 @@ QJsonObject designDefaults()
 {
     QJsonObject settings{{"format", "dolphin-design-2"}, {"density", "auto"}, {"padding", 0}, {"accent", ""}};
     settings.insert("unifiedHeader", false);
+    settings.insert("classicMenus", false);
     settings.insert("motionSpeed", "normal");
     for (const auto &toggle : designToggles)
         settings.insert(QLatin1String(toggle.key), true);

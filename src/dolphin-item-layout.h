@@ -261,10 +261,47 @@ struct FilePaint {
     QPainter *painter;
     QGraphicsWidget *item;
     bool stacked;
+    qreal lift = 0.;
+    qreal fade = 0.;
 };
 thread_local FilePaint filePaint{};
 bool dolphinPaintBackdrop(QGraphicsWidget *, QPainter *, QWidget *);
 thread_local QGraphicsWidget *paintedBackdrop = nullptr;
+
+// Restrict the transform to the delegate paint. The hit rectangle, check
+// button, name editor and the position animation remain under KDE's control.
+class DolphinCellContent final
+{
+public:
+    explicit DolphinCellContent(QPainter *painter) : painter(painter)
+    {
+        if (filePaint.lift == 0. && filePaint.fade == 0.)
+            return;
+        transformed = true;
+        painter->save();
+        painter->translate(0., -filePaint.lift + 3. * filePaint.fade);
+        // Scaling a wide Details row pulls the icon and the rightmost
+        // columns horizontally towards its centre while it disappears.
+        if (filePaint.fade > 0. && dolphinItemLayout(filePaint.item->parentWidget()) == 0) {
+            const auto center = filePaint.item->rect().center();
+            const auto scale = 1. - .06 * filePaint.fade;
+            painter->translate(center);
+            painter->scale(scale, scale);
+            painter->translate(-center);
+        }
+    }
+
+    ~DolphinCellContent()
+    {
+        if (transformed)
+            painter->restore();
+    }
+
+private:
+    QPainter *const painter;
+    bool transformed = false;
+};
+
 FilePaint fileLabelPaint(QGraphicsWidget *item, QPainter *painter)
 {
     auto *list = item->parentWidget();
@@ -298,6 +335,7 @@ void dolphin_widget_paint(QGraphicsWidget *item, QPainter *painter, const QStyle
     static const auto paint = symbol<decltype(&dolphin_widget_paint)>(widgetPaint, RTLD_NEXT);
     const QScopedValueRollback scope(filePaint, fileLabelPaint(item, painter));
     const QScopedValueRollback background(paintedBackdrop, dolphinPaintBackdrop(item, painter, widget) ? item : nullptr);
+    const DolphinCellContent content(painter);
     paint(item, painter, option, widget);
 }
 
@@ -310,6 +348,7 @@ void dolphin_file_paint(QGraphicsItem *base, QPainter *painter, const QStyleOpti
     const QScopedValueRollback scope(filePaint, fileLabelPaint(static_cast<QGraphicsWidget *>(base), painter));
     auto *item = static_cast<QGraphicsWidget *>(base);
     const QScopedValueRollback background(paintedBackdrop, dolphinPaintBackdrop(item, painter, widget) ? item : nullptr);
+    const DolphinCellContent content(painter);
     paint(base, painter, option, widget);
 }
 

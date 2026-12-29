@@ -31,6 +31,7 @@
 #include <QMainWindow>
 #include <QTreeWidget>
 #include <QMouseEvent>
+#include <QContextMenuEvent>
 #include <QVariantAnimation>
 #include <QMap>
 #include <QMenu>
@@ -426,6 +427,16 @@ void testDriveMotion(QMainWindow *window, QWidget *page, QLineEdit *filter, bool
     }
 }
 
+QDialog *openDesignSettings(QMainWindow *window)
+{
+    // A previous dialog can still be awaiting deferred deletion in a nested event loop.
+    part<QAction>(window, "DolphinDesignPreferences")->trigger();
+    auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+    require(dialog && dialog->isVisible() && dialog->parentWidget() == window &&
+            dialog->objectName() == "DolphinDesignSettings", "active design settings dialog");
+    return dialog;
+}
+
 void testExplorer11(QMainWindow *window, QTabWidget *pages, QToolBar *commands)
 {
     // Locate the actual Documents tab. Pinning and restoring tabs may change its index.
@@ -468,8 +479,7 @@ void testExplorer11(QMainWindow *window, QTabWidget *pages, QToolBar *commands)
     // Compact density was exercised earlier. Restore automatic density so the
     // test would catch the different tab and navigation heights used by Graphite.
     window->resize(1120, 800);
-    part<QAction>(window, "DolphinDesignPreferences")->trigger();
-    auto *prefs = part<QDialog>(window, "DolphinDesignSettings");
+    auto *prefs = openDesignSettings(window);
     part<QComboBox>(prefs, "DesignDensity")->setCurrentIndex(0);
     auto *speed = part<QComboBox>(prefs, "DesignMotionSpeed");
     require(speed->currentIndex() == 0, "remember speed while disabled");
@@ -589,8 +599,7 @@ void testExplorer11(QMainWindow *window, QTabWidget *pages, QToolBar *commands)
     // The opt-in shared layout must be independently reversible without
     // changing the selected palette or the current tab.
     const auto setShared = [window](bool on) {
-        part<QAction>(window, "DolphinDesignPreferences")->trigger();
-        auto *dialog = part<QDialog>(window, "DolphinDesignSettings");
+        auto *dialog = openDesignSettings(window);
         part<QCheckBox>(dialog, "Design_unifiedHeader")->setChecked(on);
         dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
         wait(180);
@@ -868,6 +877,27 @@ void testDetailsSelection(QTabWidget *pages)
     const auto edge = files->mapFromScene(first->mapToScene(rect(first).topLeft())).x();
     require(edge > 8, "visible margin before icons");
     auto *surface = files->viewport();
+    // A disabled hit target can still be painted. Check what is actually
+    // rendered, for both expandable directories and ordinary files. The
+    // reference is on the same scanline so alternating rows are fine.
+    const auto frame = surface->grab().toImage();
+    const qreal factor = frame.devicePixelRatio();
+    const int left = qCeil(3 * factor);
+    const int right = qFloor((edge - 5) * factor);
+    require(!frame.isNull() && right > left + 4 && right < frame.width(), "rendered Details gutter");
+    for (auto it = rows.cbegin(); it != rows.cend(); ++it) {
+        const auto half = it.value()->sceneBoundingRect().height() * .4;
+        const int from = qMax(0, qCeil((it.key() - half) * factor));
+        const int to = qMin(frame.height(), qFloor((it.key() + half) * factor));
+        require(to > from, "visible Details row");
+        for (int y = from; y < to; ++y) {
+            const QRgb reference = frame.pixel(left, y);
+            for (int x = left + 1; x < right; ++x)
+                if (frame.pixel(x, y) != reference)
+                    require(false, "Details gutter has no tree connectors or chevrons");
+        }
+    }
+    require(true, "Details gutter is clear beside files and expandable folders");
     auto *selection = band(rows.first()->parentWidget());
     require(selection, "native selection rectangle");
     const auto send = [surface](QEvent::Type type, QPoint p) {
@@ -912,6 +942,9 @@ void testDetailsSelection(QTabWidget *pages)
     setMode(folder, previous);
     wait(180);
 }
+
+#include "tab-workspaces.h"
+#include "menu-keys.h"
 
 void testMotion(QMainWindow *window, QTabWidget *pages)
 {
@@ -1014,6 +1047,40 @@ void testMotion(QMainWindow *window, QTabWidget *pages)
         files->setFocus();
         gesture(surface, position, true);
         wait(180);
+        // Exercise the real popup while Dolphin runs its nested menu loop.
+        // Confirm that both halves of a mouse click reach the quick action.
+        QApplication::clipboard()->clear();
+        bool copied = false;
+        QTimer::singleShot(190, surface, [&copied] {
+            auto *popup = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            require(popup && popup->inherits("DolphinContextMenu"), "native file popup");
+            auto *full = part<QMenu>(popup, "DolphinContextMore");
+            require(!full->actions().isEmpty(), "KDE actions retained");
+            auto *row = part<QWidget>(popup, "DolphinContextQuick");
+            require(row->isVisible() && row->findChildren<QToolButton *>().size() == 5,
+                    "five quick actions");
+            auto *control = part<QToolButton>(row, "DolphinContextCopy");
+            require(control->isEnabled(), "copy enabled");
+            menuKeys(popup);
+            gesture(control, control->rect().center(), true);
+            copied = true;
+        });
+        QMouseEvent press(QEvent::MouseButtonPress, position, surface->mapToGlobal(position),
+                          Qt::RightButton, Qt::RightButton, Qt::NoModifier);
+        QApplication::sendEvent(surface, &press);
+        // Offscreen Qt does not synthesize the platform context-menu event.
+        if (!copied && !QApplication::activePopupWidget()) {
+            QContextMenuEvent contextEvent(QContextMenuEvent::Mouse, position, surface->mapToGlobal(position));
+            QApplication::sendEvent(surface, &contextEvent);
+        }
+        until([&] { return copied && !QApplication::activePopupWidget() && QApplication::clipboard()->mimeData() &&
+            QApplication::clipboard()->mimeData()->urls().size() == 1; }, "quick action copies one file and closes");
+        QMouseEvent release(QEvent::MouseButtonRelease, position, surface->mapToGlobal(position),
+                            Qt::RightButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(surface, &release);
+        window->activateWindow();
+        files->setFocus();
+        wait(60);
         key(files, Qt::Key_Space);
         wait(25);
         auto *quick = part<QDialog>(window, "DolphinQuickLook");
@@ -1022,6 +1089,23 @@ void testMotion(QMainWindow *window, QTabWidget *pages)
             effect |= body->graphicsEffect() && body->graphicsEffect()->objectName() == "DolphinReveal";
         require(effect == animated, "Quick Look opens");
         wait(185);
+        const auto initial = quick->windowTitle();
+        key(quick, Qt::Key_Right);
+        const auto nextTitle = quick->windowTitle();
+        require(nextTitle != initial, "Quick Look advances through the loaded folder");
+        part<QToolButton>(quick, "DolphinQuickPlus")->click();
+        require(part<QToolButton>(quick, "DolphinQuickFit")->text() == "125 %", "Quick Look zoom");
+        key(quick, Qt::Key_Left);
+        require(quick->windowTitle() == initial &&
+                part<QToolButton>(quick, "DolphinQuickFit")->text() == "100 %", "Quick Look restores fit per file");
+        for (auto modifier : {Qt::ControlModifier, Qt::AltModifier, Qt::ShiftModifier, Qt::MetaModifier}) {
+            key(quick, Qt::Key_Right, Qt::KeypadModifier | modifier);
+            require(quick->windowTitle() == initial, "modified keypad arrows leave Quick Look on the same file");
+        }
+        key(quick, Qt::Key_Right, Qt::KeypadModifier);
+        require(quick->windowTitle() == nextTitle, "keypad Right advances exactly like Right in Quick Look");
+        key(quick, Qt::Key_Left, Qt::KeypadModifier);
+        require(quick->windowTitle() == initial, "keypad Left returns to the original file in Quick Look");
         key(quick, Qt::Key_Escape);
         until([&] { return !window->findChild<QDialog *>("DolphinQuickLook"); }, "Quick Look closes");
         window->activateWindow();
@@ -1046,8 +1130,7 @@ void testMotion(QMainWindow *window, QTabWidget *pages)
         return finish();
     const QList<int> durations{104, 160, 232, 480};
     for (int i = 0; i < durations.size(); ++i) {
-        part<QAction>(window, "DolphinDesignPreferences")->trigger();
-        auto *prefs = part<QDialog>(window, "DolphinDesignSettings");
+        auto *prefs = openDesignSettings(window);
         part<QComboBox>(prefs, "DesignMotionSpeed")->setCurrentIndex(i);
         prefs->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
         wait();
@@ -1066,6 +1149,9 @@ void testMotion(QMainWindow *window, QTabWidget *pages)
             require(duration == durations.at(i), "speed scales tab transition");
     }
     wait(550);
+    require(!QApplication::activeModalWidget(), "motion preferences have been dismissed");
+    testTabPointer(window, pages);
+    testTabWorkspaces(window, pages);
     finish();
 }
 
@@ -1141,9 +1227,7 @@ void run()
     require(!menu->findChild<QAction *>("DolphinClearHistory"), "clear history");
     menu->hide();
 
-    part<QAction>(window, "DolphinDesignPreferences")->trigger();
-    wait();
-    auto *prefs = part<QDialog>(window, "DolphinDesignSettings");
+    auto *prefs = openDesignSettings(window);
     part<QComboBox>(prefs, "DesignDensity")->setCurrentIndex(1);
     auto *motion = part<QComboBox>(prefs, "DesignMotionSpeed");
     require(motion->count() == 4 && motion->currentIndex() == 1, "old presets use balanced motion");

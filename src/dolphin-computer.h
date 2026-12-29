@@ -28,6 +28,12 @@ public:
         setFixedSize(41, 41);
     }
 
+    void setHover(qreal value)
+    {
+        lift = value;
+        update();
+    }
+
     void setExplorer(bool enabled)
     {
         if (explorer != enabled) {
@@ -40,6 +46,10 @@ protected:
     void paintEvent(QPaintEvent *) override
     {
         QPainter painter(this);
+        if (lift > 0. && dolphinMotionEnabled(this)) {
+            painter.setRenderHint(QPainter::SmoothPixmapTransform);
+            painter.translate(0., -1.5 * lift);
+        }
         if (explorer && kind != Disk) {
             paintNetworkBadge(painter);
             return;
@@ -61,6 +71,7 @@ protected:
     }
 
 private:
+    qreal lift = 0.;
     enum Kind { Disk, Phone, Music, Server };
 
     static Kind kindFor(const DolphinDrive &source)
@@ -230,6 +241,8 @@ public:
         hover(this, 120, [this](qreal value) {
             if (meter)
                 meter->setHighlight(value);
+            if (badge)
+                badge->setHover(value);
             update();
         })
     {
@@ -238,6 +251,7 @@ public:
 
     std::function<void(bool)> relay;
     DolphinComputerMeter *meter = nullptr;
+    DolphinComputerBadge *badge = nullptr;
 
     void highlight(bool on)
     {
@@ -745,6 +759,7 @@ private:
         button->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
         auto *row = new QHBoxLayout(button);
         auto *icon = new DolphinComputerBadge(drive, button);
+        button->badge = icon;
         icon->setAttribute(Qt::WA_TransparentForMouseEvents);
         row->addWidget(icon);
         auto *text = new QVBoxLayout;
