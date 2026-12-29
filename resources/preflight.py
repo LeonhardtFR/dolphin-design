@@ -5,6 +5,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import tempfile
 
 from .module import runtime
 
@@ -136,7 +137,31 @@ def modules(binary, folder, data, series):
 
 
 def compiler_tools():
-    return [c for c in ("cmake", "ctest", "cc", "c++", "bash") if not shutil.which(c)]
+    missing = [c for c in ("cmake", "ctest", "bash", "strip") if not shutil.which(c)]
+    for variable, commands in (("CC", ("cc", "gcc", "clang")), ("CXX", ("c++", "g++", "clang++")),
+                               ("", ("make", "ninja"))):
+        if not (variable and os.getenv(variable)) and not any(map(shutil.which, commands)):
+            missing.append("/".join(commands))
+    return missing
+
+
+def build_problem():
+    missing = compiler_tools()
+    if not missing:
+        return ""
+    return ("Outils de compilation manquants" if runtime.language() == "fr"
+            else "Missing build tools") + " · " + ", ".join(missing)
+
+
+def manager_probe(program):
+    # The Qt manager must still start after a cross-distribution update.
+    with tempfile.TemporaryDirectory(prefix="dolphin-manager-test-") as home:
+        try:
+            subprocess.run([program, "--probe-manager"], cwd=home, env=runtime.check_environment(home),
+                           capture_output=True, timeout=10, check=True)
+        except (OSError, subprocess.SubprocessError) as error:
+            raise Blocked("build", "The Qt manager cannot start on this system.",
+                          "Le gestionnaire Qt ne démarre pas sur ce système.") from error
 
 
 def platform_details():

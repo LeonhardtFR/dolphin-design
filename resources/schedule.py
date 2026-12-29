@@ -179,7 +179,11 @@ def tick(i, now):
             state.pop("notice", None)
             return
         version = info["version"]
-        if prefs["updates"] == "notify" or not info.get("signature"):
+        if info.get("reason"):
+            announce("blocked-" + version + info["reason"], t(
+                f"Version {version} · {info['reason']}. See Updates.",
+                f"Version {version} · {info['reason']}. Consulte les mises à jour."))
+        elif prefs["updates"] == "notify" or not info.get("signature"):
             announce("available-" + version, t(f"Version {version} available. Open Updates to review it.",
                                                f"Version {version} disponible. Consulte les mises à jour."))
         elif preflight.active_dolphin(i.CONFIG):

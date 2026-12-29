@@ -511,6 +511,23 @@ void testExplorer11(QMainWindow *window, QTabWidget *pages, QToolBar *commands)
         }
     };
     checkRestoredRows();
+    const auto edges = window->findChildren<QWidget *>(QStringLiteral("DolphinResizeEdge"));
+    const auto chrome = [&](bool rounded) {
+        return edges.size() == 8 && std::all_of(edges.begin(), edges.end(),
+            [rounded](QWidget *edge) { return edge->isVisible() == rounded; });
+    };
+    require(window->testAttribute(Qt::WA_TranslucentBackground) && chrome(true),
+            "normal window prepares transparent corners and keeps resize handles");
+    auto *maximize = part<QToolButton>(window, "DolphinWindowMaximize");
+    maximize->click();
+    until([&] { return window->isMaximized() && chrome(false); }, "square maximized window");
+    maximize->click();
+    until([&] { return !window->isMaximized() && chrome(true); }, "restore rounded corners");
+    window->showFullScreen();
+    until([&] { return window->isFullScreen() && chrome(false); }, "square fullscreen window");
+    window->showNormal();
+    window->resize(1120, 800);
+    until([&] { return !window->isFullScreen() && chrome(true); }, "resize handles after fullscreen");
     selectTheme("DolphinExplorer11");
     until([&] { return commands->isVisible() && navigation->isAncestorOf(filter) && filter->isVisible(); },
           "Explorer 11 moves the drive filter into navigation without changing tabs");
@@ -1245,6 +1262,38 @@ void run()
     for (auto *tabs : window->findChildren<QTabWidget *>())
         if (tabs->inherits("DolphinTabWidget"))
             pages = tabs;
+    if (pages && qEnvironmentVariable("DOLPHIN_QA_WINDOW") == "trash") {
+        require(pages->count() == 2, "isolated folder and trash tabs");
+        auto *bar = part<QToolBar>(window, "DolphinCommands");
+        auto *command = part<QToolButton>(bar, "DolphinTrashCommand");
+        auto *appearance = part<QToolButton>(bar, "DolphinAppearance");
+        pages->setCurrentIndex(1);
+        window->resize(1320, 720);
+        QPushButton *source = nullptr;
+        for (auto *button : window->findChildren<QPushButton *>())
+            if (button->property("dolphinTrashSource").toBool())
+                source = button;
+        if (source) {
+            // Never trigger an operation on the trash, even with synthetic files.
+            until([&] { return command->isVisible() && source->size().isEmpty() &&
+                command->x() > appearance->geometry().right() && command->isEnabled() == source->isEnabled();
+            }, "native Empty Trash follows View without occupying the address bar");
+            window->resize(545, 600);
+            wait(150);
+            // Short translations still fit at this width. Follow View's mode
+            // and keep both controls reachable in either presentation.
+            until([&] { return command->isVisible() && command->toolButtonStyle() == appearance->toolButtonStyle()
+                && bar->rect().contains(command->geometry()) && !command->geometry().intersects(appearance->geometry())
+                && !command->toolTip().isEmpty() && !command->accessibleName().isEmpty();
+            }, "narrow Empty Trash retains tooltip and fits");
+        } else {
+            // Older Dolphin releases may not supply this navigation command.
+            require(!command->isVisible(), "no synthetic destructive action");
+        }
+        pages->setCurrentIndex(0);
+        until([&] { return !command->isVisible(); }, "no trash command in regular folders");
+        return finish();
+    }
     if (pages && qEnvironmentVariable("DOLPHIN_QA_WINDOW") == "motion")
         return testMotion(window, pages);
     if (pages && qEnvironmentVariableIsSet("DOLPHIN_QA_WINDOW"))

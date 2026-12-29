@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import platform
 import re
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -50,10 +51,12 @@ def entries():
         yield path, name
 
 
-def archive(target, prefix):
+def archive(target, prefix, *, sources=False):
     with target.open("xb") as file, gzip.GzipFile(filename="", mode="wb", fileobj=file, mtime=0) as gz, \
             tarfile.open(fileobj=gz, mode="w|") as tar:
         for path, name in entries():
+            if sources and name in GENERATED:
+                continue
             entry = tar.gettarinfo(path, arcname=prefix + "/" + name)
             entry.mtime = entry.uid = entry.gid = 0
             entry.uname = entry.gname = ""
@@ -117,6 +120,19 @@ def package(key, out):
         kit = stage / (stem + ".tar.gz")
         archive(kit, prefix)
         sig = sign(kit, key)
+        source = stage / (prefix + "-source.tar.gz")
+        archive(source, prefix, sources=True)
+        sign(source, key)
+        shutil.copyfile(PUBLIC, stage / "release.pub")
+        # Managers through 2.7.5 only discover exact names or linux-ARCH.
+        # Only the build architecture receives native modules. Other aliases
+        # are signed source archives and compile on the receiving computer.
+        for arch in sorted({platform.machine(), "x86_64", "aarch64"}):
+            alias = stage / (prefix + "-linux-" + arch + ".tar.gz")
+            original = kit if arch == platform.machine() else source
+            if alias != kit:
+                for extension in ("", ".sig"):
+                    shutil.copyfile(str(original) + extension, str(alias) + extension)
         app = stage / (stem + ".run")
         app.write_bytes(b"#!/usr/bin/python3 -I\n")
         with zipfile.ZipFile(app, "a") as z:

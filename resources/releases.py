@@ -1,5 +1,7 @@
 """GitHub release discovery and verification with a project Ed25519 public key."""
 import json
+import os
+import shutil
 from pathlib import Path, PurePosixPath
 import platform
 import re
@@ -11,6 +13,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from . import preflight
 from .library import t
 from .module import runtime
 
@@ -50,6 +53,23 @@ def fetch(url, limit):
                              "GitHub est indisponible. Réessaie plus tard. Les sauvegardes locales restent accessibles.")) from ex
 
 
+def notes_text(markdown):
+    """Readable plain text for Qt. Never render remote HTML or load embedded images."""
+    lines = []
+    for line in markdown.replace("\r", "").splitlines():
+        # The release navigation row duplicates the manager's own actions.
+        if line.count("](https://github.com/") >= 2 and "releases/download/" in line:
+            continue
+        line = re.sub(r"!?\[([^\]\n]*)\]\(https?://[^)\s]+\)", r"\1", line)
+        line = re.sub(r"https?://\S+", "", line)
+        line = re.sub(r"<[^>]*>", "", line)
+        line = line.replace("**", "").replace("__", "").replace("\x60", "").strip()
+        line = re.sub(r"^[-*+] +", "•  ", line)
+        if line or (lines and lines[-1]):
+            lines.append(line)
+    return "\n".join(lines).strip()
+
+
 def latest(rows, channel, current):
     acceptable = []
     for row in rows:
@@ -70,25 +90,59 @@ def latest(rows, channel, current):
     if score <= local and not (channel == "stable" and local[3] < 3):
         return {"available": False}
     notes = (row.get("body") or "")[:16000]
-    result = dict(available=True, version=ver, notes=notes, url=f"https://github.com/{REPO}/releases/tag/{tag}")
+    result = dict(available=True, version=ver, notes=notes_text(notes), url=f"https://github.com/{REPO}/releases/tag/{tag}")
+    return choose_kit(result, row, tag)
+
+
+def choose_kit(result, row, tag):
+    """Match a signed native kit, the Linux bridge or architecture-neutral sources."""
     try:
-        os_info = platform.freedesktop_os_release()
+        info = platform.freedesktop_os_release()
     except OSError:
-        os_info = {}
-    dist = os_info.get("ID", "") + os_info.get("VERSION_ID", "")
+        info = {}
+    dist = info.get("ID", "") + info.get("VERSION_ID", "")
     machine = platform.machine()
-    names = [f"dolphin-design-{ver}-{dist}-{machine}.tar.gz",
-             f"dolphin-design-{ver}-linux-{machine}.tar.gz"]
-    for name in names:
+    version = result["version"]
+    result["target"] = " · ".join(filter(None, (info.get("ID", "Linux"), info.get("VERSION_ID"), machine)))
+    names = []
+    for kind, suffix in (("native", f"{dist}-{machine}"), ("linux", f"linux-{machine}"), ("source", "source")):
+        if re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", suffix):
+            names.append((kind, f"dolphin-design-{version}-{suffix}.tar.gz"))
+    assets = {a.get("name"): a for a in row.get("assets", [])}
+    problems = []
+    matches = {}
+    for kind, name in names:
         url = f"https://github.com/{REPO}/releases/download/{tag}/{name}"
-        for asset in row.get("assets", []):
-            digest = asset.get("digest") or ""
-            if (asset["name"] == name and asset.get("browser_download_url") == url
-                    and re.fullmatch("sha256:[0-9a-f]{64}", digest) and 0 < asset["size"] <= MAX_BYTES):
-                signature = url + ".sig"
-                if any(a.get("name") == name + ".sig" and a.get("browser_download_url") == signature
-                       and a.get("size") == 64 for a in row.get("assets", [])):
-                    return dict(result, digest=digest[7:], size=asset["size"], download=url, signature=signature)
+        asset = assets.get(name)
+        if not asset:
+            continue
+        digest = asset.get("digest")
+        size = asset.get("size")
+        sig = assets.get(name + ".sig", {})
+        if asset.get("browser_download_url") != url or type(size) is not int or not 0 < size <= MAX_BYTES:
+            problems.append(t("Invalid kit URL or size", "Adresse ou taille du kit invalide"))
+        elif not isinstance(digest, str) or not re.fullmatch("sha256:[0-9a-f]{64}", digest):
+            problems.append(t("Missing or invalid SHA-256", "Empreinte SHA-256 absente ou invalide"))
+        elif sig.get("browser_download_url") != url + ".sig" or sig.get("size") != 64:
+            problems.append(t("Missing or invalid signature file", "Fichier de signature absent ou invalide"))
+        else:
+            matches[kind] = dict(digest=digest[7:], size=size, download=url, signature=url + ".sig")
+    if not matches:
+        result["reason"] = problems[0] if problems else t(
+            "No matching kit or signed sources in this release",
+            "Aucun kit adapté ni sources signées dans cette version")
+        return result
+    kind = next(iter(matches))
+    # Legacy clients only recognise linux-ARCH. Some of these are source aliases.
+    if kind == "linux" and matches[kind]["digest"] == matches.get("source", {}).get("digest"):
+        kind = "source"
+    result.update(matches[kind], kind=kind)
+    if not hasattr(tarfile, "data_filter"):
+        result["reason"] = t("Update Python with tarfile.data_filter", "Mets Python à jour avec tarfile.data_filter")
+    elif not shutil.which("openssl"):
+        result["reason"] = t("Install OpenSSL 3", "Installe OpenSSL 3")
+    elif kind == "source":
+        result["reason"] = preflight.build_problem()
     return result
 
 
@@ -143,11 +197,16 @@ def verify_signature(archive, signature):
 
 def update(i, channel, current, expected, *, scheduled=False):
     info = query(channel, current)
+    if info.get("reason"):
+        raise ValueError(info["reason"])
     if (not expected or info.get("digest") != expected or not info.get("signature")
             or (scheduled and rank(info["version"]) <= rank(current))):
         raise ValueError(t("Release changed. Check for updates again.", "Publication modifiée. Relance la vérification."))
     i.step(12, "Downloading the verified release", "Téléchargement de la version")
-    with tempfile.TemporaryDirectory(prefix="dolphin-release-") as tmp:
+    # A system-wide /tmp may be mounted noexec. Keep builds private and disposable.
+    cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    cache.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="dolphin-release-", dir=cache) as tmp:
         archive = Path(tmp) / "kit.tar.gz"
         archive.write_bytes(fetch(info["download"], info["size"]))
         if runtime.digest(archive) != expected or archive.stat().st_size != info["size"]:

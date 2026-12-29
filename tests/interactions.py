@@ -17,7 +17,15 @@ def main():
         env.update(QT_QPA_PLATFORM="offscreen", XDG_RUNTIME_DIR=directory, DOLPHIN_DESIGN_QA=directory,
                    DOLPHIN_DESIGN_LANGUAGE="en", LC_ALL="C", LANGUAGE="en")
         files = preview.samples(home)
-        if os.getenv("DOLPHIN_QA_WINDOW") == "motion":
+        if os.getenv("DOLPHIN_QA_WINDOW") == "trash":
+            trash = home / ".local/share/Trash"
+            for name in ("files", "info"):
+                (trash / name).mkdir(parents=True)
+            (trash / "files/Demo.txt").write_text("Demo")
+            (trash / "info/Demo.txt.trashinfo").write_text(
+                f"[Trash Info]\nPath={home}/Demo.txt\nDeletionDate=2026-01-01T10:00:00\n")
+            files = [home / "Documents", "trash:/"]
+        elif os.getenv("DOLPHIN_QA_WINDOW") == "motion":
             computer = home / ".local/share/dolphin/locations/Ce PC"
             computer.mkdir(parents=True)
             if os.getenv("DOLPHIN_QA_REDUCED"):

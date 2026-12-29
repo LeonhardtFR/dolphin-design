@@ -459,6 +459,32 @@ private:
     QVariantAnimation fade;
 };
 
+// Request transparency during construction, before Qt creates the native
+// surface for session restoration. Recreating a Wayland surface later loses
+// window-manager state, including the maximize request.
+class DolphinWindowFormat final : public QObject {
+public:
+    using QObject::QObject;
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if ((event->type() == QEvent::ChildAdded || event->type() == QEvent::Polish)
+            && object->isWidgetType() && object->inherits("DolphinMainWindow")) {
+            auto *widget = static_cast<QWidget *>(object);
+            if (!widget->testAttribute(Qt::WA_TranslucentBackground) &&
+                !widget->testAttribute(Qt::WA_WState_Created))
+                widget->setAttribute(Qt::WA_TranslucentBackground);
+        }
+        return false;
+    }
+};
+
+static void prepareDolphinWindowFormat()
+{
+    if (layoutEnabled)
+        qApp->installEventFilter(new DolphinWindowFormat(qApp));
+}
+Q_COREAPP_STARTUP_FUNCTION(prepareDolphinWindowFormat)
+
 class WindowLayout : public QObject {
 public:
     explicit WindowLayout(QMainWindow *owner)
@@ -553,6 +579,11 @@ public:
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override
     {
+        if (watched == window && event->type() == QEvent::Paint && window->testAttribute(Qt::WA_TranslucentBackground)) {
+            // WA_TranslucentBackground disables the usual palette fill.
+            QPainter p(window);
+            p.fillRect(window->rect(), window->palette().window());
+        }
         if (watched == tabBand || watched == toolbar || watched == commands) {
             // A saved QMainWindow state can move whole rows after setupTabs().
             // Wait for all three geometries to settle before changing the layout.
@@ -560,6 +591,9 @@ protected:
                 headerCheck.start(0);
             return false;
         }
+        if ((event->type() == QEvent::Show || event->type() == QEvent::Hide ||
+             event->type() == QEvent::EnabledChange) && watched->property("dolphinTrashSource").toBool())
+            refresh.start();
         if (event->type() == QEvent::Show && watched->property("dolphinConnectCommand").toBool()) {
             static_cast<QWidget *>(watched)->hide();
             return true;
@@ -592,7 +626,8 @@ protected:
                 (event->type() == QEvent::LayoutRequest && sharedChrome != unifiedNavigation())))
             refresh.start();
         if (watched == window && resizeEdges[0] &&
-            (event->type() == QEvent::WindowStateChange || event->type() == QEvent::PaletteChange))
+            (event->type() == QEvent::WindowStateChange || event->type() == QEvent::Resize ||
+             event->type() == QEvent::PaletteChange))
             syncWindowChrome();
         if (watched == nativePreview && event->type() == QEvent::Shortcut &&
             previewDock && previewDock->isVisible() && !previewDock->isFloating() && !inComputer) {
@@ -759,6 +794,8 @@ private:
     QPointer<QAction> createPlacement;
     QPointer<QAction> sortPlacement;
     QPointer<QAction> previewPlacement;
+    QPointer<QAction> trashPlacement;
+    QPointer<QToolButton> trashButton;
     QPointer<QAction> searchGapPlacement;
     QPointer<QToolButton> enlargePreview;
     bool searchExpanded = false;
@@ -979,7 +1016,7 @@ private:
         const int w = window->width();
         const int h = window->height();
         constexpr int edge = 5;
-        constexpr int corner = 11;
+        constexpr int corner = DolphinResizeEdge::Radius + 1;
         const std::array<QRect, 8> bounds{
             QRect(0, 0, corner, corner), QRect(w - corner, 0, corner, corner),
             QRect(w - corner, h - corner, corner, corner), QRect(0, h - corner, corner, corner),
@@ -1468,6 +1505,15 @@ private:
             sortPlacement = commands->addWidget(sortButton);
         }
         setupAppearanceMenu();
+        trashButton = iconButton(commands, "DolphinTrashCommand", "edit-delete", "Empty Trash");
+        trashPlacement = commands->addWidget(trashButton);
+        trashPlacement->setVisible(false);
+        connect(trashButton, &QToolButton::clicked, this, [this] {
+            // Resolve again after a tab or split-pane change. Only Dolphin
+            // owns the confirmation dialog and the actual trash operation.
+            if (auto *source = activeTrashCommand(); source && source->isEnabled())
+                source->click();
+        });
         for (auto *action : additional) {
             if (!commands->actions().contains(action))
                 commands->addAction(action);
@@ -1906,10 +1952,61 @@ private:
         }
     }
 
+    QPushButton *activeTrashCommand() const
+    {
+        if (inComputer || inSearch)
+            return nullptr;
+        auto *navigator = activeNavigator();
+        if (!navigator || !navigator->parentWidget())
+            return nullptr;
+        const auto url = currentLocation();
+        if (url.scheme() != QLatin1String("trash") || !(url.path().isEmpty() || url.path() == QLatin1String("/")))
+            return nullptr;
+        for (auto *button : navigator->parentWidget()->findChildren<QPushButton *>(QString(), Qt::FindDirectChildrenOnly)) {
+            if (!button->isHidden() && button->property("dolphinTrashSource").toBool())
+                return button;
+        }
+        return nullptr;
+    }
+
+    bool syncTrashCommand()
+    {
+        if (!trashPlacement || !navigatorSplit)
+            return false;
+        // Keep the native button in its original pane so Dolphin can still
+        // change its visibility, enabled state and localized text independently.
+        for (int i = 0; i < navigatorSplit->count(); ++i) {
+            auto *pane = navigatorSplit->widget(i);
+            for (auto *button : pane->findChildren<QPushButton *>(QString(), Qt::FindDirectChildrenOnly)) {
+                if (button->property("dolphinTrashSource").toBool() ||
+                    button->icon().name() != QLatin1String("edit-delete"))
+                    continue;
+                button->setProperty("dolphinTrashSource", true);
+                button->setFocusPolicy(Qt::NoFocus);
+                button->setFixedSize(0, 0);
+                button->installEventFilter(this);
+            }
+        }
+        auto *source = activeTrashCommand();
+        trashPlacement->setVisible(source != nullptr);
+        if (!source)
+            return false;
+        QString caption = source->text();
+        caption.remove(QLatin1Char('&'));
+        if (trashButton->accessibleName() != caption || trashButton->toolTip() != caption) {
+            trashButton->setText(caption);
+            trashButton->setAccessibleName(caption);
+            trashButton->setToolTip(caption);
+        }
+        trashButton->setEnabled(source->isEnabled());
+        return true;
+    }
+
     void updateToolbar()
     {
         if (!commands)
             return;
+        const bool trash = syncTrashCommand();
         if (previewAction && !previewButton) {
             previewButton = iconButton(commands, "DolphinPreviewShortcut", "document-preview-symbolic", "Preview");
             previewButton->setDefaultAction(previewAction);
@@ -1925,7 +2022,7 @@ private:
         // text size while retaining each control's own font weight.
         const auto textSize = window->font().pointSizeF();
         for (auto *button : {createButton.data(), sortButton.data(), appearanceButton.data(), previewButton.data(),
-                             searchShortcut.data(), gridButton.data(), listButton.data(), compactButton.data()}) {
+                             trashButton.data(), searchShortcut.data(), gridButton.data(), listButton.data(), compactButton.data()}) {
             if (button && textSize > 0 && !qFuzzyCompare(button->font().pointSizeF(), textSize)) {
                 auto font = button->font();
                 font.setPointSizeF(textSize);
@@ -1940,7 +2037,8 @@ private:
                 computerSort->setToolButtonStyle(style);
         }
         int labelled = 66; // outer margins and the overflow button
-        for (auto *button : {createButton.data(), sortButton.data(), appearanceButton.data(), previewButton.data()}) {
+        for (auto *button : {createButton.data(), sortButton.data(), appearanceButton.data(), previewButton.data(),
+                             trash ? trashButton.data() : nullptr}) {
             if (button && (sharedChrome || !inComputer || button == appearanceButton)) {
                 // KDE inserts mnemonic markers after the toolbar is visible.
                 // Counting those as text made the clipboard group disappear at 580 px.
@@ -1953,7 +2051,8 @@ private:
             placement->setVisible((sharedChrome || !inComputer) && width >= labelled + (explorer ? 170 : 130));
         for (auto *placement : std::as_const(explorerEdits))
             placement->setVisible(explorer && width >= labelled + 250);
-        for (auto *button : {createButton.data(), sortButton.data(), appearanceButton.data(), previewButton.data()}) {
+        for (auto *button : {createButton.data(), sortButton.data(), appearanceButton.data(), previewButton.data(),
+                             trash ? trashButton.data() : nullptr}) {
             if (button && button->toolButtonStyle() != style)
                 button->setToolButtonStyle(style);
         }

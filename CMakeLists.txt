@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(DolphinDesign VERSION 2.7.5 LANGUAGES C CXX)
+project(DolphinDesign VERSION 2.7.6 LANGUAGES C CXX)
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
     message(FATAL_ERROR "Dolphin Design requires Linux and a native installation of Dolphin.")
@@ -78,6 +78,9 @@ if(BUILD_TESTING)
         endforeach()
         set_property(TEST ${suite}-reduced APPEND PROPERTY ENVIRONMENT "DOLPHIN_QA_REDUCED=1")
     endforeach()
+    add_test(NAME trash COMMAND "${Python3_EXECUTABLE}" -B tests/interactions.py
+        "$<TARGET_FILE_DIR:layout>" "$<TARGET_FILE:design-interactions>" WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    set_tests_properties(trash PROPERTIES TIMEOUT 40 ENVIRONMENT "DOLPHIN_QA_WINDOW=trash")
     add_test(NAME network COMMAND "${Python3_EXECUTABLE}" -B tests/network.py
         "$<TARGET_FILE_DIR:layout>" "$<TARGET_FILE:design-interactions>" WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
     add_test(NAME sessions COMMAND "${Python3_EXECUTABLE}" -B tests/sessions.py

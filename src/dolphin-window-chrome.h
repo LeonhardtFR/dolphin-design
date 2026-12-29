@@ -55,6 +55,8 @@ private:
 class DolphinResizeEdge : public QWidget
 {
 public:
+    static constexpr int Radius = 10;
+
     DolphinResizeEdge(QMainWindow *owner, Qt::Edges sides, Qt::CursorShape cursor)
         : QWidget(owner), window(owner), edges(sides)
     {
@@ -65,6 +67,34 @@ public:
     }
 
 protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        if (!edges.testAnyFlags(Qt::TopEdge | Qt::BottomEdge) ||
+            !edges.testAnyFlags(Qt::LeftEdge | Qt::RightEdge) ||
+            window->isMaximized() || window->isFullScreen() || !window->windowHandle() ||
+            !window->windowHandle()->format().hasAlpha())
+            return;
+
+        // These four tiny resize handles already sit above the chrome. Only
+        // erase the outside quadrant, leaving the full resize target intact.
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        if (edges.testFlag(Qt::RightEdge)) {
+            p.translate(width(), 0);
+            p.scale(-1, 1);
+        }
+        if (edges.testFlag(Qt::BottomEdge)) {
+            p.translate(0, height());
+            p.scale(1, -1);
+        }
+        QPainterPath cut;
+        cut.lineTo(Radius, 0);
+        cut.arcTo(QRectF(0, 0, Radius * 2, Radius * 2), 90, 90);
+        cut.closeSubpath();
+        p.setCompositionMode(QPainter::CompositionMode_Clear);
+        p.fillPath(cut, Qt::black);
+    }
+
     void mousePressEvent(QMouseEvent *event) override
     {
         if (event->button() == Qt::LeftButton && window->windowHandle() &&

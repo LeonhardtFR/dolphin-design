@@ -375,7 +375,7 @@ class Manager final : public QWidget {
         logo->setPixmap(QIcon(asset("manager-icon.svg")).pixmap(34,28));
         h->addWidget(logo);
         h->addWidget(text("Dolphin Design","strong"));
-        if (side->width()>=210) h->addWidget(text("2.7.5","tag"));
+        if (side->width()>=210) h->addWidget(text("2.7.6","tag"));
         h->addStretch();
         rail->addWidget(brand);
         rail->addSpacing(17);
@@ -499,8 +499,8 @@ class Manager final : public QWidget {
                  "Aucune vérification en arrière-plan. Utilise le bouton Vérifier dans Mises à jour quand tu veux."):
                 n==1?t("Check GitHub from Plasma and notify you of new versions. You decide when to install.",
                  "Plasma vérifie les versions sur GitHub et te prévient. Tu choisis quand les installer."):
-                 t("Signed GitHub kits only. Wait for Dolphin to close, then back up and install.",
-                 "Uniquement les kits signés sur GitHub. Après fermeture de Dolphin, le gestionnaire sauvegarde puis installe.");
+                 t("After Dolphin closes, verify the kit, build locally if needed, back up and install.",
+                 "Après fermeture de Dolphin, le gestionnaire vérifie le kit, compile si nécessaire, sauvegarde puis installe.");
             if (channel->currentIndex()) message+=t(" Beta releases may be unstable."," Les versions bêta peuvent être instables.");
             note->setText(message);
             if (note->isVisible()) note->window()->adjustSize();
@@ -687,20 +687,41 @@ class Manager final : public QWidget {
         const bool available=release.value("available").toBool();
         QString desc=installed()?t("Installed version","Version installée"):t("Manager","Gestionnaire");
         if (release.value("available").isBool()&&!available) desc=t("No newer release found","Aucune version plus récente");
+        const auto kind=release["kind"].toString();
+        const bool source=kind=="source";
+        const QString problem=release["reason"].toString();
+        const bool canUpdate=release.contains("digest") && problem.isEmpty()
+            && (!blocked() || field("code")=="build") && !broken();
+        if (available) {
+            const QString method=source?t("Build from source","Compilation locale"):
+                kind=="linux"?t("Linux kit","Kit Linux"):t("Native kit","Kit natif");
+            desc=release.value("target").toString();
+            if (release.contains("digest"))
+                desc+="\n"+method+"  ·  "+sizeLabel(release["size"].toInteger());
+            if (!problem.isEmpty()) desc+="\n"+problem;
+            else if (!canUpdate) desc+="\n"+t("Check Maintenance before updating.",
+                                               "Consulte Maintenance avant la mise à jour.");
+        }
         auto *releaseRow=card("Dolphin Design "+(available?release["version"].toString():field(installed()?"installed":"version")),
-            available?(release.contains("digest")?sizeLabel(release["size"].toInteger()):
-            t("No verified kit matches this system","Aucun kit vérifiable pour ce système")):desc,"updates");
-        if (available && release.contains("digest") && !blocked())
-            releaseRow->addWidget(control(t("Update","Mettre à jour"),"primary","update",[this]{
+            desc,"updates");
+        if (available && canUpdate)
+            releaseRow->addWidget(control(source?t("Build and update","Compiler et installer"):
+                t("Update","Mettre à jour"),"primary","update",[this]{
                 if (confirm(t("Install this release?","Installer cette version ?"),release["version"].toString()+
-                    "\n"+QUrl(release["download"].toString()).fileName()+"\n\nSHA-256\n"+release["digest"].toString().insert(32,"\n")+
-                    t("\n\nThe kit will be verified and run for this account.",
-                      "\n\nLe kit sera vérifié puis exécuté pour ce compte."),t("Install","Installer")))
+                    "\n"+QUrl(release["download"].toString()).fileName()+"\n\nSHA-256\n"+release["digest"].toString()+
+                    "\n\n"+t("The manager checks the signature and local compatibility. If needed, it builds and tests the source code before installation. No system packages will be installed.",
+                    "Le gestionnaire vérifie la signature et la compatibilité. Si nécessaire, il compile et teste les sources avant l’installation. Aucun paquet système ne sera installé."),t("Install","Installer")))
                     act({"update","--channel",beta()?"beta":"stable","--confirm",release["digest"].toString()});
             }));
         else if (available)
-            releaseRow->addWidget(control("GitHub","normal","github",[this]{
+            releaseRow->addWidget(control(t("Release page","Voir sur GitHub"),"normal","github",[this]{
                 QDesktopServices::openUrl(QUrl(release["url"].toString()));},"external"));
+        if (available && source)
+            panel->addWidget(text(t("Requires CMake, C/C++, Qt 6.8+ with PDF and KF6 KIO and Solid development files.",
+                "Prévoir CMake, C/C++ et les fichiers de développement Qt 6.8+ avec PDF, KF6 KIO et Solid."),"sub",true));
+        else if (available && kind=="linux")
+            panel->addWidget(text(t("The kit checks your Dolphin installation and builds locally if needed.",
+                "Le kit vérifie ta version de Dolphin et compile les sources localement si nécessaire."),"sub",true));
         auto *notes=line();
         notes->addWidget(text(t("Release notes","Nouveautés"),"section"),1);
         for (bool en:{false,true}) notes->addWidget(control(en?"EN":"FR",english==en?"selected":"flat",en?"en":"fr",
@@ -708,15 +729,17 @@ class Manager final : public QWidget {
         panel->addLayout(notes);
         QString body=release.value("notes").toString();
         if (!available)
-            body=english?QStringLiteral("Open the offline .desktop installer directly from Dolphin. Tabs and window buttons stay above the navigation bar when a session is restored."):
-                QStringLiteral("Le lanceur .desktop ouvre l’installateur hors ligne depuis Dolphin. Les onglets et les boutons de fenêtre restent au-dessus de la barre de navigation après restauration de la session.");
+            body=english?QStringLiteral("•  Updates now check Linux compatibility and can build signed sources locally.\n•  Rounded window corners and clearer release notes."):
+                QStringLiteral("•  Les mises à jour vérifient la compatibilité et peuvent compiler les sources signées localement.\n•  Les fenêtres ont des coins arrondis et les notes de version sont plus lisibles.");
         else {
-            auto re=QRegularExpression("(?ims)^#{1,4}\\s*"+QString(english?"(?:EN|English)":"(?:FR|Français)")+
-                                       "\\s*\\n(.*?)(?=^#{1,4}\\s*(?:EN|English|FR|Français)\\s*$|\\z)");
+            auto re=QRegularExpression("(?ims)^#{1,4}[ \\t]*"+QString(english?"(?:EN|English)":"(?:FR|Français)")+
+                                       "[ \\t]*\\n(.*?)(?=^#{1,4}[ \\t]*(?:EN|English|FR|Français)[ \\t]*$|\\z)");
             auto m=re.match(body);
             if (m.hasMatch()) body=m.captured(1).trimmed();
             else body=t("Original release notes","Notes dans la langue de publication")+"\n"+body;
         }
+        body.remove(QRegularExpression("(?m)^#{1,6}[ \\t]+"));
+        if (body.trimmed().isEmpty()) body=t("No release notes.","Aucune note de version.");
         panel->addWidget(text(body.left(5000),"notes",true));
         panel->addWidget(text(beta()?t("Beta releases may be unstable.","Les versions bêta peuvent être instables."):
                    t("A startup failure restores the previous installation.","En cas d’échec au démarrage, l’installation précédente est rétablie."),"sub",true));
@@ -1059,7 +1082,8 @@ class Manager final : public QWidget {
             run(next);
             return;
         }
-        if (job!="preferences") selected=false;
+        if (job=="preferences") release={};
+        else selected=false;
         if (QStringList{"install","restore","repair","enable","safe","rollback","update","uninstall","recover"}.contains(job)) {
             release={};
             page=0;
@@ -1114,7 +1138,7 @@ public:
         });
         auto *help=new QShortcut(QKeySequence::HelpContents,this);
         connect(help,&QShortcut::activated,this,[this]{
-            info("Dolphin Design 2.7.5",t("Alt+1 to Alt+4 switch sections. Select a theme to preview it, then apply it. "
+            info("Dolphin Design 2.7.6",t("Alt+1 to Alt+4 switch sections. Select a theme to preview it, then apply it. "
                 "Choose an update mode in Preferences. Pin a backup to keep it outside automatic rotation.",
                 "Alt+1 à Alt+4 permettent de changer de section. Sélectionne un thème pour le prévisualiser puis applique-le. "
                 "Choisis le mode de mise à jour dans Préférences. Épingle une copie pour la conserver sans limite de durée."));
@@ -1143,6 +1167,7 @@ int main(int argc, char **argv)
     QApplication app(argc,argv);
     app.setApplicationName("Dolphin Design");
     const auto args=app.arguments();
+    if (args.size()==2 && args[1]=="--probe-manager") return 0;
     if (args.size()==6 && args[1]=="--watch") {
         app.setQuitOnLastWindowClosed(false);
         QLockFile lock(args[5]+"/watch.lock");

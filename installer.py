@@ -21,7 +21,7 @@ from resources.library import t
 
 app = sys.modules[__name__]
 
-VERSION = "2.7.5"
+VERSION = "2.7.6"
 THEMES = {"graphite": "DolphinGraphiteV3", "slate": "DolphinArdoise",
           "porcelain": "DolphinPorcelaine", "explorer": "DolphinExplorer11"}
 
@@ -376,7 +376,7 @@ def diagnose():
         report.update(error=str(e), code=getattr(e, "code", "error"))
         if report["code"] == "build":
             missing = preflight.compiler_tools()
-            report["build"] = (ROOT / "build.sh").is_file() and (ROOT / "src").is_dir() and not missing
+            report["build"] = has_sources() and not missing
             if missing:
                 report["error"] += "\n" + tr("Missing command") + " — " + ", ".join(missing)
             elif not report["build"]:
@@ -414,14 +414,55 @@ def manager(remove):
     raise RuntimeError(tr("The manager requires Qt 6 Widgets. Use a compatible kit or build from source."))
 
 
+def has_sources():
+    return (ROOT != KIT.resolve() and (ROOT / "build.sh").is_file()
+            and (ROOT / "src/dolphin-layout.cpp").is_file() and (ROOT / "tests").is_dir())
+
+
+def compile_kit():
+    problem = preflight.build_problem()
+    if problem:
+        raise RuntimeError(problem)
+    step(32, "Compiling and testing with local Qt and KDE libraries…",
+         "Compilation et tests avec les bibliothèques Qt et KDE locales…")
+    # Keep CTest away from the session bus and the real desktop/profile.
+    with tempfile.TemporaryDirectory(prefix="dolphin-build-") as home:
+        env = runtime.check_environment(home)
+        env.pop("DOLPHIN_MANAGER_PROGRESS", None)
+        env["DOLPHIN_DESIGN_TERMINAL"] = "1"
+        result = subprocess.run(["bash", ROOT / "build.sh"], cwd=ROOT, env=env)
+        if result.returncode:
+            raise RuntimeError(t("Local build or tests failed. Check Qt 6.8+ (including PDF), KF6 KIO and Solid development packages.",
+                                 "Échec de compilation ou des tests. Vérifie les paquets de développement Qt 6.8+ (dont PDF), KF6 KIO et Solid."))
+
+
+def prepare_install():
+    # Also reached by older managers through their signed linux-ARCH download.
+    # Never attempt to rebuild damaged modules, an installed kit or a blocked session.
+    try:
+        result = validate_runtime()
+        if has_sources():
+            preflight.manager_probe(PAYLOAD / "dolphin-design-manager")
+        return result
+    except preflight.Blocked as error:
+        if error.code != "build" or not has_sources():
+            raise
+    compile_kit()
+    step(36, "Checking the local build", "Vérification de la compilation locale")
+    result = validate_runtime()
+    preflight.manager_probe(PAYLOAD / "dolphin-design-manager")
+    return result
+
+
 def build_local():
     report = diagnose()
     if not report["build"]:
         raise RuntimeError(report.get("error") or tr("No local build required."))
     if ROOT == KIT.resolve():
         raise RuntimeError(tr("Open the source kit to build locally."))
-    subprocess.run(["bash", ROOT / "build.sh"], cwd=ROOT, check=True)
+    compile_kit()
     validate_runtime()
+    preflight.manager_probe(PAYLOAD / "dolphin-design-manager")
     return tr("Local build passed. You can now install the design.")
 
 
@@ -578,7 +619,7 @@ def install(theme=None, restore_id=None, repair=False, options=None):
         preflight.modules(binary, module, read_json(module / "compatibility.json"), report["dolphin"])
         theme = restored["theme"]
     else:
-        binary, paths = validate_runtime()
+        binary, paths = validate_runtime() if repair else prepare_install()
     current_state = RECORD / "etat.json"
     upgrading = current_state.is_file()
     changed = []
