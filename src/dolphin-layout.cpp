@@ -105,6 +105,7 @@
 #include <QVariantAnimation>
 #include <QWheelEvent>
 #include <QWidgetAction>
+#include <typeinfo>
 #include <QWindow>
 #include <algorithm>
 #include <array>
@@ -271,6 +272,20 @@ protected:
             widget->inherits("DolphinContextMenu")) {
             auto *menu = qobject_cast<QMenu *>(widget);
             QPointer<QAction> action = static_cast<QActionEvent *>(event)->action();
+            // The folder background includes the native view and sort actions.
+            // Keep the file-item plugin on folder icons and in other KDE apps.
+            if (menu && action && action->parent() == window && qobject_cast<QWidgetAction *>(action.data()) &&
+                QByteArrayView(typeid(*action.data()).name()).endsWith("ButtonsWithSubMenuWidgetAction")) {
+                connect(menu, &QMenu::aboutToShow, menu, [menu, action] {
+                    bool sort = false, view = false;
+                    for (auto *entry : menu->actions()) {
+                        sort |= entry->objectName() == QLatin1String("sort");
+                        view |= entry->objectName() == QLatin1String("view_mode");
+                    }
+                    if (sort && view && action)
+                        menu->removeAction(action);
+                }, Qt::SingleShotConnection);
+            }
             if (menu && action && action->parent() && action->parent()->inherits("KHamburgerMenuPrivate") &&
                 window->findChild<QMenu *>(QStringLiteral("DolphinOverflowMenu"))) {
                 connect(menu, &QMenu::aboutToShow, menu, [menu, action] {

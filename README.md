@@ -2,15 +2,15 @@
   <strong>English</strong> &nbsp;·&nbsp; <a href="README.fr.md" lang="fr">Français</a>
 </p>
 
-<h1 align="center"><img src="docs/2.6/banner.svg" width="100%" alt="Dolphin Design 2.6.0 for KDE Plasma on Linux"></h1>
+<h1 align="center"><img src="docs/2.6.1/banner.svg" width="100%" alt="Dolphin Design 2.6.1 for KDE Plasma on Linux"></h1>
 
 <p align="center">
   <strong>Four themes for Dolphin, the KDE file manager.</strong><br>
-  Preview a theme, save your setup and switch back to native Dolphin from one window.
+  Install a theme, choose when to update and restore a backup from one window.
 </p>
 
 <p align="center">
-  <a href="https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.6.0"><strong>Download 2.6.0</strong></a> &nbsp;·&nbsp;
+  <a href="https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.6.1"><strong>Release 2.6.1</strong></a> &nbsp;·&nbsp;
   <a href="#quick-start">Quick start</a> &nbsp;·&nbsp;
   <a href="#the-manager">Manager</a> &nbsp;·&nbsp;
   <a href="#themes">Themes</a> &nbsp;·&nbsp;
@@ -18,32 +18,56 @@
   <a href="#recovery">Recovery</a>
 </p>
 
-![Dolphin Design Home with the Explorer 11 preview, four theme choices and a local restore point](docs/2.6/manager-en.png)
+![Dolphin Design Home with the Explorer 11 preview, four theme choices and a local restore point](docs/2.6.1/manager-en.png)
 
 <p align="center"><sub>Home · Explorer 11 active · Screenshots use a demo profile with sample folders, drives and backups.</sub></p>
 
 ## Quick start
 
-Use a regular account in **KDE Plasma 6** with your distribution’s native Dolphin, Python 3.11 or later and Qt 6 Widgets. The manager checks the session, architecture, libraries and Dolphin release series before installing. Flatpak and Snap builds of Dolphin are unsupported.
+**[Download the signed installer · Fedora 45 · x86_64](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.6.1/dolphin-design-2.6.1-fedora45-x86_64.run)** &nbsp;·&nbsp; [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.6.1/dolphin-design-2.6.1-fedora45-x86_64.run.sig) &nbsp;·&nbsp; [Public key](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.6.1/release.pub) &nbsp;·&nbsp; [All 2.6.1 downloads](https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.6.1)
 
-| Choose a download | What to do |
-| --- | --- |
-| [Fedora 45 kit · x86_64](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.6.0/dolphin-design-2.6.0-fedora45-x86_64.tar.gz) | Built and tested on Fedora Kinoite 45 with Dolphin 26.12. Extract it and open the manager. |
-| [Source archive · local build](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.6.0/dolphin-design-2.6.0-source.tar.gz) | For another architecture, Dolphin series or library combination, [build locally](#build-from-source). |
-| [SHA-256 checksums](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.6.0/SHA256SUMS) | Save the file next to the download and run `sha256sum --check --ignore-missing SHA256SUMS` before extracting. Check that the selected archive passes. |
+The `.run` file opens the manager directly. Installation applies to your account and runs without `sudo`. The kit was tested on Fedora Kinoite 45 with **KDE Plasma 6** and **native Dolphin 26.12**. It requires Qt 6 Widgets, OpenSSL 3+ and Python 3.11+ with `tarfile.data_filter`. Flatpak and Snap builds of Dolphin are unsupported.
 
 ### Install or update
 
-From the extracted kit, open **install.desktop** or run the following command without `sudo`.
+1. **Download and verify** the `.run` file. The instructions below explain how to check the signature before you run it.
+2. **Open the installer** from Dolphin. If needed, enable **Properties → Permissions → Is executable**. The manager checks your session, architecture, libraries and Dolphin release.
+3. **Finish file transfers** and close all Dolphin windows. KDE’s background file manager service can keep running.
+
+| First installation | Upgrading from an earlier version |
+| --- | --- |
+| On **Home**, select a theme and choose **Install**. Pick an update mode and confirm. | In the new manager, select **Updates → Local kit → Apply**. The manager preserves your settings and backs up the current design if its files are intact. |
+
+Reopen Dolphin from the KDE application menu. Launch **Dolphin Design** to switch themes, change the update schedule or [restore a backup](#recovery).
+
+<details>
+<summary><strong>Verify the signature and launch the manager from a terminal</strong></summary>
+
+Save [the installer](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.6.1/dolphin-design-2.6.1-fedora45-x86_64.run), [its signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.6.1/dolphin-design-2.6.1-fedora45-x86_64.run.sig) and [the public key](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.6.1/release.pub) in one directory. Run this block from that directory. The first check compares the key fingerprint with the project fingerprint. The remaining commands verify the installer and its embedded kit before opening the manager.
 
 ```bash
-python3 installer.py gui
+kit=dolphin-design-2.6.1-fedora45-x86_64.run
+echo '367d786e962449360dbf53e4c7dfe44ee4dfef0ef9d4a14273987b5216c09fc5  release.pub' | sha256sum --check - &&
+openssl pkeyutl -verify -rawin -pubin -inkey release.pub -sigfile "$kit.sig" -in "$kit" &&
+chmod +x "$kit" && "./$kit" --check && "./$kit"
 ```
 
-1. **Check compatibility.** Open **Maintenance → Analyze**. If the modules do not match, build the sources on the target system. The manager can suggest packages but never installs system dependencies.
-2. **Finish file transfers** and close Dolphin windows. KDE’s background file manager service can stay running.
-3. **First install** — Choose a theme on **Home** and click **Install**. **Upgrading** — Open the new kit and choose **Updates → Local kit → Apply**. An intact previous design gets a restore point.
-4. Launch Dolphin from the KDE applications menu. Look for **Dolphin Design** in the same menu to change the theme or restore a backup.
+Stop if verification fails. To verify either archive, use the same OpenSSL command with the archive name and its matching signature.
+
+</details>
+
+<details>
+<summary><strong>Other distributions, source code and extractable kit</strong></summary>
+
+| File | When to use it |
+| --- | --- |
+| [2.6.1 source code](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.6.1/dolphin-design-2.6.1-source.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.6.1/dolphin-design-2.6.1-source.tar.gz.sig) | For another distribution, architecture or Dolphin series, [build locally](#build-from-source). |
+| [Fedora 45 archive](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.6.1/dolphin-design-2.6.1-fedora45-x86_64.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.6.1/dolphin-design-2.6.1-fedora45-x86_64.tar.gz.sig) | To inspect the files or use the terminal, extract the verified kit and run `python3 installer.py gui`. |
+| [SHA-256 checksums](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.6.1/SHA256SUMS) | Save the file next to the downloads and run `sha256sum --check --ignore-missing SHA256SUMS`. Check that the output includes the expected file. |
+
+The commands below run from the extracted kit or source directory.
+
+</details>
 
 <details>
 <summary><strong>Try a temporary profile before installing</strong></summary>
@@ -64,9 +88,11 @@ This opens **This PC** and **Documents** in Explorer 11. Run `python3 preview.py
 
 ```bash
 python3 installer.py diagnose
-python3 installer.py install
+python3 installer.py install --updates manual
 python3 installer.py check
 ```
+
+Use `--updates notify --frequency daily` for daily notifications or `--updates auto --frequency weekly` for weekly automatic installations. Use `python3 installer.py preferences --updates manual` to stop scheduled checks.
 
 On first installation, pass `--theme graphite`, `--theme slate`, `--theme porcelain` or `--theme explorer` to `install`. The installer adds a per-user launcher, menu entry, palette and icons. It keeps your startup folder, tab restoration and close confirmation settings.
 
@@ -78,10 +104,23 @@ Press <kbd>Alt</kbd> + <kbd>1</kbd> for **Home**. Select a theme to preview it, 
 
 | Updates · Alt + 2 | Backups · Alt + 3 | Maintenance · Alt + 4 |
 | :---: | :---: | :---: |
-| [![Stable and beta channels with English release notes](docs/2.6/updates-en.png)](docs/2.6/updates-en.png) | [![Two local backups with the Studio copy pinned](docs/2.6/backups-en.png)](docs/2.6/backups-en.png) | [![Installation checks, repair and return to native Dolphin](docs/2.6/maintenance-en.png)](docs/2.6/maintenance-en.png) |
-| Check GitHub on demand. Read release notes in English or French. | Name a copy and pin it to keep it outside the retention limit. | Check the modules, preview a local diagnostic report or repair the design. |
+| [![Manual updates on the stable channel with English release notes](docs/2.6.1/updates-en.png)](docs/2.6.1/updates-en.png) | [![Two local backups with the Studio copy pinned](docs/2.6.1/backups-en.png)](docs/2.6.1/backups-en.png) | [![Installation checks, repair and return to native Dolphin](docs/2.6.1/maintenance-en.png)](docs/2.6.1/maintenance-en.png) |
+| Choose an update mode and read release notes in English or French. | Name a copy and pin it to keep it outside the retention limit. | Check the modules, preview a local diagnostic report or repair the design. |
 
-**Updates only run when requested.** Choose stable or beta and select **Check now**. The manager verifies the confirmed GitHub asset’s size, SHA-256 digest and archive layout. If no matching kit is available, use the source archive. Installation, updates and restoring a version require a confirmed Plasma 6 session.
+### Choose how to update in 2.6.1
+
+During installation or in **Updates → Preferences**, select a stable or beta channel and an update mode.
+
+| Manual · default | Check and notify | Install automatically |
+| :---: | :---: | :---: |
+| [![Manual installation on the stable channel](docs/2.6.1/install-en.png)](docs/2.6.1/install-en.png) | [![Daily notifications in Plasma](docs/2.6.1/notify-en.png)](docs/2.6.1/notify-en.png) | [![Weekly automatic installation](docs/2.6.1/auto-en.png)](docs/2.6.1/auto-en.png) |
+| No background task. Select **Check now** to contact GitHub. | Plasma notifies you when a release is available. You choose when to install it. | The manager waits for Dolphin to close, verifies the kit, backs up the design and installs the update. |
+
+Both scheduled modes support **daily** and **weekly** checks and require `notify-send` or KDialog. The first check runs shortly after you opt in or log into Plasma. A failed check may retry after one hour. If you are signed out, the next check waits until you sign in. Switching to manual removes the autostart entry. Restoring a backup or uninstalling the design resets updates to manual.
+
+If the startup test fails, the manager restores the previous installation. It checks the kit size, SHA-256 digest, Ed25519 signature and archive layout. Installation from GitHub requires OpenSSL 3+ and a Python version with `tarfile.data_filter`. If a matching signed kit is unavailable, you can still read release notes and build from source.
+
+Right-clicking the folder background now opens a menu without the color strip. Use **View → Folder color** or right-click a folder icon if the KDE plugin is enabled.
 
 ## Themes
 
@@ -145,7 +184,7 @@ The script compiles the Qt manager and both modules, runs CTest and stages a loc
 
 Use `./build.sh -DDOLPHIN_SDK_ROOT=/path/to/sdk/usr` for extracted development files. Repeat the tests with `ctest --test-dir build --output-on-failure`.
 
-**Local validation** — 15 CTest suites passed, including 58 Python tests, on Fedora Kinoite 45, x86_64, Plasma 6 and native Dolphin 26.12. Other distribution names were simulated in detection tests. Each configuration requires a local compatibility check.
+**Local validation** — 15 CTest suites passed, including 67 Python tests, on Fedora Kinoite 45, x86_64, Plasma 6 and native Dolphin 26.12. Other distribution names were simulated in detection tests. Each configuration requires a local compatibility check.
 
 </details>
 
@@ -195,6 +234,7 @@ A shared JSON preset contains display choices and feature switches. It excludes 
 
 | Location | Content |
 | --- | --- |
+| `~/.config/autostart/dolphin-design-updates.desktop` | Only present when scheduled checks are enabled. |
 | `~/.config/dolphin-design.json` | Design preferences. |
 | `~/.config/dolphin-folder-colors.json` | Local paths and colors. Moving a folder can break the association. |
 | `~/.config/dolphin-{favorites,drives,sections}.ini` | Favorites, drive preferences and sidebar sections in separate files. |

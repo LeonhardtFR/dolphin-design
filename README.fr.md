@@ -2,15 +2,15 @@
   <a href="README.md" lang="en">English</a> &nbsp;·&nbsp; <strong>Français</strong>
 </p>
 
-<h1 align="center"><img src="docs/2.6/banner.svg" width="100%" alt="Dolphin Design 2.6.0 pour KDE Plasma sous Linux"></h1>
+<h1 align="center"><img src="docs/2.6.1/banner.svg" width="100%" alt="Dolphin Design 2.6.1 pour KDE Plasma sous Linux"></h1>
 
 <p align="center">
   <strong>Quatre thèmes pour Dolphin, le gestionnaire de fichiers de KDE.</strong><br>
-  Prévisualisez un thème, sauvegardez vos réglages et retrouvez Dolphin natif depuis une seule fenêtre.
+  Installez un thème, choisissez vos mises à jour et restaurez une sauvegarde depuis le gestionnaire.
 </p>
 
 <p align="center">
-  <a href="https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.6.0"><strong>Télécharger la V2.6.0</strong></a> &nbsp;·&nbsp;
+  <a href="https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.6.1"><strong>Version 2.6.1</strong></a> &nbsp;·&nbsp;
   <a href="#premiers-pas">Premiers pas</a> &nbsp;·&nbsp;
   <a href="#le-gestionnaire">Gestionnaire</a> &nbsp;·&nbsp;
   <a href="#thèmes">Thèmes</a> &nbsp;·&nbsp;
@@ -18,32 +18,56 @@
   <a href="#restauration">Restauration</a>
 </p>
 
-![Accueil de Dolphin Design avec l’aperçu d’Explorateur 11, les quatre thèmes et un point de restauration local](docs/2.6/manager-fr.png)
+![Accueil de Dolphin Design avec l’aperçu d’Explorateur 11, les quatre thèmes et un point de restauration local](docs/2.6.1/manager-fr.png)
 
 <p align="center"><sub>Accueil · Explorateur 11 actif · Les captures utilisent un profil de démonstration avec des dossiers, lecteurs et sauvegardes fictifs.</sub></p>
 
 ## Premiers pas
 
-Utilisez votre compte habituel sous **KDE Plasma 6**, avec le Dolphin natif de votre distribution, Python 3.11 ou supérieur et Qt 6 Widgets. Le gestionnaire vérifie la session, l’architecture, les bibliothèques et la série de Dolphin avant l’installation. Les versions Flatpak et Snap de Dolphin ne sont pas prises en charge.
+**[Télécharger l’installateur signé · Fedora 45 · x86_64](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.6.1/dolphin-design-2.6.1-fedora45-x86_64.run)** &nbsp;·&nbsp; [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.6.1/dolphin-design-2.6.1-fedora45-x86_64.run.sig) &nbsp;·&nbsp; [Clé publique](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.6.1/release.pub) &nbsp;·&nbsp; [Tous les fichiers de la V2.6.1](https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.6.1)
 
-| Téléchargement | Utilisation |
-| --- | --- |
-| [Kit Fedora 45 · x86_64](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.6.0/dolphin-design-2.6.0-fedora45-x86_64.tar.gz) | Compilé et testé sous Fedora Kinoite 45 avec Dolphin 26.12. Extrayez l’archive et ouvrez le gestionnaire. |
-| [Code source · compilation locale](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.6.0/dolphin-design-2.6.0-source.tar.gz) | Pour une autre architecture, série de Dolphin ou combinaison de bibliothèques, [compilez sur votre machine](#compilation). |
-| [Empreintes SHA-256](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.6.0/SHA256SUMS) | Enregistrez le fichier à côté de l’archive et lancez `sha256sum --check --ignore-missing SHA256SUMS` avant l’extraction. Vérifiez que le contrôle réussit pour votre archive. |
+Le fichier `.run` ouvre directement le gestionnaire. L’installation concerne votre compte et ne demande pas `sudo`. Le kit est testé sur Fedora Kinoite 45 avec **KDE Plasma 6** et **Dolphin natif 26.12**. Il nécessite Qt 6 Widgets, OpenSSL 3 ou supérieur et Python 3.11 ou supérieur avec `tarfile.data_filter`. Les éditions Flatpak et Snap de Dolphin ne sont pas prises en charge.
 
 ### Installer ou mettre à jour
 
-Dans le dossier du kit extrait, ouvrez **install.desktop** ou exécutez la commande suivante sans `sudo`.
+1. **Téléchargez et vérifiez** le fichier `.run`. La procédure ci-dessous permet de vérifier sa signature avant de le lancer.
+2. **Ouvrez l’installateur** depuis Dolphin. Au besoin, activez **Propriétés → Droits d’accès → Est exécutable**. Le gestionnaire contrôle la session, l’architecture, les bibliothèques et la version de Dolphin.
+3. **Terminez vos transferts** et fermez les fenêtres de Dolphin. Le service de fichiers de KDE peut rester actif.
+
+| Première installation | Depuis une version précédente |
+| --- | --- |
+| Dans **Accueil**, choisissez un thème, puis **Installer**. Sélectionnez votre mode de mise à jour et confirmez. | Dans le nouveau gestionnaire, choisissez **Mises à jour → Kit local → Appliquer**. Le gestionnaire conserve vos réglages et sauvegarde le design actuel si ses fichiers sont intacts. |
+
+Relancez Dolphin depuis le menu des applications KDE. Ouvrez **Dolphin Design** pour changer de thème, modifier la fréquence des mises à jour ou [restaurer une sauvegarde](#restauration).
+
+<details>
+<summary><strong>Vérifier la signature et ouvrir le gestionnaire depuis un terminal</strong></summary>
+
+Enregistrez [l’installateur](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.6.1/dolphin-design-2.6.1-fedora45-x86_64.run), [sa signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.6.1/dolphin-design-2.6.1-fedora45-x86_64.run.sig) et [la clé publique](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.6.1/release.pub) dans le même dossier. Depuis ce dossier, exécutez le bloc suivant. La première commande compare l’empreinte de la clé à celle du projet. Les suivantes vérifient la signature du fichier puis celle du kit intégré avant d’ouvrir le gestionnaire.
 
 ```bash
-python3 installer.py gui
+kit=dolphin-design-2.6.1-fedora45-x86_64.run
+echo '367d786e962449360dbf53e4c7dfe44ee4dfef0ef9d4a14273987b5216c09fc5  release.pub' | sha256sum --check - &&
+openssl pkeyutl -verify -rawin -pubin -inkey release.pub -sigfile "$kit.sig" -in "$kit" &&
+chmod +x "$kit" && "./$kit" --check && "./$kit"
 ```
 
-1. **Vérifiez la compatibilité** dans **Maintenance → Analyser**. Si les modules ne conviennent pas, compilez les sources sur la machine cible. Le gestionnaire peut suggérer des paquets. Il n’installe aucune dépendance système.
-2. **Terminez les transferts** et fermez les fenêtres de Dolphin. Le service de fichiers de KDE peut rester actif en arrière-plan.
-3. **Première installation** — Choisissez un thème dans **Accueil**, puis cliquez sur **Installer**. **Mise à jour** — Ouvrez le nouveau kit et choisissez **Mises à jour → Kit local → Appliquer**. Le gestionnaire crée un point de restauration si le design précédent est intact.
-4. Lancez Dolphin depuis le menu des applications KDE. Vous y trouverez aussi **Dolphin Design** pour changer de thème ou restaurer une sauvegarde.
+Si une vérification échoue, interrompez l’installation. Pour vérifier l’archive ou les sources, adaptez le nom du fichier et utilisez la signature correspondante avec la même commande OpenSSL.
+
+</details>
+
+<details>
+<summary><strong>Autres distributions, sources et archive à extraire</strong></summary>
+
+| Fichier | Utilisation |
+| --- | --- |
+| [Sources V2.6.1](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.6.1/dolphin-design-2.6.1-source.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.6.1/dolphin-design-2.6.1-source.tar.gz.sig) | Pour une autre distribution, architecture ou série de Dolphin, [compilez localement](#compilation). |
+| [Archive Fedora 45](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.6.1/dolphin-design-2.6.1-fedora45-x86_64.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.6.1/dolphin-design-2.6.1-fedora45-x86_64.tar.gz.sig) | Pour examiner les fichiers ou utiliser le terminal, extrayez le kit vérifié puis lancez `python3 installer.py gui`. |
+| [Empreintes SHA-256](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.6.1/SHA256SUMS) | Enregistrez ce fichier à côté des téléchargements et lancez `sha256sum --check --ignore-missing SHA256SUMS`. Vérifiez que le fichier attendu est bien contrôlé. |
+
+Les commandes qui suivent utilisent le dossier extrait du kit ou des sources.
+
+</details>
 
 <details>
 <summary><strong>Essayer avec un profil temporaire avant installation</strong></summary>
@@ -64,9 +88,11 @@ La démonstration ouvre **Ce PC** et **Documents** dans le thème Explorateur 11
 
 ```bash
 python3 installer.py diagnose
-python3 installer.py install
+python3 installer.py install --updates manual
 python3 installer.py check
 ```
+
+Utilisez `--updates notify --frequency daily` pour les notifications quotidiennes ou `--updates auto --frequency weekly` pour l’installation automatique hebdomadaire. La commande `python3 installer.py preferences --updates manual` arrête les vérifications planifiées.
 
 Lors de la première installation, ajoutez `--theme graphite`, `--theme slate`, `--theme porcelain` ou `--theme explorer` à la commande `install`. Le gestionnaire ajoute un lanceur, un raccourci, la palette et les icônes pour votre compte. Il conserve votre dossier de départ, la restauration des onglets et la confirmation de fermeture.
 
@@ -78,10 +104,23 @@ Utilisez <kbd>Alt</kbd> + <kbd>1</kbd> pour revenir à **Accueil**. Sélectionne
 
 | Mises à jour · Alt + 2 | Sauvegardes · Alt + 3 | Maintenance · Alt + 4 |
 | :---: | :---: | :---: |
-| [![Canaux stable et bêta avec les nouveautés en français](docs/2.6/updates-fr.png)](docs/2.6/updates-fr.png) | [![Deux sauvegardes locales dont la copie Atelier épinglée](docs/2.6/backups-fr.png)](docs/2.6/backups-fr.png) | [![Analyse, réparation et retour à Dolphin natif](docs/2.6/maintenance-fr.png)](docs/2.6/maintenance-fr.png) |
-| Consultez GitHub à la demande et lisez les nouveautés en français ou en anglais. | Nommez une copie et épinglez-la pour la conserver au-delà de la limite choisie. | Analysez les modules, consultez le rapport local ou réparez le design. |
+| [![Mode manuel et canal stable avec les nouveautés en français](docs/2.6.1/updates-fr.png)](docs/2.6.1/updates-fr.png) | [![Deux sauvegardes locales dont la copie Atelier épinglée](docs/2.6.1/backups-fr.png)](docs/2.6.1/backups-fr.png) | [![Analyse, réparation et retour à Dolphin natif](docs/2.6.1/maintenance-fr.png)](docs/2.6.1/maintenance-fr.png) |
+| Choisissez un mode de mise à jour et lisez les nouveautés en français ou en anglais. | Nommez une copie et épinglez-la pour la conserver au-delà de la limite choisie. | Analysez les modules, consultez le rapport local ou réparez le design. |
 
-**Les mises à jour se font à votre demande.** Choisissez le canal stable ou bêta, puis **Vérifier**. Le gestionnaire contrôle la taille, l’empreinte SHA-256 et la structure de l’archive GitHub confirmée. Si aucun kit compatible n’est proposé, utilisez le code source. L’installation, la mise à jour et la restauration d’une version nécessitent une session Plasma 6 confirmée.
+### Choisir les mises à jour en V2.6.1
+
+À l’installation ou dans **Mises à jour → Préférences**, choisissez le canal stable ou bêta et un mode.
+
+| Manuel · par défaut | Vérifier et me prévenir | Installer automatiquement |
+| :---: | :---: | :---: |
+| [![Installation manuelle sur le canal stable](docs/2.6.1/install-fr.png)](docs/2.6.1/install-fr.png) | [![Notification quotidienne dans Plasma](docs/2.6.1/notify-fr.png)](docs/2.6.1/notify-fr.png) | [![Installation automatique hebdomadaire](docs/2.6.1/auto-fr.png)](docs/2.6.1/auto-fr.png) |
+| Aucune tâche en arrière-plan. Cliquez sur **Vérifier** pour consulter GitHub. | Plasma vous prévient dès qu’une version est disponible. Vous choisissez quand l’installer. | Le gestionnaire attend la fermeture de Dolphin, vérifie le kit, sauvegarde le design et installe la mise à jour. |
+
+Les deux derniers modes proposent une vérification **tous les jours** ou **toutes les semaines** et nécessitent `notify-send` ou KDialog. La première vérification a lieu peu après l’activation ou la connexion à Plasma. Une erreur peut déclencher une nouvelle tentative au bout d’une heure. Si la session est fermée, la prochaine vérification attend la reconnexion. Repasser en manuel supprime le démarrage automatique. Restaurer une sauvegarde ou désinstaller le design rétablit le mode manuel.
+
+Si le test de démarrage échoue, le gestionnaire rétablit la version précédente. Il vérifie la taille, l’empreinte SHA-256, la signature Ed25519 et le contenu du kit. Il faut OpenSSL 3 ou supérieur et un Python disposant de `tarfile.data_filter`. Si le kit signé manque pour votre système, les notes de version restent consultables. Vous pouvez alors compiler les sources.
+
+Un clic droit sur le fond d’un dossier ouvre un menu sans la rangée de couleurs. Pour changer la couleur, utilisez **Affichage → Couleur du dossier** ou le clic droit sur l’icône du dossier si le module KDE est actif.
 
 ## Thèmes
 
@@ -145,7 +184,7 @@ Le script compile le gestionnaire Qt et les deux modules, exécute CTest et pré
 
 Pour un SDK extrait, utilisez `./build.sh -DDOLPHIN_SDK_ROOT=/chemin/vers/sdk/usr`. Relancez les tests avec `ctest --test-dir build --output-on-failure`.
 
-**Validation locale** — 15 suites CTest réussies, dont 58 tests Python, sous Fedora Kinoite 45, x86_64, Plasma 6 et Dolphin natif 26.12. Les autres distributions sont couvertes par des simulations de détection. La compatibilité de chaque combinaison nécessite un test local.
+**Validation locale** — 15 suites CTest réussies, dont 67 tests Python, sous Fedora Kinoite 45, x86_64, Plasma 6 et Dolphin natif 26.12. Les autres distributions sont couvertes par des simulations de détection. La compatibilité de chaque combinaison nécessite un test local.
 
 </details>
 
@@ -195,6 +234,7 @@ Un profil JSON exporté contient les choix d’affichage et les options activée
 
 | Emplacement | Contenu |
 | --- | --- |
+| `~/.config/autostart/dolphin-design-updates.desktop` | Présent uniquement si les vérifications planifiées sont activées. |
 | `~/.config/dolphin-design.json` | Préférences du design. |
 | `~/.config/dolphin-folder-colors.json` | Chemins locaux et couleurs. Déplacer un dossier peut rompre l’association. |
 | `~/.config/dolphin-{favorites,drives,sections}.ini` | Fichiers distincts pour les favoris, les lecteurs et les sections de la barre latérale. |

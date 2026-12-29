@@ -1,4 +1,4 @@
-"""Opt-in GitHub releases. No background requests, credentials or profile data."""
+"""GitHub release discovery and verification with a project Ed25519 public key."""
 import json
 from pathlib import Path, PurePosixPath
 import platform
@@ -85,7 +85,10 @@ def latest(rows, channel, current):
             digest = asset.get("digest") or ""
             if (asset["name"] == name and asset.get("browser_download_url") == url
                     and re.fullmatch("sha256:[0-9a-f]{64}", digest) and 0 < asset["size"] <= MAX_BYTES):
-                return dict(result, digest=digest[7:], size=asset["size"], download=url)
+                signature = url + ".sig"
+                if any(a.get("name") == name + ".sig" and a.get("browser_download_url") == signature
+                       and a.get("size") == 64 for a in row.get("assets", [])):
+                    return dict(result, digest=digest[7:], size=asset["size"], download=url, signature=signature)
     return result
 
 
@@ -122,9 +125,26 @@ def unpack(archive, target, version):
     return script
 
 
-def update(i, channel, current, expected):
+def verify_signature(archive, signature):
+    key = Path(__file__).with_name("release.pub")
+    if len(signature) != 64 or not key.is_file() or key.is_symlink():
+        raise ValueError(t("Missing signature or public key.", "Signature ou clé publique manquante."))
+    sig = archive.with_suffix(".sig")
+    sig.write_bytes(signature)
+    verify = ["openssl", "pkeyutl", "-verify", "-rawin", "-pubin", "-inkey", str(key),
+              "-sigfile", str(sig), "-in", str(archive)]
+    try:
+        subprocess.run(verify, capture_output=True, timeout=30, check=True)
+    except FileNotFoundError as e:
+        raise RuntimeError(t("OpenSSL 3 or later is required.", "OpenSSL 3 ou supérieur est requis.")) from e
+    except subprocess.CalledProcessError as e:
+        raise ValueError(t("Invalid release signature.", "Signature de la version non valide.")) from e
+
+
+def update(i, channel, current, expected, *, scheduled=False):
     info = query(channel, current)
-    if not expected or info.get("digest") != expected:
+    if (not expected or info.get("digest") != expected or not info.get("signature")
+            or (scheduled and rank(info["version"]) <= rank(current))):
         raise ValueError(t("Release changed. Check for updates again.", "Publication modifiée. Relance la vérification."))
     i.step(12, "Downloading the verified release", "Téléchargement de la version")
     with tempfile.TemporaryDirectory(prefix="dolphin-release-") as tmp:
@@ -132,11 +152,15 @@ def update(i, channel, current, expected):
         archive.write_bytes(fetch(info["download"], info["size"]))
         if runtime.digest(archive) != expected or archive.stat().st_size != info["size"]:
             raise ValueError(t("Damaged archive. Nothing installed.", "Archive endommagée. Aucune installation."))
+        verify_signature(archive, fetch(info["signature"], 64))
         i.step(24, "Checking the archive", "Vérification de l’archive")
         try:
             script = unpack(archive, Path(tmp), info["version"])
         except (tarfile.TarError, EOFError) as error:
             raise ValueError(t("Invalid kit.", "Archive non valide.")) from error
         # The new installer owns its own lock, preflight, journal and automatic rollback.
-        result = subprocess.run([sys.executable, "-B", script, "install"], cwd=script.parent)
+        command = [sys.executable, "-B", script, "install"]
+        if scheduled:
+            command += ["--scheduled-from", current, "--channel", channel]
+        result = subprocess.run(command, cwd=script.parent)
         return result.returncode

@@ -32,6 +32,22 @@ QPushButton *button(const QString &title, const char *style, const QString &id)
     return w;
 }
 
+// Keep the indicator legible across native Qt styles and all four palettes.
+class Choice final : public QComboBox {
+public:
+    using QComboBox::QComboBox;
+protected:
+    void paintEvent(QPaintEvent *event) override
+    {
+        QComboBox::paintEvent(event);
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(QPen(palette().color(QPalette::WindowText),1.5,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+        const int x=isRightToLeft()?16:width()-16, y=height()/2;
+        p.drawPolyline(QPolygon{QPoint(x-4,y-2),QPoint(x,y+2),QPoint(x+4,y-2)});
+    }
+};
+
 void clearBox(QBoxLayout *box)
 {
     while (auto *item = box->takeAt(0)) {
@@ -359,7 +375,7 @@ class Manager final : public QWidget {
         logo->setPixmap(QIcon(asset("manager-icon.svg")).pixmap(34,28));
         h->addWidget(logo);
         h->addWidget(text("Dolphin Design","strong"));
-        if (side->width()>=210) h->addWidget(text("2.6","tag"));
+        if (side->width()>=210) h->addWidget(text("2.6.1","tag"));
         h->addStretch();
         rail->addWidget(brand);
         rail->addSpacing(17);
@@ -429,39 +445,110 @@ class Manager final : public QWidget {
     }
     void savePrefs(const QString &key, const QString &value)
     {
-        if (key=="channel") release={};
         run({"preferences","--"+key,value});
     }
-    void preferences()
+    QStringList updateModes() const
+    {
+        return {t("Manual","Manuel"),t("Check and notify","Vérifier et me prévenir"),
+                t("Install automatically","Installer automatiquement")};
+    }
+    int updateMode() const
+    {
+        const auto mode=prefs()["updates"].toString();
+        return mode=="auto"?2:mode=="notify"?1:0;
+    }
+    void preferences(bool installing=false)
     {
         QDialog d(this);
-        d.setWindowTitle(t("Preferences","Préférences"));
-        auto *box=column(&d,24,16);
-        box->addWidget(text(t("Manager preferences","Préférences du gestionnaire"),"section"));
-        auto *follow=new QCheckBox(t("Match the Dolphin theme","Suivre le thème de Dolphin"));
-        auto *reduce=new QCheckBox(t("Reduce animations","Réduire les animations"));
-        follow->setChecked(prefs()["follow"].toBool(true));
-        reduce->setChecked(prefs()["reduced"].toBool());
-        box->addWidget(follow);
-        box->addWidget(reduce);
-        auto *channel=new QComboBox;
+        d.setMinimumWidth(490);
+        const auto title=installing?(installed()?t("Apply local kit","Appliquer le kit local"):
+            t("Install Dolphin Design","Installer Dolphin Design")):t("Preferences","Préférences");
+        d.setWindowTitle(title);
+        auto *box=column(&d,24,14);
+        if (installing) {
+            box->addWidget(text("Dolphin Design "+field("version")+"  ·  "+field("distribution"),"section"));
+            box->addWidget(text(installed()?t("Your settings will be kept. A restore point is created before upgrading.",
+                                  "Tes réglages seront conservés. Une sauvegarde sera créée avant la mise à jour."):
+                name(theme)+t(" · This account only. Native settings will be saved.",
+                               " · Uniquement pour ce compte. Les réglages natifs seront conservés."),"body",true));
+        }
+        box->addWidget(text(t("Updates","Mises à jour"),"section"));
+        auto *mode=new Choice;
+        mode->addItems(updateModes());
+        mode->setCurrentIndex(updateMode());
+        auto *when=new Choice;
+        when->addItems({t("Daily","Tous les jours"),t("Weekly","Toutes les semaines")});
+        when->setCurrentIndex(prefs()["frequency"].toString()=="daily"?0:1);
+        auto *channel=new Choice;
         channel->addItems({"Stable",t("Beta","Bêta")});
         channel->setCurrentIndex(beta()?1:0);
-        auto *keep=new QComboBox;
+        auto *form=new QFormLayout;
+        form->setSpacing(10);
+        form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        form->addRow(t("&Mode","&Mode"),mode);
+        form->addRow(t("&Frequency","&Fréquence"),when);
+        form->addRow(t("&Channel","&Canal"),channel);
+        box->addLayout(form);
+        auto *note=text("","notes",true);
+        note->setMinimumHeight(78);
+        box->addWidget(note);
+        auto explain=[=,this]{
+            int n=mode->currentIndex();
+            form->setRowVisible(when,n!=0);
+            auto message=n==0?t("No background checks. Use Check now in Updates whenever you want.",
+                 "Aucune vérification en arrière-plan. Utilise le bouton Vérifier dans Mises à jour quand tu veux."):
+                n==1?t("Check GitHub from Plasma and notify you of new versions. You decide when to install.",
+                 "Plasma vérifie les versions sur GitHub et te prévient. Tu choisis quand les installer."):
+                 t("Signed GitHub kits only. Wait for Dolphin to close, then back up and install.",
+                 "Uniquement les kits signés sur GitHub. Après fermeture de Dolphin, le gestionnaire sauvegarde puis installe.");
+            if (channel->currentIndex()) message+=t(" Beta releases may be unstable."," Les versions bêta peuvent être instables.");
+            note->setText(message);
+            if (note->isVisible()) note->window()->adjustSize();
+        };
+        connect(mode,&QComboBox::currentIndexChanged,&d,explain);
+        connect(channel,&QComboBox::currentIndexChanged,&d,explain);
+        explain();
+        auto *follow=new QCheckBox(t("Match the Dolphin theme","Suivre le thème de Dolphin"),&d);
+        auto *reduce=new QCheckBox(t("Reduce animations","Réduire les animations"),&d);
+        auto *keep=new Choice(&d);
+        follow->setChecked(prefs()["follow"].toBool(true));
+        reduce->setChecked(prefs()["reduced"].toBool());
         keep->addItems({"1","3","5"});
         keep->setCurrentText(QString::number(prefs()["retention"].toInt(3)));
-        auto *form=new QFormLayout;
-        form->addRow(t("Release channel","Canal de mise à jour"),channel);
-        form->addRow(t("Unpinned backups","Copies non épinglées"),keep);
-        box->addLayout(form);
-        auto *buttons=new QDialogButtonBox(QDialogButtonBox::Save|QDialogButtonBox::Cancel);
+        if (!installing) {
+            auto *manager=new QFormLayout;
+            manager->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+            manager->addRow(t("Unpinned backups","Copies non épinglées"),keep);
+            manager->addRow(follow,reduce);
+            box->addLayout(manager);
+        } else {
+            follow->hide();
+            reduce->hide();
+            keep->hide();
+        }
+        auto *buttons=new QDialogButtonBox;
+        buttons->addButton(t("Cancel","Annuler"),QDialogButtonBox::RejectRole);
+        auto *ok=buttons->addButton(installing?(installed()?t("Apply","Appliquer"):t("Install","Installer")):
+                                    t("Save","Enregistrer"),QDialogButtonBox::AcceptRole);
+        ok->setObjectName("primary");
+        ok->setDefault(true);
         box->addWidget(buttons);
         connect(buttons,&QDialogButtonBox::accepted,&d,&QDialog::accept);
         connect(buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
-        if (d.exec() && allowRetention(keep->currentText().toInt())) {
-            if (channel->currentIndex()!=int(beta())) release={};
-            run({"preferences","--follow",follow->isChecked()?"yes":"no","--reduced",reduce->isChecked()?"yes":"no",
-                 "--channel",channel->currentIndex()?"beta":"stable","--retention",keep->currentText()});
+        if (!d.exec() || (!installing && !allowRetention(keep->currentText().toInt()))) return;
+        if (channel->currentIndex() && mode->currentIndex()==2 && (!beta() || updateMode()!=2)
+            && !confirm(t("Automatic beta updates?","Mises à jour bêta automatiques ?"),
+                        t("Beta releases may be unstable.","Les versions bêta peuvent être instables."),t("Enable","Activer"))) return;
+        if (channel->currentIndex()!=int(beta())) release={};
+        QStringList args{installing?"install":"preferences","--updates",QStringList{"manual","notify","auto"}.at(mode->currentIndex()),
+                         "--channel",channel->currentIndex()?"beta":"stable","--frequency",when->currentIndex()?"weekly":"daily"};
+        if (installing) {
+            if (!installed()) args<<"--theme"<<theme;
+            act(args);
+        } else {
+            args<<"--follow"<<(follow->isChecked()?"yes":"no")<<"--reduced"<<(reduce->isChecked()?"yes":"no")
+                <<"--retention"<<keep->currentText();
+            run(args);
         }
     }
     void systemInfo()
@@ -577,25 +664,17 @@ class Manager final : public QWidget {
     }
     bool selected=false;
 
-    void install()
-    {
-        const QString title=installed()?t("Apply local kit","Appliquer le kit local"):t("Install Dolphin Design","Installer Dolphin Design");
-        if (confirm(title, "Dolphin Design "+field("version")+"\n"+field("distribution")+"\n\n"+
-                (installed()?t("Your settings will be kept. A restore point is created before upgrading.",
-                               "Tes réglages seront conservés. Une sauvegarde sera créée avant la mise à jour."):
-                 name(theme)+t(" · This account only. Native settings will be saved.",
-                               " · Uniquement pour ce compte. Les réglages natifs seront conservés.")),title))
-            act(installed()?QStringList{"install"}:QStringList{"install","--theme",theme});
-    }
+    void install() { preferences(true); }
 
     void updates()
     {
         header(t("Updates","Mises à jour"),"GitHub Releases  ·  LeonhardtFR/dolphin-design",
                control(t("Check now","Vérifier"),"primary","check",[this]{run({"releases"});},"refresh"));
-        auto *h=card(t("Update channel","Canal de mise à jour"),t("Only on confirmation","Installation sur confirmation uniquement"));
-        for (bool b:{false,true})
-            h->addWidget(control(b?t("Beta","Bêta"):"Stable",beta()==b?"selected":"normal",b?"beta":"stable",
-                         [this,b]{savePrefs("channel",b?"beta":"stable");}));
+        QString policy=updateModes().at(updateMode());
+        if (updateMode()) policy+="  ·  "+(prefs()["frequency"].toString()=="daily"?t("Daily","Tous les jours"):
+                                          t("Weekly","Toutes les semaines"));
+        auto *h=card(policy,beta()?t("Beta channel","Canal bêta"):t("Stable channel","Canal stable"));
+        h->addWidget(control(t("Preferences","Préférences"),"normal","policy",[this]{preferences();},"gear"));
         if (!blocked() && (localUpdate() || !installed())) {
             auto *local=card(t("Local kit","Kit local"),"Dolphin Design "+field("version"),"cube");
             local->addWidget(control(t("Apply","Appliquer"),"normal","local",[this]{install();}));
@@ -624,8 +703,8 @@ class Manager final : public QWidget {
         panel->addLayout(notes);
         QString body=release.value("notes").toString();
         if (!available)
-            body=english?QStringLiteral("•  Four themes and live previews in the manager.\n•  Named backups, pinning and version recovery.\n•  Local checks, repair and anonymous diagnostics."):
-                QStringLiteral("•  Quatre thèmes et aperçu dans le gestionnaire.\n•  Sauvegardes nommées, épinglage et restauration.\n•  Diagnostic local, réparation et rapport anonymisé.");
+            body=english?QStringLiteral("•  Manual, notification or automatic updates.\n•  Named backups, pinning and version recovery.\n•  Local checks, repair and anonymous diagnostics."):
+                QStringLiteral("•  Mises à jour manuelles, avec notification ou automatiques.\n•  Sauvegardes nommées, épinglage et restauration.\n•  Diagnostic local, réparation et rapport anonymisé.");
         else {
             auto re=QRegularExpression("(?ims)^#{1,4}\\s*"+QString(english?"(?:EN|English)":"(?:FR|Français)")+
                                        "\\s*\\n(.*?)(?=^#{1,4}\\s*(?:EN|English|FR|Français)\\s*$|\\z)");
@@ -1030,10 +1109,10 @@ public:
         });
         auto *help=new QShortcut(QKeySequence::HelpContents,this);
         connect(help,&QShortcut::activated,this,[this]{
-            info("Dolphin Design 2.6",t("Alt+1 to Alt+4 switch sections. Select a theme to preview it, then apply it. "
-                "Check for updates manually. Pin a backup to keep it outside automatic rotation.",
+            info("Dolphin Design 2.6.1",t("Alt+1 to Alt+4 switch sections. Select a theme to preview it, then apply it. "
+                "Choose an update mode in Preferences. Pin a backup to keep it outside automatic rotation.",
                 "Alt+1 à Alt+4 permettent de changer de section. Sélectionne un thème pour le prévisualiser puis applique-le. "
-                "Les mises à jour se vérifient sur demande. Épingle une copie pour la conserver sans limite de durée."));
+                "Choisis le mode de mise à jour dans Préférences. Épingle une copie pour la conserver sans limite de durée."));
         });
         resize(QSize(1110,665).boundedTo(screen()->availableGeometry().size()-QSize(48,85)));
         setMinimumSize(780,480);
@@ -1058,7 +1137,34 @@ int main(int argc, char **argv)
 {
     QApplication app(argc,argv);
     app.setApplicationName("Dolphin Design");
-    if (app.arguments().size()!=5) return 2;
+    const auto args=app.arguments();
+    if (args.size()==6 && args[1]=="--watch") {
+        app.setQuitOnLastWindowClosed(false);
+        QLockFile lock(args[5]+"/watch.lock");
+        lock.setStaleLockTime(0);
+        if (!lock.tryLock(0)) return 0;
+        QFileSystemWatcher files;
+        files.addPath(QFileInfo(args[4]).absolutePath());
+        QProcess check;
+        QTimer poll;
+        poll.setInterval(10*60*1000);
+        auto stop=[&]{
+            if (!QFileInfo::exists(args[4]) && check.state()==QProcess::NotRunning)
+                app.quit();
+        };
+        auto tick=[&]{
+            if (!QFileInfo::exists(args[4])) return stop();
+            if (check.state()==QProcess::NotRunning)
+                check.start(args[2],{"-B",args[3],"scheduled"});
+        };
+        QObject::connect(&files,&QFileSystemWatcher::directoryChanged,&app,stop);
+        QObject::connect(&check,&QProcess::finished,&app,stop);
+        QObject::connect(&poll,&QTimer::timeout,&app,tick);
+        QTimer::singleShot(30000,&app,tick);
+        poll.start();
+        return app.exec();
+    }
+    if (args.size()!=5) return 2;
     QTranslator qt;
     if (qt.load(QLocale(app.arguments()[3]),"qtbase","_",QLibraryInfo::path(QLibraryInfo::TranslationsPath)))
         app.installTranslator(&qt);

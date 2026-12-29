@@ -20,7 +20,7 @@ def locations(i):
 
 
 PREFS = ("design", "colors", "sections", "favorites", "drives")
-DEFAULTS = dict(retention=3, follow=True, reduced=False, channel="stable")
+DEFAULTS = dict(retention=3, follow=True, reduced=False, channel="stable", updates="manual", frequency="weekly")
 
 
 def settings(i):
@@ -34,6 +34,7 @@ def settings(i):
         if not isinstance(source, dict):
             return values
         for k, options in (("retention", (1, 3, 5)), ("channel", ("stable", "beta")),
+                           ("updates", ("manual", "notify", "auto")), ("frequency", ("daily", "weekly")),
                            ("follow", (True, False)), ("reduced", (True, False))):
             if type(source.get(k)) is type(options[0]) and source[k] in options:
                 values[k] = source[k]
@@ -54,8 +55,7 @@ def configure(i, args):
         v = getattr(args, k)
         if v is not None:
             values[k] = v == "yes" if k in ("follow", "reduced") else v
-    atomic(i, i.STATE / "manager.json", values)
-    prune(i)
+    i.schedule.configure(i, values)
 
 
 def palette(i):
@@ -210,12 +210,14 @@ def purge(i, token):
     snapshots = root(i)
     if (i.RECORD / "etat.json").exists():
         i.uninstall()
+    else:
+        i.schedule.disable(i)
     # Do not touch the user's dolphinrc, places, conflict archives or generic Dolphin data.
     for k in PREFS:
         f = locations(i)[k]
         if f.is_file() and not f.is_symlink():
             f.unlink()
-    for f in [*(i.TARGETS[k] for k in i.CONTROLS), i.STATE / "manager.json",
+    for f in [*(i.TARGETS[k] for k in i.CONTROLS), i.STATE / "manager.json", i.STATE / "update-state.json",
               i.STATE / "tabs.ini", runtime.CACHE]:
         if not f.is_dir():
             f.unlink(missing_ok=True)

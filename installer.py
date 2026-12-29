@@ -16,12 +16,12 @@ import tempfile
 
 sys.dont_write_bytecode = True
 from resources.module import runtime
-from resources import preflight, library, releases
+from resources import preflight, library, releases, schedule
 from resources.library import t
 
 app = sys.modules[__name__]
 
-VERSION = "2.6.0"
+VERSION = "2.6.1"
 THEMES = {"graphite": "DolphinGraphiteV3", "slate": "DolphinArdoise",
           "porcelain": "DolphinPorcelaine", "explorer": "DolphinExplorer11"}
 
@@ -165,6 +165,10 @@ def mode_targets():
     return {name: TARGETS[name] for name in ("config", "safe_mode")}
 
 
+def managed_targets(restoring=False):
+    return dict(library.locations(app) if restoring else TARGETS, **schedule.targets(app))
+
+
 def recover():
     if not JOURNAL.exists():
         return
@@ -173,9 +177,10 @@ def recover():
         previous = read_json(marker)
         if previous["destinations"] not in (
                 {key: str(path) for key, path in targets.items()}
-                for targets in (TARGETS, V21_TARGETS, V1_TARGETS, LEGACY_TARGETS, mode_targets(), library.locations(app))):
+                for targets in (TARGETS, V21_TARGETS, V1_TARGETS, LEGACY_TARGETS, mode_targets(), library.locations(app),
+                                schedule.targets(app), managed_targets(), managed_targets(True))):
             raise RuntimeError(tr("The same KDE profile is required to recover a previous transaction."))
-        for name, target in reversed(list(library.locations(app).items())):
+        for name, target in reversed(list(managed_targets(True).items())):
             if name not in previous["destinations"]:
                 continue
             snapshot = JOURNAL / name
@@ -320,7 +325,8 @@ def rollback():
     module = backup / "module"
     preflight.modules(binary, module, read_json(module / "compatibility.json"), report["dolphin"])
     snapshot("restore")
-    with transaction():
+    with transaction(managed_targets()):
+        schedule.disable(app)
         changed = [key for key in edited_files(record) if key in ASSETS]
         archive = archive_conflicts(changed)
         for key in ASSETS:
@@ -557,7 +563,10 @@ def snapshot(reason, label="", pinned=False):
         raise RuntimeError(t("Install the design first.", "Installe d’abord le design."))
 
 
-def install(theme=None, restore_id=None, repair=False):
+def install(theme=None, restore_id=None, repair=False, options=None):
+    scheduled = options and options.scheduled_from
+    if scheduled:
+        schedule.permit(app, scheduled, options.channel)
     step(30, "Checking compatibility and starting Dolphin in isolation",
          "Compatibilité et démarrage isolé de Dolphin")
     restored = None
@@ -581,11 +590,15 @@ def install(theme=None, restore_id=None, repair=False):
         if damaged and not repair and not restore_id:
             raise RuntimeError(tr("Restore missing or edited design files before upgrading."))
         if not damaged:
-            snapshot("restore" if restored else "repair" if repair else "upgrade")
+            key = snapshot("restore" if restored else "repair" if repair else "upgrade")
+            if key or scheduled:
+                library.checked(app, key)
     elif repair:
         raise RuntimeError(t("No installation found.", "Aucune installation détectée."))
     step(52, "Preparing the transaction", "Préparation de la transaction")
-    with transaction(library.locations(app) if restored else None), tempfile.TemporaryDirectory(prefix="installation-", dir=STATE) as temp:
+    if scheduled:
+        schedule.permit(app, scheduled, options.channel)
+    with transaction(managed_targets(bool(restored))), tempfile.TemporaryDirectory(prefix="installation-", dir=STATE) as temp:
         stage = Path(temp)
         saved = stage / "installation"
         if upgrading:
@@ -645,6 +658,14 @@ def install(theme=None, restore_id=None, repair=False):
             if any(signature(TARGETS[k]) != restored["files"][k] for k in ASSETS):
                 raise ValueError(tr("Could not verify the previous version."))
             library.restore_preferences(app, folder, restored)
+            schedule.disable(app)
+        elif not repair:
+            values = library.settings(app)
+            if options and not scheduled:
+                for key in ("channel", "updates", "frequency"):
+                    if getattr(options, key) is not None:
+                        values[key] = getattr(options, key)
+            schedule.configure(app, values)
         step(86, "Testing the installed design", "Test du design installé")
         paths = verify_installed(binary)
     runtime.remember(binary, TARGETS["module"], paths)
@@ -666,7 +687,8 @@ def uninstall():
     if not (RECORD / "etat.json").is_file():
         return tr("Dolphin Design is inactive in this profile.")
     previous = read_json(RECORD / "etat.json")
-    with transaction():
+    with transaction(managed_targets()):
+        schedule.disable(app)
         changed = edited_files(previous)
         archive = archive_conflicts(changed)
         for name in MANAGED_FILES:
@@ -779,11 +801,14 @@ def main():
                         choices=("gui", "remove-gui", "diagnose", "build", "install", "uninstall",
                                  "check", "safe", "enable", "rollback", "recover", "audit", "repair",
                                  "preferences", "backup", "pin", "unpin", "delete", "restore", "theme",
-                                 "releases", "update", "purge", "close-dolphin", "verify-backup"))
+                                 "watch", "scheduled", "releases", "update", "purge", "close-dolphin", "verify-backup"))
     parser.add_argument("--id")
     parser.add_argument("--name", default="")
     parser.add_argument("--pinned", action="store_true")
     parser.add_argument("--retention", type=int, choices=(1, 3, 5))
+    parser.add_argument("--updates", choices=("manual", "notify", "auto"))
+    parser.add_argument("--frequency", choices=("daily", "weekly"))
+    parser.add_argument("--scheduled-from", help=argparse.SUPPRESS)
     parser.add_argument("--channel", choices=("stable", "beta"))
     parser.add_argument("--follow", choices=("yes", "no"))
     parser.add_argument("--reduced", choices=("yes", "no"))
@@ -791,12 +816,22 @@ def main():
     parser.add_argument("--theme", choices=THEMES)
     args = parser.parse_args()
     action = args.action
+    if args.scheduled_from and (action != "install" or not args.channel or args.updates or args.frequency or args.theme):
+        parser.error("invalid scheduled installation")
+    if (args.updates or args.frequency) and action not in ("preferences", "install"):
+        parser.error("--updates and --frequency require install or preferences")
     if args.theme and action not in ("theme", "install"):
         parser.error("--theme requires install or theme")
     if os.geteuid() == 0:
         notify(tr("Run the installer as your regular user, without sudo."), error=True)
         return 1
     try:
+        if action in ("watch", "scheduled"):
+            os.environ["DOLPHIN_DESIGN_TERMINAL"] = "1"
+            if action == "watch":
+                return schedule.watch(app)
+            schedule.check(app)
+            return 0
         if action in ("gui", "remove-gui"):
             return manager(action == "remove-gui")
         if action in ("diagnose", "audit"):
@@ -843,7 +878,7 @@ def main():
             elif action in ("install", "restore", "repair"):
                 if action == "restore" and not args.id:
                     raise ValueError("Missing backup ID")
-                message = install(args.theme, args.id if action == "restore" else None, action == "repair")
+                message = install(args.theme, args.id if action == "restore" else None, action == "repair", args)
             elif action == "theme":
                 with transaction(mode_targets()):
                     library.set_palette(app, args.theme)
@@ -852,7 +887,8 @@ def main():
                 snapshot("manual", args.name, args.pinned)
                 message = t("Backup created.", "Sauvegarde créée.")
             elif action == "preferences":
-                library.configure(app, args)
+                with transaction(schedule.targets(app)):
+                    library.configure(app, args)
                 message = t("Preferences saved.", "Préférences enregistrées.")
             elif action == "verify-backup":
                 library.checked(app, args.id)
@@ -868,12 +904,17 @@ def main():
                 message = t("Manager and design data removed.", "Gestionnaire et données du design supprimés.")
             elif action == "uninstall":
                 message = uninstall()
-            if action in ("backup", "install", "repair", "restore", "rollback"):
+            if action in ("preferences", "backup", "install", "repair", "restore", "rollback"):
                 try:
                     library.prune(app)
                 except OSError:
                     message += "\n" + t("Older copies retained. Check permissions.",
                                         "Anciennes copies conservées. Vérifie les permissions.")
+        if action in ("install", "preferences", "enable") and not args.scheduled_from:
+            try:
+                schedule.start(app)
+            except OSError:
+                message += "\n" + t("Checks will start at next sign-in.", "Vérifications à la prochaine connexion.")
     except runtime.ERRORS as error:
         notify(str(error), error=True)
         return 1

@@ -30,10 +30,12 @@ class ReleaseTests(unittest.TestCase):
         name = "dolphin-design-2.6.1-linux-" + releases.platform.machine() + ".tar.gz"
         url = f"https://github.com/{releases.REPO}/releases/download/v2.6.1/{name}"
         asset = dict(name=name, browser_download_url=url, size=1, digest="sha256:" + "a"*64)
+        sig = dict(name=name+".sig", browser_download_url=url+".sig", size=64)
+        self.assertNotIn("download", releases.latest([self.row("2.6.1", assets=[asset])], "stable", "2.6.0"))
         for override in (dict(browser_download_url="https://example.invalid/release"), dict(digest=None),
                          dict(name="../kit"), dict(size=releases.MAX_BYTES+1)):
-            self.assertNotIn("download", releases.latest([self.row("2.6.1", assets=[asset | override])], "stable", "2.6.0"))
-        self.assertEqual(releases.latest([self.row("2.6.1", assets=[asset])], "stable", "2.6.0")["download"], url)
+            self.assertNotIn("download", releases.latest([self.row("2.6.1", assets=[asset | override, sig])], "stable", "2.6.0"))
+        self.assertEqual(releases.latest([self.row("2.6.1", assets=[asset, sig])], "stable", "2.6.0")["download"], url)
         with self.assertRaises(ValueError):
             releases.Redirect().redirect_request(None, None, 302, "", {}, "http://github.com/download")
         with patch.object(releases.urllib.request, "build_opener") as opener:
@@ -58,9 +60,9 @@ class ReleaseTests(unittest.TestCase):
         for valid, raw in [(False, self.archive("../escape")), (False, self.archive(version="2.6.0")),
                     (False, self.archive("installer.py", symlink=True)), (True, self.archive())]:
             digest = hashlib.sha256(raw).hexdigest()
-            info = dict(download="fixture", size=len(raw), digest=digest, version="2.6.1")
+            info = dict(download="fixture", signature="sig", size=len(raw), digest=digest, version="2.6.1")
             with patch.object(releases, "query", return_value=info), patch.object(releases, "fetch", return_value=raw), \
-                    patch.object(releases.subprocess, "run") as process:
+                    patch.object(releases, "verify_signature"), patch.object(releases.subprocess, "run") as process:
                 with self.assertRaises(ValueError):
                     releases.update(installer, "stable", "2.6.0", "b"*64)
                 with patch.object(releases, "fetch", return_value=b"damaged"), self.assertRaises(ValueError):

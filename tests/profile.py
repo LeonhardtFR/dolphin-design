@@ -54,7 +54,7 @@ def main(root, build):
     assert "ColorScheme=DolphinArdoise" in (config / "dolphinrc").read_text()
     state = home / "state/dolphin-design/installation/etat.json"
     data = json.loads(state.read_text())
-    assert data["version"] == "2.6.0"
+    assert data["version"] == "2.6.1"
     # Model a previous installation without having to distribute a second binary.
     data["version"] = "2.4.4"
     state.write_text(json.dumps(data))
@@ -72,7 +72,7 @@ def main(root, build):
     contents = backup.read_bytes()
     backup.write_bytes(b"damaged")
     assert subprocess.run([sys.executable, script, "rollback"], capture_output=True, timeout=30).returncode
-    assert json.loads(state.read_text())["version"] == "2.6.0"
+    assert json.loads(state.read_text())["version"] == "2.6.1"
     backup.write_bytes(contents)
     run(sys.executable, script, "rollback")
     assert json.loads(state.read_text())["version"] == "2.4.4"
@@ -126,7 +126,18 @@ def main(root, build):
     def status():
         return json.loads(op("diagnose"))
     op("preferences", "--retention", "1", "--channel", "beta", "--reduced", "yes", "--follow", "no")
-    assert status()["preferences"] == dict(retention=1, channel="beta", reduced=True, follow=False)
+    assert status()["preferences"] == dict(retention=1, channel="beta", reduced=True, follow=False,
+                                             updates="manual", frequency="weekly")
+    auto = config / "autostart/dolphin-design-updates.desktop"
+    assert not auto.exists()
+    if shutil.which("notify-send") or shutil.which("kdialog"):
+        op("preferences", "--updates", "notify", "--frequency", "daily")
+        assert "OnlyShowIn=KDE;" in auto.read_text() and status()["preferences"]["frequency"] == "daily"
+        if shutil.which("openssl"):
+            op("preferences", "--updates", "auto", "--frequency", "weekly")
+            assert status()["preferences"]["updates"] == "auto"
+        op("preferences", "--updates", "manual")
+        assert not auto.exists()
     design = config / "dolphin-design.json"
     design.write_text('{"density":"compact"}')
     op("backup", "--name", "My design", "--pinned")

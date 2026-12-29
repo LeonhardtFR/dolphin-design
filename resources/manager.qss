@@ -35,3 +35,6 @@ QScrollBar:vertical { width: 9px; background: transparent; }
 QScrollBar::handle:vertical { background: @edge; min-height: 25px; border-radius: 4px; }
 QScrollBar::handle:vertical:hover { background: @sub; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+QComboBox::drop-down { border: none; width: 31px; }
+QComboBox::down-arrow { image: none; width: 0; height: 0; }
+QComboBox:focus, QComboBox:hover { border-color: @sub; }
