@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/dolphin-design-2.7.6-fedora45-x86_64.desktop"><strong>Télécharger l’installateur signé (.desktop) · Fedora 45 · x86_64</strong></a> &nbsp;·&nbsp; <a href="#premiers-pas">Vérifier et installer</a>
+  <a href="https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/dolphin-design-2.7.6-kde.desktop"><strong>Télécharger l’installateur KDE Plasma 6 (.desktop)</strong></a> &nbsp;·&nbsp; <a href="#premiers-pas">Vérifier et installer</a>
 </p>
 
 ## Nouveautés de la 2.7.6
@@ -34,9 +34,13 @@
 
 ## Premiers pas
 
-**[Télécharger l’installateur signé (.desktop) · Fedora 45 · x86_64](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/dolphin-design-2.7.6-fedora45-x86_64.desktop)** &nbsp;·&nbsp; [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/dolphin-design-2.7.6-fedora45-x86_64.desktop.sig) &nbsp;·&nbsp; [Clé publique](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/release.pub) &nbsp;·&nbsp; [Tous les fichiers de la V2.7.6](https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.7.6)
+**[Télécharger l’installateur KDE Plasma 6 (.desktop)](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/dolphin-design-2.7.6-kde.desktop)** &nbsp;·&nbsp; [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/dolphin-design-2.7.6-kde.desktop.sig) &nbsp;·&nbsp; [Clé publique](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/release.pub) &nbsp;·&nbsp; [Tous les fichiers de la V2.7.6](https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.7.6)
 
-Le kit cible **Fedora Kinoite 45 x86_64, Plasma 6 et Dolphin natif 26.12**. Il nécessite Qt 6 Widgets, OpenSSL 3 et Python 3.11 ou supérieur avec `tarfile.data_filter`. Pour une autre distribution ou version de Dolphin, consultez la [compilation locale](#compilation). Les versions Flatpak et Snap de Dolphin ne sont pas prises en charge.
+**Un seul lanceur pour les distributions Linux sous KDE Plasma 6.** Téléchargez `dolphin-design-2.7.6-kde.desktop`, quelle que soit votre distribution. Il vérifie la session, Dolphin, le processeur et les bibliothèques. La détection fonctionne hors ligne.
+
+- **Si les binaires conviennent**, le gestionnaire s’ouvre directement. Le kit intégré a été compilé sous Fedora Kinoite 45 x86_64 avec Dolphin 26.12.
+- **Si une compilation est nécessaire**, notamment sur ARM64, le lanceur utilise les sources incluses. Il faut les [outils de développement](#compilation). La compilation et les tests prennent quelques minutes. Aucun paquet système n’est installé.
+- **Prérequis** · Dolphin natif, Python 3.11+ avec `tarfile.data_filter`, OpenSSL 3+, Qt 6 et les outils KDE. Les sessions hors Plasma 6 et les versions Flatpak ou Snap de Dolphin sont bloquées. Une installation reste soumise aux contrôles locaux.
 
 ### Installer ou mettre à jour
 
@@ -70,10 +74,12 @@ Le mode **Manuel** est sélectionné par défaut. Pour vérifier le résultat, r
 <details>
 <summary><strong>Vérifier la signature du fichier .desktop avant de l’ouvrir</strong></summary>
 
+[Empreintes du lanceur KDE](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/SHA256SUMS-kde) · Les fichiers d’origine conservent leurs empreintes séparées.
+
 Enregistrez le lanceur, sa signature et la clé publique dans le même dossier. Exécutez ces commandes depuis ce dossier pour contrôler l’empreinte de la clé puis la signature du lanceur.
 
 ```bash
-kit=dolphin-design-2.7.6-fedora45-x86_64.desktop
+kit=dolphin-design-2.7.6-kde.desktop
 echo '367d786e962449360dbf53e4c7dfe44ee4dfef0ef9d4a14273987b5216c09fc5  release.pub' | sha256sum --check - &&
 openssl pkeyutl -verify -rawin -pubin -inkey release.pub -sigfile "$kit.sig" -in "$kit"
 ```
@@ -87,12 +93,13 @@ Si une vérification échoue, interrompez l’installation. Pour vérifier l’a
 
 | Fichier | Utilisation |
 | --- | --- |
+| [Lanceur Fedora 45 x86_64](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/dolphin-design-2.7.6-fedora45-x86_64.desktop) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/dolphin-design-2.7.6-fedora45-x86_64.desktop.sig) | Version initiale du lanceur 2.7.6. Utilisez de préférence le lanceur KDE ci-dessus. |
 | [Option terminal · .run](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/dolphin-design-2.7.6-fedora45-x86_64.run) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/dolphin-design-2.7.6-fedora45-x86_64.run.sig) | Si KDE ne lance pas le fichier `.desktop`, vérifiez la signature du `.run` avec les commandes ci-dessus en adaptant `kit`, puis exécutez `python3 -I "$kit" --check && python3 -I "$kit"`. |
 | [Sources V2.7.6](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/dolphin-design-2.7.6-source.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/dolphin-design-2.7.6-source.tar.gz.sig) | Pour une autre distribution, architecture ou série de Dolphin, [compilez localement](#compilation). |
 | [Archive Fedora 45](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/dolphin-design-2.7.6-fedora45-x86_64.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/dolphin-design-2.7.6-fedora45-x86_64.tar.gz.sig) | Pour examiner les fichiers ou utiliser le terminal, extrayez le kit vérifié puis lancez `python3 installer.py gui`. |
 | [Linux x86_64](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/dolphin-design-2.7.6-linux-x86_64.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/dolphin-design-2.7.6-linux-x86_64.tar.gz.sig) | Kit Fedora avec sources de secours. Le gestionnaire vérifie les bibliothèques et lance une compilation locale si nécessaire. |
 | [Linux aarch64](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/dolphin-design-2.7.6-linux-aarch64.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/dolphin-design-2.7.6-linux-aarch64.tar.gz.sig) | Sources signées pour ARM64. La compilation sur la machine cible nécessite les outils de développement. |
-| [Empreintes SHA-256](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/SHA256SUMS) | Enregistrez ce fichier à côté des téléchargements et lancez `sha256sum --check --ignore-missing SHA256SUMS`. Vérifiez que le fichier attendu est bien contrôlé. |
+| [Empreintes des fichiers initiaux](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/SHA256SUMS) | Enregistrez ce fichier à côté des téléchargements et lancez `sha256sum --check --ignore-missing SHA256SUMS`. Vérifiez que le fichier attendu est bien contrôlé. |
 
 Pour utiliser les commandes qui suivent, extrayez le kit vérifié. Si vous avez choisi les sources, [compilez-les](#compilation) avant de lancer le gestionnaire.
 
@@ -237,7 +244,7 @@ Le script compile le gestionnaire Qt et les deux modules, exécute CTest et pré
 
 Pour un SDK extrait, utilisez `./build.sh -DDOLPHIN_SDK_ROOT=/chemin/vers/sdk/usr`. Relancez les tests avec `ctest --test-dir build --output-on-failure`.
 
-**Validation locale** · 17 suites CTest réussies, dont 79 tests Python, sous Fedora Kinoite 45, x86_64, Plasma 6 et Dolphin natif 26.12. Les autres distributions sont couvertes par des simulations de détection. La compatibilité de chaque combinaison nécessite un test local.
+**Validation locale** · 17 suites CTest réussies, dont 87 tests Python, sous Fedora Kinoite 45, x86_64, Plasma 6 et Dolphin natif 26.12. La compilation de secours a été testée sur cette machine. La détection des autres distributions et architectures a été simulée. La compatibilité de chaque combinaison nécessite un test local.
 
 </details>
 

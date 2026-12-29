@@ -101,11 +101,52 @@ def desktop_installer(app):
     return desktop
 
 
-def package(key, out):
-    if key.resolve().is_relative_to(ROOT) or key.stat().st_mode & 0o077:
+def application(app, kit, sig):
+    app.write_bytes(b"#!/usr/bin/python3 -I\n")
+    with zipfile.ZipFile(app, "a") as z:
+        for name, file in (("__main__.py", ROOT / "tools/standalone.py"), ("release.pub", PUBLIC),
+                           ("kit.sig", sig), ("kit.tar.gz", kit)):
+            z.writestr(zipfile.ZipInfo(name), file.read_bytes())
+    app.chmod(0o755)
+
+
+def kde_launcher(key, out, kit, prefix):
+    """Add a portable front end without reissuing any already published assets."""
+    if out.exists():
+        raise SystemExit("Choose a new output directory.")
+    sig = kit.with_name(kit.name + ".sig")
+    subprocess.run(["openssl", "pkeyutl", "-verify", "-rawin", "-pubin", "-inkey", PUBLIC,
+                    "-in", kit, "-sigfile", sig], check=True)
+    with tarfile.open(kit, "r:gz") as src:
+        for name in (*GENERATED, "build.sh", "src/dolphin-layout.cpp", "resources/preflight.py",
+                     "tests/profile.py", "installer.py", "resources/release.pub"):
+            item = src.getmember(prefix + "/" + name)
+            if not item.isfile() or not item.size:
+                raise ValueError(name)
+            if name in ("installer.py", "resources/release.pub", "resources/preflight.py"):
+                if src.extractfile(item).read() != (ROOT / name).read_bytes():
+                    raise ValueError(name)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out.parent) as temp:
+        stage = Path(temp) / "artifacts"
+        stage.mkdir()
+        app = Path(temp) / (prefix + "-kde.run")
+        application(app, kit, sig)
+        desktop = desktop_installer(app)
+        desktop = desktop.rename(stage / desktop.name)
+        sign(desktop, key)
+        sums = "".join(f"{digest(p)}  {p.name}\n" for p in sorted(stage.iterdir()))
+        (stage / "SHA256SUMS-kde").write_text(sums, encoding="utf-8")
+        stage.rename(out)
+
+
+def package(key, out, *, kde_from=None):
+    if key.is_symlink() or key.resolve().is_relative_to(ROOT) or key.stat().st_mode & 0o077:
         raise SystemExit("Keep the private key outside this checkout with mode 0600.")
     version = re.search(r'^VERSION = "([0-9a-z.-]+)"$', (ROOT / "installer.py").read_text(), re.M)[1]
     prefix = "dolphin-design-" + version
+    if kde_from:
+        return kde_launcher(key, out, kde_from, prefix)
     dist = platform.freedesktop_os_release()
     target = dist["ID"] + dist.get("VERSION_ID", "") + "-" + platform.machine()
     if not re.fullmatch(r"[a-zA-Z0-9._-]+", target):
@@ -134,14 +175,13 @@ def package(key, out):
                 for extension in ("", ".sig"):
                     shutil.copyfile(str(original) + extension, str(alias) + extension)
         app = stage / (stem + ".run")
-        app.write_bytes(b"#!/usr/bin/python3 -I\n")
-        with zipfile.ZipFile(app, "a") as z:
-            for name, file in (("__main__.py", ROOT / "tools/standalone.py"), ("release.pub", PUBLIC),
-                               ("kit.sig", sig), ("kit.tar.gz", kit)):
-                z.writestr(zipfile.ZipInfo(name), file.read_bytes())
-        app.chmod(0o755)
+        application(app, kit, sig)
         sign(app, key)
-        sign(desktop_installer(app), key)
+        desktop = desktop_installer(app)
+        sign(desktop, key)
+        # Keep older platform-specific download links working.
+        for ext in ("", ".sig"):
+            shutil.copyfile(str(desktop) + ext, stage / (prefix + "-kde.desktop" + ext))
         sums = "".join(f"{digest(p)}  {p.name}\n" for p in sorted(stage.iterdir()))
         (stage / "SHA256SUMS").write_text(sums)
         stage.rename(out)
@@ -152,5 +192,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--key", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--kde-from", type=Path, help="Reuse a previously signed native kit with sources")
     args = parser.parse_args()
-    package(args.key, args.output)
+    package(args.key, args.output, kde_from=args.kde_from)
