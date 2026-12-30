@@ -8,8 +8,8 @@ from resources import preflight, releases
 
 
 def pair(suffix, digest="1"):
-    name = f"dolphin-design-2.7.6-{suffix}.tar.gz"
-    url = f"https://github.com/{releases.REPO}/releases/download/v2.7.6/{name}"
+    name = f"dolphin-design-2.7.7-{suffix}.tar.gz"
+    url = f"https://github.com/{releases.REPO}/releases/download/v2.7.7/{name}"
     return [dict(name=name, digest="sha256:" + digest * 64, browser_download_url=url, size=8192),
             dict(name=name+".sig", browser_download_url=url+".sig", size=64)]
 
@@ -17,7 +17,7 @@ def pair(suffix, digest="1"):
 def select(assets, dist="fedora", version="45", machine="x86_64"):
     with patch.object(releases.platform, "freedesktop_os_release", return_value={"ID":dist, "VERSION_ID":version}), \
             patch.object(releases.platform, "machine", return_value=machine):
-        return releases.latest([dict(tag_name="v2.7.6", assets=assets)], "stable", "2.7.5")
+        return releases.latest([dict(tag_name="v2.7.7", assets=assets)], "stable", "2.7.6")
 
 
 class Portable(unittest.TestCase):

@@ -2,7 +2,7 @@
   <strong>English</strong> &nbsp;·&nbsp; <a href="README.fr.md" lang="fr">Français</a>
 </p>
 
-<h1 align="center"><img src="docs/2.7.6/banner.svg" width="100%" alt="Dolphin Design 2.7.6 for KDE Plasma on Linux"></h1>
+<h1 align="center"><img src="docs/2.7.7/banner.svg" width="100%" alt="Dolphin Design 2.7.7 for KDE Plasma on Linux"></h1>
 
 <p align="center">
   <strong>Four themes for Dolphin, the KDE file manager.</strong><br>
@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.7.6"><strong>Release 2.7.6</strong></a> &nbsp;·&nbsp;
+  <a href="https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.7.7"><strong>Release 2.7.7</strong></a> &nbsp;·&nbsp;
   <a href="#quick-start">Quick start</a> &nbsp;·&nbsp;
   <a href="#the-manager">Manager</a> &nbsp;·&nbsp;
   <a href="#themes">Themes</a> &nbsp;·&nbsp;
@@ -19,24 +19,24 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/dolphin-design-2.7.6-kde.desktop"><strong>Download the KDE Plasma 6 installer (.desktop)</strong></a> &nbsp;·&nbsp; <a href="#quick-start">Verify and install</a>
+  <a href="https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/dolphin-design-2.7.7-kde.desktop"><strong>Download the KDE Plasma 6 installer (.desktop)</strong></a> &nbsp;·&nbsp; <a href="#quick-start">Verify and install</a>
 </p>
 
-## What’s new in 2.7.6
+## What’s new in 2.7.7
 
-**Already using Dolphin Design?** Open **Updates → Check now**. Managers 2.7.4 and 2.7.5 can now find signed Linux kits on x86_64 and ARM64. The 2.7.6 manager shows which system it detected and explains what’s blocking an update.
+**Choose where Dolphin opens.** Go to **View → Dolphin Design settings… → General** to start in **This PC**, your home folder or a folder of your choice. Select **Dolphin settings** to follow Dolphin’s own startup preferences. Links to files and folders still take priority.
 
-**All four themes** now round the corners of a regular Dolphin window. The corners become square when you maximize the window or switch to full screen.
+**Find your preferences** in the redesigned General, Features and Profiles tabs. When you share a profile, your startup folder stays on your computer.
 
-[![Trash in Explorer 11 with Empty Trash next to View on the command bar](docs/2.7.6/trash-en.png)](docs/2.7.6/trash-en.png)
-
-<p align="center"><sub>In Trash, the Empty Trash command follows View. The address bar keeps its full width.</sub></p>
+**Already installed?** Open **Dolphin Design → Updates → Check now**. Finish file transfers and close Dolphin before applying the update.
 
 ## Quick start
 
-**[Download the KDE Plasma 6 installer (.desktop)](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/dolphin-design-2.7.6-kde.desktop)** &nbsp;·&nbsp; [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/dolphin-design-2.7.6-kde.desktop.sig) &nbsp;·&nbsp; [Public key](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/release.pub) &nbsp;·&nbsp; [All 2.7.6 downloads](https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.7.6)
+_Manager and theme screenshots show version 2.7.6._
 
-**One launcher for Linux distributions running KDE Plasma 6.** Download `dolphin-design-2.7.6-kde.desktop` regardless of your distribution. It checks the session, Dolphin, CPU architecture and libraries offline.
+**[Download the KDE Plasma 6 installer (.desktop)](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/dolphin-design-2.7.7-kde.desktop)** &nbsp;·&nbsp; [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/dolphin-design-2.7.7-kde.desktop.sig) &nbsp;·&nbsp; [Public key](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/release.pub) &nbsp;·&nbsp; [All 2.7.7 downloads](https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.7.7)
+
+**One launcher for Linux distributions running KDE Plasma 6.** Download `dolphin-design-2.7.7-kde.desktop` regardless of your distribution. It checks the session, Dolphin, CPU architecture and libraries offline.
 
 - **If the binaries are compatible**, the manager opens directly. The bundled kit was built on Fedora Kinoite 45 x86_64 with Dolphin 26.12.
 - **If a local build is needed**, including on ARM64, the launcher uses the bundled sources. You’ll need the [development tools](#build-from-source). Building and testing takes a few minutes. The launcher installs no system packages.
@@ -74,12 +74,12 @@ Updates are **Manual** by default. To check the result, reopen Dolphin from the 
 <details>
 <summary><strong>Verify the .desktop signature before opening it</strong></summary>
 
-[KDE launcher checksums](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/SHA256SUMS-kde) · The original downloads retain their separate checksums.
+[KDE launcher checksums](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/SHA256SUMS)
 
 Save the launcher, signature and public key in one folder. Run these commands there to check the key fingerprint and verify the launcher signature.
 
 ```bash
-kit=dolphin-design-2.7.6-kde.desktop
+kit=dolphin-design-2.7.7-kde.desktop
 echo '367d786e962449360dbf53e4c7dfe44ee4dfef0ef9d4a14273987b5216c09fc5  release.pub' | sha256sum --check - &&
 openssl pkeyutl -verify -rawin -pubin -inkey release.pub -sigfile "$kit.sig" -in "$kit"
 ```
@@ -93,13 +93,13 @@ Stop if verification fails. To verify either archive, use the same OpenSSL comma
 
 | File | When to use it |
 | --- | --- |
-| [Fedora 45 x86_64 launcher](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/dolphin-design-2.7.6-fedora45-x86_64.desktop) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/dolphin-design-2.7.6-fedora45-x86_64.desktop.sig) | Original 2.7.6 launcher. For new installations, use the KDE launcher above. |
-| [Terminal option · .run](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/dolphin-design-2.7.6-fedora45-x86_64.run) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/dolphin-design-2.7.6-fedora45-x86_64.run.sig) | If KDE cannot launch the `.desktop` file, set `kit` to the `.run` filename in the verification commands above. After verifying it, run `python3 -I "$kit" --check && python3 -I "$kit"`. |
-| [2.7.6 source code](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/dolphin-design-2.7.6-source.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/dolphin-design-2.7.6-source.tar.gz.sig) | For another distribution, architecture or Dolphin series, [build locally](#build-from-source). |
-| [Fedora 45 archive](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/dolphin-design-2.7.6-fedora45-x86_64.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/dolphin-design-2.7.6-fedora45-x86_64.tar.gz.sig) | To inspect the files or use the terminal, extract the verified kit and run `python3 installer.py gui`. |
-| [Linux x86_64](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/dolphin-design-2.7.6-linux-x86_64.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/dolphin-design-2.7.6-linux-x86_64.tar.gz.sig) | Fedora kit with source fallback. The manager checks local libraries and builds from source when needed. |
-| [Linux aarch64](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/dolphin-design-2.7.6-linux-aarch64.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/dolphin-design-2.7.6-linux-aarch64.tar.gz.sig) | Signed sources for ARM64. Building on the target machine requires the development tools. |
-| [Original file checksums](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/SHA256SUMS) | Save the file next to the downloads and run `sha256sum --check --ignore-missing SHA256SUMS`. Check that the output includes the expected file. |
+| [Fedora 45 x86_64 launcher](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/dolphin-design-2.7.7-fedora45-x86_64.desktop) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/dolphin-design-2.7.7-fedora45-x86_64.desktop.sig) | Identical copy of the KDE launcher for Fedora-specific links. |
+| [Terminal option · .run](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/dolphin-design-2.7.7-fedora45-x86_64.run) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/dolphin-design-2.7.7-fedora45-x86_64.run.sig) | If KDE cannot launch the `.desktop` file, set `kit` to the `.run` filename in the verification commands above. After verifying it, run `python3 -I "$kit" --check && python3 -I "$kit"`. |
+| [2.7.7 source code](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/dolphin-design-2.7.7-source.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/dolphin-design-2.7.7-source.tar.gz.sig) | For another distribution, architecture or Dolphin series, [build locally](#build-from-source). |
+| [Fedora 45 archive](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/dolphin-design-2.7.7-fedora45-x86_64.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/dolphin-design-2.7.7-fedora45-x86_64.tar.gz.sig) | To inspect the files or use the terminal, extract the verified kit and run `python3 installer.py gui`. |
+| [Linux x86_64](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/dolphin-design-2.7.7-linux-x86_64.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/dolphin-design-2.7.7-linux-x86_64.tar.gz.sig) | Fedora kit with source fallback. The manager checks local libraries and builds from source when needed. |
+| [Linux aarch64](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/dolphin-design-2.7.7-linux-aarch64.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/dolphin-design-2.7.7-linux-aarch64.tar.gz.sig) | Signed sources for ARM64. Building on the target machine requires the development tools. |
+| [SHA-256 checksums](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/SHA256SUMS) | Save the file next to the downloads and run `sha256sum --check --ignore-missing SHA256SUMS`. Check that the output includes the expected file. |
 
 Extract the verified kit before running the following commands. For a source archive, [build it](#build-from-source) before opening the manager.
 
@@ -166,7 +166,7 @@ If the startup test fails, the manager restores the previous installation. It ch
 2. Once Dolphin closes, the kit checks the libraries, Dolphin series, module startup and manager. When required, a local build and tests run before backup and installation, including in automatic mode. Damaged files are rejected.
 3. For missing tools, see **Updates** and [Build from source](#build-from-source). Install the appropriate dependencies for your distribution and select **Check now** again. The manager leaves system packages untouched. Incompatibility or a failed test stops the update.
 
-If your manager only offers a GitHub link, select the stable channel and check again. If no kit matches, download the [signed sources](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.6/dolphin-design-2.7.6-source.tar.gz) and follow the [build instructions](#build-from-source).
+If your manager only offers a GitHub link, select the stable channel and check again. If no kit matches, download the [signed sources](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/dolphin-design-2.7.7-source.tar.gz) and follow the [build instructions](#build-from-source).
 
 Right-clicking the folder background opens a menu without the color strip. Use **View → Folder color** or right-click a folder icon if the KDE plugin is enabled.
 
@@ -184,7 +184,7 @@ Choose **View → Theme**. Explorer 11 keeps the tabs, address bar, search box a
 
 In **Dolphin Design settings… → General**, adjust toolbar density, row height and accent color. Choose **Fast**, **Balanced** (default), **Smooth** or **Slow motion ×3**. Turn off **Features → Interface animations** to disable transitions. Use **Profiles** to import or export a preset or restore defaults. JSON presets from 2.3 still work. Review the settings before applying and reopen Dolphin to load every change.
 
-### Choosing the startup folder (development build)
+### Choosing the startup folder
 
 Go to **View → Dolphin Design settings… → General → On startup** and select **This PC** (default), **Home**, **Dolphin settings** or **Choose a folder…**. Select **Save**. The choice applies the next time you launch Dolphin without a destination or click **Open Dolphin** in the manager. Links to files and folders take priority.
 

@@ -375,7 +375,7 @@ class Manager final : public QWidget {
         logo->setPixmap(QIcon(asset("manager-icon.svg")).pixmap(34,28));
         h->addWidget(logo);
         h->addWidget(text("Dolphin Design","strong"));
-        if (side->width()>=210) h->addWidget(text("2.7.6","tag"));
+        if (side->width()>=210) h->addWidget(text("2.7.7","tag"));
         h->addStretch();
         rail->addWidget(brand);
         rail->addSpacing(17);
@@ -1138,7 +1138,7 @@ public:
         });
         auto *help=new QShortcut(QKeySequence::HelpContents,this);
         connect(help,&QShortcut::activated,this,[this]{
-            info("Dolphin Design 2.7.6",t("Alt+1 to Alt+4 switch sections. Select a theme to preview it, then apply it. "
+            info("Dolphin Design 2.7.7",t("Alt+1 to Alt+4 switch sections. Select a theme to preview it, then apply it. "
                 "Choose an update mode in Preferences. Pin a backup to keep it outside automatic rotation.",
                 "Alt+1 à Alt+4 permettent de changer de section. Sélectionne un thème pour le prévisualiser puis applique-le. "
                 "Choisis le mode de mise à jour dans Préférences. Épingle une copie pour la conserver sans limite de durée."));
