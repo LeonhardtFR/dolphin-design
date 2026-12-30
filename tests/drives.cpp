@@ -7,6 +7,8 @@
 #include <QFileInfo>
 #include <QMap>
 #include <QSet>
+#include <QSettings>
+#include <QCryptographicHash>
 #include <QTemporaryDir>
 #include <QUrl>
 #include <unistd.h>
@@ -14,6 +16,8 @@
 namespace {
 QString label(const char *text) { return QString::fromUtf8(text); }
 #include "../src/dolphin-drive-model.h"
+#include "../src/dolphin-drive-identity.h"
+#include "../src/dolphin-drive-history.h"
 
 struct FakePlaces final : QAbstractListModel {
     enum Role { Url = Qt::UserRole + 1, Setup, Access };
@@ -63,9 +67,12 @@ struct FakePlaces final : QAbstractListModel {
 
 #define CHECK(condition) do { if (!(condition)) { qCritical() << "line" << __LINE__ << #condition; return 1; } } while (false)
 
+#include "drive-clones.h"
+
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
+    CHECK(checkClones() == 0);
     using Group = DolphinDriveGroup;
     QTemporaryDir sysfs;
     CHECK(sysfs.isValid());
@@ -175,5 +182,111 @@ int main(int argc, char **argv)
     CHECK(places.collect(transport).size() == 5);
     CHECK(shares[1].name == "KDE Connect" && shares[1].details == "KDE Connect");
     CHECK(shares[2].name == "Studio_A" && shares[2].details == QStringLiteral("SMB · nas.invalid"));
+    // Exercise the same parser, Places reconciliation, history, visibility and
+    // persistence as the real views. No block device or mount is created.
+    QTemporaryDir preferences;
+    CHECK(preferences.isValid());
+    const auto settings = preferences.filePath("drives.ini");
+    const auto idFor = [](int i) {
+        return QString::fromLatin1(QCryptographicHash::hash(QByteArray("volume-fixture-") +
+            QByteArray::number(i), QCryptographicHash::Sha256).toHex());
+    };
+    auto connection = [&](int id) {
+        auto m = parseDolphinMounts("1 0 0:1 / / rw - ext4 /dev/system rw\n"
+            "2 1 8:1 / /media/USB rw - vfat /dev/fake1 rw\n");
+        m["/media/USB"].usb = true;
+        m["/media/USB"].id = QByteArray::number(id + 10);
+        FakePlaces simulated;
+        simulated.rows = {{Group::Removable, QUrl::fromLocalFile("/media/USB")}};
+        auto list = simulated.collect(m);
+        list[1].identity = idFor(id);
+        return list;
+    };
+    DolphinDriveHistory h;
+    qint64 now = 1000000000;
+    QList<DolphinDrive> many;
+    for (int i = 1; i <= 50; ++i) {
+        auto list = connection(i);
+        CHECK(list.size() == 2 && list.last().kind == DolphinDrive::Removable);
+        many.append(list.last());
+        h.observe(list, ++now);
+        CHECK(h.visible(list).size() == 2 && h.present.size() == 1);
+        h.observe({}, ++now);
+        CHECK(h.visible({}).isEmpty() && h.away().size() == qMin(i, 5));
+        CHECK(h.away().front().key == idFor(i));
+    }
+    CHECK(h.recent.last().key == idFor(46));
+    CHECK(!QFileInfo::exists(settings));
+    h.automatic = false;
+    CHECK(h.visible({}).size() == 5);
+    for (const auto &d : h.visible({}))
+        CHECK(d.disconnected && !dolphinDriveCurrent(d, {}) && d.root.isEmpty() && !d.index.isValid());
+    h.automatic = true;
+    h.recent.first().showOffline = true;
+    CHECK(h.visible({}).size() == 1);
+    h.observe(connection(50), ++now);
+    CHECK(h.recent.size() == 4 && h.visible(connection(50)).size() == 2);
+    h.observe({}, ++now);
+    CHECK(h.visible({}).isEmpty() && h.recent.size() == 5);
+    h.observe({}, now + DolphinDriveHistory::lifetime - 1);
+    CHECK(h.recent.size() == 1);
+    h.observe({}, now += DolphinDriveHistory::lifetime);
+    CHECK(h.recent.isEmpty());
+    h.observe(many, ++now);
+    CHECK(h.visible(many).size() == 50 && h.present.size() == 50);
+    CHECK(h.visible(many + many).size() == 50);
+    CHECK(!h.change(settings, {DolphinDriveHistory::record(connection(1).first())}, true));
+    CHECK(h.change(settings, {h.present[idFor(7)], h.present[idFor(9)]}, true));
+    CHECK(h.visible(many).size() == 48);
+    h.observe({}, ++now);
+    CHECK(h.recent.size() == 5 && h.hidden.size() == 2);
+    DolphinDriveHistory nextSession;
+    nextSession.preferences(settings);
+    CHECK(nextSession.recent.isEmpty() && nextSession.hidden.size() == 2);
+    auto renamed = connection(7);
+    renamed[1].root = QUrl::fromLocalFile("/media/renamed");
+    renamed[1].name = "Renamed";
+    nextSession.observe(renamed, ++now);
+    CHECK(nextSession.visible(renamed).size() == 1);
+    CHECK(nextSession.visible(connection(8)).size() == 2);
+    CHECK(nextSession.change(settings, {nextSession.hidden[idFor(7)]}, false));
+    CHECK(nextSession.visible(renamed).size() == 2);
+    CHECK(nextSession.change(settings, nextSession.hidden.values(), false));
+    nextSession.preferences(settings);
+    CHECK(nextSession.hidden.isEmpty());
+    DolphinDriveHistory anonymous;
+    for (int i = 1; i <= 50; ++i) {
+        auto unknown = connection(i);
+        unknown.last().temporaryIdentity = true;
+        anonymous.observe(unknown, ++now);
+        CHECK(anonymous.change(settings, {anonymous.present[idFor(i)]}, true));
+        CHECK(anonymous.visible(unknown).size() == 1);
+        anonymous.observe({}, ++now);
+        CHECK(anonymous.hidden.isEmpty() && anonymous.recent.isEmpty());
+    }
+    anonymous.preferences(settings);
+    CHECK(anonymous.hidden.isEmpty());
+    auto phone = shares[1];
+    phone.identity = idFor(60);
+    CHECK(DolphinDriveHistory::phoneId(phone.root) == "device0001");
+    CHECK(DolphinDriveHistory::phoneId(QUrl("kdeconnect:/device0001/DCIM")) == "device0001");
+    auto share = shares[2];
+    share.identity = idFor(61);
+    nextSession.observe({phone, share}, ++now);
+    phone.disconnected = true;
+    nextSession.observe({phone, share}, ++now);
+    CHECK(nextSession.visible({phone, share}).size() == 1 && nextSession.recent.first().phone);
+    nextSession.observe({phone, share}, now += DolphinDriveHistory::lifetime);
+    nextSession.observe({phone, share}, ++now);
+    CHECK(nextSession.recent.isEmpty());
+    phone.disconnected = false;
+    nextSession.observe({phone, share}, ++now);
+    CHECK(nextSession.visible({phone, share}).size() == 2);
+    CHECK(nextSession.change(settings, {nextSession.present[phone.identity]}, true));
+    nextSession.observe({}, ++now);
+    CHECK(nextSession.recent.isEmpty());
+    nextSession.observe({phone}, ++now);
+    CHECK(nextSession.visible({phone}).isEmpty());
+    qInfo() << "50 unique simulated USB volumes, sequential and concurrent: PASS; max history 5, expiry, restore, phone and system protection: PASS";
     return 0;
 }

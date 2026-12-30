@@ -1,4 +1,5 @@
 #include "dolphin-drive-model.h"
+#include "dolphin-drive-identity.h"
 
 // These SVGs are shared by tabs, the compact rail, the tree and the drive list.
 // Load from our own icon directory even if the user chose another icon theme.
@@ -131,51 +132,22 @@ QList<DolphinDrive> dolphinDriveEntries(const QAbstractItemModel *model, const D
     return entries;
 }
 
-static void dolphinVolumeInfo(QWidget *owner, const DolphinDrive &drive)
-{
-    if (!drive.offlineVolume() || !dolphinDriveCurrent(drive))
-        return;
-    QString node;
-    const auto name = dolphinVolumeName(drive, node);
-    if (!drive.blockName.isEmpty())
-        node = drive.blockName;
-    auto *box = new QMessageBox(QMessageBox::Information, label("Volume details"), QString(), QMessageBox::Close, owner);
-    box->setAttribute(Qt::WA_DeleteOnClose);
-    box->setObjectName(QStringLiteral("DolphinVolumeInfo"));
-    box->setTextFormat(Qt::PlainText);
-    box->setText(node.isEmpty() ? name : name + QStringLiteral("  (") + node + QLatin1Char(')'));
-    box->setInformativeText(drive.details);
-    box->open();
-}
-
 QString dolphinDriveKey(const DolphinDrive &drive)
 {
     if (drive.kind == DolphinDrive::System)
         return QStringLiteral("system");
 
     if (drive.root.isLocalFile()) {
-        const auto device = drive.mount.device;
-        if (!device.isEmpty()) {
-            const QFileInfo node(QString::fromLocal8Bit(device));
-            const auto resolved = node.canonicalFilePath();
-            const auto block = resolved.isEmpty() ? node.fileName() : QFileInfo(resolved).fileName();
-            QFile number(QStringLiteral("/sys/class/block/%1/dev").arg(block));
-            if (number.open(QIODevice::ReadOnly)) {
-                QFile properties(QStringLiteral("/run/udev/data/b%1").arg(QString::fromLatin1(number.readAll().trimmed())));
-                if (properties.open(QIODevice::ReadOnly)) {
-                    QByteArray partition;
-                    while (!properties.atEnd()) {
-                        const auto line = properties.readLine().trimmed();
-                        if (line.startsWith("E:ID_FS_UUID="))
-                            return QStringLiteral("volume-") + QString::fromLatin1(line.mid(13));
-                        if (line.startsWith("E:ID_PART_ENTRY_UUID="))
-                            partition = line.mid(21);
-                    }
-                    if (!partition.isEmpty())
-                        return QStringLiteral("partition-") + QString::fromLatin1(partition);
-                }
-            }
+        const auto properties = dolphinBlockProperties(QFile::decodeName(drive.mount.device));
+        QByteArray partition;
+        for (const auto &line : properties.split('\n')) {
+            if (line.startsWith("E:ID_FS_UUID="))
+                return QStringLiteral("volume-") + QString::fromLatin1(line.mid(13).trimmed());
+            if (line.startsWith("E:ID_PART_ENTRY_UUID="))
+                partition = line.mid(21).trimmed();
         }
+        if (!partition.isEmpty())
+            return QStringLiteral("partition-") + QString::fromLatin1(partition);
     }
     const auto url = drive.root.adjusted(QUrl::NormalizePathSegments | QUrl::StripTrailingSlash |
                                          QUrl::RemovePassword | QUrl::RemoveQuery | QUrl::RemoveFragment);
@@ -187,6 +159,8 @@ QString dolphinDriveSettingsPath()
 {
     return QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + QStringLiteral("/dolphin-drives.ini");
 }
+
+#include "dolphin-drive-registry.h"
 
 QUrl dolphinDriveChild(const QUrl &root, const QString &path)
 {
@@ -351,6 +325,34 @@ void withDolphinDrive(const DolphinDrive &drive, QWidget *owner, std::function<v
     places->requestSetup(drive.index);
 }
 
+static void dolphinVolumeInfo(QWidget *owner, const DolphinDrive &drive, DolphinDriveRegistry *registry = nullptr)
+{
+    if (!drive.offlineVolume() || !dolphinDriveCurrent(drive))
+        return;
+    QString node;
+    const auto name = dolphinVolumeName(drive, node);
+    if (!drive.blockName.isEmpty())
+        node = drive.blockName;
+    auto *box = new QMessageBox(QMessageBox::Information, label("Volume details"), QString(), QMessageBox::Close, owner);
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->setObjectName(QStringLiteral("DolphinVolumeInfo"));
+    box->setTextFormat(Qt::PlainText);
+    box->setText(node.isEmpty() ? name : name + QStringLiteral("  (") + node + QLatin1Char(')'));
+    box->setInformativeText(drive.details);
+    auto *mount = box->addButton(label("Mount"), QMessageBox::AcceptRole);
+    QObject::connect(mount, &QPushButton::clicked, owner, [owner, drive] {
+        withDolphinDrive(drive, owner, [](const DolphinDrive &) {});
+    });
+    if (registry) {
+        auto *hide = box->addButton(label("Hide drive"), QMessageBox::ActionRole);
+        QObject::connect(hide, &QPushButton::clicked, registry, [registry, drive] {
+            if (dolphinDriveCurrent(drive)) registry->hideDrive(drive.identity);
+        });
+    }
+    box->setDefaultButton(QMessageBox::Close);
+    box->open();
+}
+
 void openDolphinDrive(const DolphinDrive &drive, QWidget *owner, const DolphinDriveAction &open)
 {
     if (!open || !dolphinDriveCurrent(drive) || dolphinMountPending(drive, owner))
@@ -493,18 +495,37 @@ void editDolphinDrive(const DolphinDrive &drive, QWidget *parent)
 }
 
 void dolphinDriveMenu(QWidget *owner, const QPoint &global, const DolphinDrive &drive, const DolphinDriveAction &open,
-                      const DolphinDriveAction &newTab)
+                      const DolphinDriveAction &newTab, DolphinDriveRegistry *registry)
 {
-    if (!dolphinDriveCurrent(drive))
+    if (!drive.disconnected && !dolphinDriveCurrent(drive))
         return;
     auto *menu = new QMenu(owner);
     menu->setObjectName(QStringLiteral("DolphinDriveMenu"));
     menu->setAttribute(Qt::WA_DeleteOnClose);
+    const auto visibility = [=] {
+        if (!registry) return;
+        if (!menu->actions().isEmpty()) menu->addSeparator();
+        if (drive.disconnected && registry->history.automatic)
+            menu->addAction(label("Hide offline"), registry, [=] { registry->toggleOffline(drive.identity); });
+        if (drive.kind != DolphinDrive::System)
+            menu->addAction(QIcon::fromTheme(QStringLiteral("view-hidden")), label(drive.temporaryIdentity ?
+                "Hide for this session" : "Hide drive"), registry, [=] {
+                if (drive.disconnected || dolphinDriveCurrent(drive)) registry->hideDrive(drive.identity);
+            })->setObjectName(QStringLiteral("DolphinHideDrive"));
+        if (auto *manage = owner->window()->findChild<QAction *>(QStringLiteral("DolphinManageDrivesAction")))
+            menu->addAction(manage);
+    };
+    if (drive.disconnected) {
+        visibility();
+        menu->popup(global);
+        return;
+    }
     if (drive.offlineVolume()) {
-        menu->addAction(label("Volume details"), owner, [owner, drive] { dolphinVolumeInfo(owner, drive); });
+        menu->addAction(label("Volume details"), owner, [owner, drive, guard = QPointer(registry)] { dolphinVolumeInfo(owner, drive, guard); });
         menu->addAction(label("Mount"), owner, [owner, drive] {
             withDolphinDrive(drive, owner, [](const DolphinDrive &) {});
         });
+        visibility();
         menu->popup(global);
         return;
     }
@@ -543,5 +564,6 @@ void dolphinDriveMenu(QWidget *owner, const QPoint &global, const DolphinDrive &
             }
         }
     }
+    visibility();
     menu->popup(global);
 }

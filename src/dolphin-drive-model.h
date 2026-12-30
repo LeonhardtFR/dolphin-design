@@ -122,6 +122,9 @@ struct DolphinDrive {
     bool mountOnly = false;
 
     QString blockName = {};
+    QString identity = {};
+    bool disconnected = false;
+    bool temporaryIdentity = false;
 
     bool offlineVolume() const { return kind == Local && needsMount; }
 
@@ -148,6 +151,8 @@ static bool dolphinDriveBusy(const QModelIndex &item, int accessibilityRole)
 // alone cannot distinguish an edited bookmark or a remount at the same path.
 static bool dolphinDriveCurrent(const DolphinDrive &drive, const DolphinMounts &mounts)
 {
+    if (drive.disconnected)
+        return false;
     if (drive.kind == DolphinDrive::System)
         return drive.root.isValid();
     if (drive.busy)

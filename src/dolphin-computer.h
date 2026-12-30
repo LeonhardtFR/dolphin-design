@@ -375,19 +375,89 @@ private:
 };
 
 
-class DolphinComputerView final : public QScrollArea
+#include "dolphin-drive-panel.h"
+
+// A change of column count would otherwise move a whole row in one frame.
+// Interpolate the leading cells and the section height. Wrap the remaining
+// cards at the midpoint, while they are faded out. Qt owns the resting grid.
+class DolphinDriveGrid final : public QGridLayout
+{
+public:
+    using QGridLayout::QGridLayout;
+
+    void transition(int pitch, int columns, int anchors, int height)
+    {
+        if (!pitch && !step) return;
+        step = pitch;
+        across = columns;
+        leading = anchors;
+        extent = height;
+        invalidate();
+    }
+
+    QSize sizeHint() const override
+    {
+        auto hint = QGridLayout::sizeHint();
+        if (step) hint.setHeight(extent);
+        return hint;
+    }
+
+    QSize minimumSize() const override
+    {
+        auto size = QGridLayout::minimumSize();
+        if (step) size.setHeight(extent);
+        return size;
+    }
+
+    int heightForWidth(int w) const override { return step ? extent : QGridLayout::heightForWidth(w); }
+    int minimumHeightForWidth(int w) const override { return step ? extent : QGridLayout::minimumHeightForWidth(w); }
+
+    void setGeometry(const QRect &rect) override
+    {
+        if (!step) return QGridLayout::setGeometry(rect);
+        QLayout::setGeometry(rect);
+        int y = rect.top(), rowHeight = 0;
+        for (int i = 0; i < count(); ++i) {
+            auto *item = itemAt(i);
+            const int h = item->minimumSize().height();
+            const int col = i % across;
+            if (i && !col) {
+                y += rowHeight + verticalSpacing();
+                rowHeight = 0;
+            }
+            rowHeight = qMax(rowHeight, h);
+            const auto edge = [&](int n) {
+                if (n <= leading) return n * step;
+                const int rest = rect.width() + horizontalSpacing() - leading * step;
+                return leading * step + rest * (n - leading) / (across - leading);
+            };
+            const int w = edge(col + 1) - edge(col) - horizontalSpacing();
+            item->setGeometry(QRect(rect.left() + edge(col), y, w, h));
+        }
+    }
+
+private:
+    int step = 0, across = 0, leading = 0, extent = 0;
+};
+
+class DolphinComputerView final : public QFrame
 {
 public:
     DolphinComputerView(QAbstractItemModel *places, std::function<void(int, int)> setCounts, DolphinDriveAction open,
                         DolphinDriveAction newTab, QWidget *parent)
-        : QScrollArea(parent), updateCounts(std::move(setCounts)), navigate(std::move(open)),
+        : QFrame(parent), updateCounts(std::move(setCounts)), navigate(std::move(open)),
           openTab(std::move(newTab)), refresh(this)
     {
         setObjectName(QStringLiteral("DolphinComputerView"));
         setAccessibleName(label("This PC"));
-        setWidgetResizable(true);
-        setFrameShape(QFrame::NoFrame);
-        setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        // The scrollbar belongs to the drive grid, never on top of the panel.
+        scroll = new QScrollArea(this);
+        scroll->setObjectName(QStringLiteral("DolphinDriveScroll"));
+        scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        scroll->viewport()->installEventFilter(this);
+        setFocusProxy(scroll);
         auto *page = new QWidget;
         page->setObjectName(QStringLiteral("DolphinComputerPage"));
         body = new QVBoxLayout(page);
@@ -401,17 +471,26 @@ public:
         empty->setWordWrap(true);
         body->addWidget(empty);
         body->addStretch();
-        setWidget(page);
+        scroll->setWidget(page);
         refreshTheme();
 
         refresh.setSingleShot(true);
         refresh.setInterval(45);
         connect(&refresh, &QTimer::timeout, this, [this] { rebuild(); });
-        mountWatch.setInterval(3000);
-        connect(&mountWatch, &QTimer::timeout, this, [this] {
-            if (isVisible() && mounts != readDolphinMounts())
-                rebuild();
+        veil = new QPushButton(this);
+        veil->setObjectName(QStringLiteral("DolphinDriveBackdrop"));
+        veil->setFocusPolicy(Qt::NoFocus);
+        veil->setAccessibleName(label("Close"));
+        veil->hide();
+        connect(veil, &QPushButton::clicked, this, [this] { manage(false); });
+        panel = new DolphinDrivePanel(this);
+        panel->dismiss = [this] { manage(false); };
+        panelMotion.setObjectName(QStringLiteral("DolphinDrivePanelMotion"));
+        connect(&panelMotion, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
+            panelFraction = value.toReal();
+            positionPanel();
         });
+        connect(&panelMotion, &QVariantAnimation::finished, this, [this] { settlePanel(); });
         bindPlaces(places);
     }
 
@@ -422,7 +501,7 @@ public:
             return;
         explorer = enabled;
         // Scope overrides to the drive page. Clearing the sheet restores the inherited style.
-        widget()->setStyleSheet(explorer ? QStringLiteral(
+        scroll->widget()->setStyleSheet(explorer ? QStringLiteral(
             "QPushButton#DolphinComputerCard { background: transparent; border: 1px solid transparent;"
             " border-radius: 5px; padding: 0; }"
             "QPushButton#DolphinComputerCard:enabled:pressed { background: rgba(145, 196, 241, 49); }"
@@ -454,11 +533,13 @@ public:
                 card.button->highlight(drive && card.drive == *drive && card.button->isVisible());
     }
 
+    QScrollArea *driveArea() const { return scroll; }
     int unmountedCount() const { return offline.cards.size(); }
 
     void setFilter(const QString &text)
     {
         const auto query = text.trimmed();
+        if (managing() && compactPanel() && !query.isEmpty()) manage(false);
         if (query == filter)
             return;
         filter = query;
@@ -469,6 +550,7 @@ public:
 
     void setListMode(bool enabled)
     {
+        if (managing() && compactPanel()) manage(false);
         if (listMode == enabled)
             return;
         listMode = enabled;
@@ -477,6 +559,7 @@ public:
 
     void setSortMode(int mode)
     {
+        if (managing() && compactPanel()) manage(false);
         mode = mode == 1 || mode == 2 ? mode : 0;
         if (sortMode == mode)
             return;
@@ -489,50 +572,105 @@ public:
         if (model || !places)
             return;
         model = places;
+        registry = dolphinRegistry(model);
+        connect(&registry->changes, &QTimer::timeout, this, [this] {
+            if (!registry) return;
+            if (visibilityChanged) visibilityChanged();
+            if (!isVisible()) return;
+            if (registry->displayed != rendered)
+                rebuild();
+            else
+                panel->render(registry);
+        });
         reload();
-        const auto update = [this] { if (isVisible() && !refresh.isActive()) refresh.start(); };
-        connect(model, &QAbstractItemModel::dataChanged, this, update);
-        connect(model, &QAbstractItemModel::rowsInserted, this, update);
-        connect(model, &QAbstractItemModel::rowsRemoved, this, update);
-        connect(model, &QAbstractItemModel::rowsMoved, this, update);
-        connect(model, &QAbstractItemModel::modelReset, this, update);
-        connect(model, &QAbstractItemModel::layoutChanged, this, update);
-        connect(model, &QObject::destroyed, this, update);
-        if (auto *source = qobject_cast<KFilePlacesModel *>(model))
-            connect(source, &KFilePlacesModel::reloaded, this, update);
+    }
+
+    std::function<void()> visibilityChanged;
+    QPointer<DolphinDriveRegistry> registry;
+    // The toolbar and card actions reflect the requested state immediately.
+    // The outgoing panel stays visible only for the duration of its slide.
+    bool managing() const { return panelOpen; }
+
+    void manage(bool enabled)
+    {
+        if (!panel || enabled == panelOpen) return;
+        panelMotion.stop();
+        panelOpen = enabled;
+        panel->setAttribute(Qt::WA_TransparentForMouseEvents, !enabled);
+        if (enabled) {
+            panel->show();
+            panel->render(registry);
+            panel->raise();
+            panel->setFocus(Qt::ShortcutFocusReason);
+        } else if (panel->hasFocus() || panel->isAncestorOf(QApplication::focusWidget())) {
+            setFocus(Qt::ShortcutFocusReason);
+        }
+
+        const qreal end = enabled ? 1. : 0.;
+        const int ms = qRound((enabled ? 170 : 150) * qAbs(end - panelFraction));
+        if (ms && dolphinMotionEnabled(panel)) {
+            // Retarget a partial slide from the current frame. No delayed
+            // completion from an earlier close can hide a reopened panel.
+            {
+                QSignalBlocker block(&panelMotion);
+                panelMotion.setEasingCurve(enabled ? QEasingCurve::OutCubic : QEasingCurve::InOutQuad);
+                panelMotion.setStartValue(panelFraction);
+                panelMotion.setEndValue(end);
+                panelMotion.setDuration(dolphinDuration(ms));
+                panelMotion.setCurrentTime(0);
+            }
+            positionPanel();
+            panelMotion.start();
+        } else {
+            settlePanel();
+        }
+        for (auto *section : {&drives, &networks, &removable, &offline})
+            for (const auto &card : std::as_const(section->cards))
+                updateOptions(card);
+        if (visibilityChanged) visibilityChanged();
     }
 
     void reload()
     {
+        if (registry) registry->scan();
         if (isVisible())
             refresh.start();
     }
 
 protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (event->type() == QEvent::Resize && watched == scroll->viewport())
+            arrange();
+        return QFrame::eventFilter(watched, event);
+    }
+
     void showEvent(QShowEvent *event) override
     {
-        QScrollArea::showEvent(event);
+        QFrame::showEvent(event);
         revealedVolumes.clear();
-        mountWatch.start();
+        if (registry) registry->scan();
+        positionPanel();
         rebuild();
     }
 
     void hideEvent(QHideEvent *event) override
     {
         refresh.stop();
-        mountWatch.stop();
-        QScrollArea::hideEvent(event);
+        if (panelMotion.state() != QAbstractAnimation::Stopped)
+            settlePanel();
+        QFrame::hideEvent(event);
     }
 
     void resizeEvent(QResizeEvent *event) override
     {
-        QScrollArea::resizeEvent(event);
-        arrange();
+        QFrame::resizeEvent(event);
+        positionPanel();
     }
 
     void changeEvent(QEvent *event) override
     {
-        QScrollArea::changeEvent(event);
+        QFrame::changeEvent(event);
         if (event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange)
             QTimer::singleShot(0, this, [this] { arrange(); });
     }
@@ -555,7 +693,7 @@ private:
 
     struct Section {
         QWidget *group = nullptr;
-        QGridLayout *grid = nullptr;
+        DolphinDriveGrid *grid = nullptr;
         QLabel *count = nullptr;
         QHBoxLayout *header = nullptr;
         QList<Card> cards;
@@ -580,7 +718,88 @@ private:
     const DolphinDriveAction openTab;
     QSet<QUrl> revealedVolumes;
     QTimer refresh;
-    QTimer mountWatch;
+    QScrollArea *scroll = nullptr;
+    DolphinDrivePanel *panel = nullptr;
+    QPushButton *veil = nullptr;
+    QList<DolphinDrive> rendered;
+    QVariantAnimation panelMotion{this};
+    qreal panelFraction = 0.;
+    int fullGutter = 0, dockedGutter = 0;
+    bool panelOpen = false;
+    bool positioning = false;
+    bool compactPanel() const { return width() < 705; }
+
+    int panelWidth() const
+    {
+        return qMin(width(), qBound(342, qMax(window()->width() * 26 / 100, fontMetrics().averageCharWidth() * 46), 404));
+    }
+
+    void settlePanel()
+    {
+        panelMotion.stop();
+        panelFraction = panelOpen ? 1. : 0.;
+        panel->setVisible(panelOpen);
+        positionPanel();
+        arrange();
+        panel->setGraphicsEffect(nullptr);
+        veil->setGraphicsEffect(nullptr);
+    }
+
+    static void fadeDriveWidget(QWidget *part, qreal opacity)
+    {
+        auto *fade = qobject_cast<QGraphicsOpacityEffect *>(part->graphicsEffect());
+        if (!fade) {
+            fade = new QGraphicsOpacityEffect(part);
+            part->setGraphicsEffect(fade);
+        }
+        fade->setOpacity(opacity);
+    }
+
+    void positionPanel()
+    {
+        if (!panel || positioning) return;
+        QScopedValueRollback guard(positioning, true);
+        const int room = panelWidth();
+        const int visible = qRound(room * panelFraction);
+        // Keep the live cards and the edge of the drawer on the same pixel.
+        // Narrow views overlay the grid instead of shrinking it.
+        const bool compact = compactPanel();
+        scroll->setGeometry(0, 0, compact ? width() : width() - visible, height());
+        const bool overlay = !panel->isHidden() && compact;
+        if (overlay != veil->isVisibleTo(this)) {
+            scroll->setEnabled(!overlay);
+            veil->setVisible(overlay);
+            if (overlay) {
+                veil->raise();
+                panel->raise();
+            }
+        }
+        if (overlay) veil->setGeometry(rect());
+        panel->setGeometry(width() - visible, 0, room, height());
+        panel->adapt(compact);
+        if (!panel->isHidden() && panelFraction < 1.) {
+            fadeDriveWidget(panel, 1. - (overlay ? .18 : .35) * (1. - panelFraction));
+            if (overlay) fadeDriveWidget(veil, panelFraction);
+        }
+    }
+
+    void updateOptions(const Card &card)
+    {
+        auto *button = card.options;
+        const bool fixed = card.drive.kind == DolphinDrive::System;
+        const bool hide = managing() && !fixed;
+        button->setEnabled(!managing() || !fixed);
+        const auto title = !managing() ? label("Options for %1").arg(card.name) :
+            fixed ? label("The system drive always stays visible") :
+            card.drive.temporaryIdentity ? label("Hide for this session") : label("Hide %1").arg(card.name);
+        button->setAccessibleName(title);
+        button->setToolTip(Qt::convertFromPlainText(title));
+        button->setIcon(QIcon::fromTheme(!managing() ? QStringLiteral("view-more-horizontal-symbolic") :
+            fixed ? QStringLiteral("object-locked") : QStringLiteral("view-hidden-symbolic"),
+            QIcon::fromTheme(hide ? QStringLiteral("view-hidden") : QStringLiteral("view-more-horizontal"))));
+        button->setText(button->icon().isNull() ? (hide ? QStringLiteral("−") : QStringLiteral("…")) : QString());
+    }
+
     DolphinMounts mounts;
     Section drives;
     Section networks;
@@ -625,7 +844,7 @@ private:
             child->setAttribute(Qt::WA_TransparentForMouseEvents);
         section->addWidget(toggle);
         auto *fold = new DolphinFold(group);
-        auto *grid = new QGridLayout(fold);
+        auto *grid = new DolphinDriveGrid(fold);
         grid->setSizeConstraint(QLayout::SetNoConstraint);
         grid->setContentsMargins(0, 0, 0, 0);
         grid->setHorizontalSpacing(12);
@@ -755,6 +974,7 @@ private:
             drive.kind == DolphinDrive::Removable ? "removable" : "local"));
         button->setProperty("driveUrl", url.adjusted(QUrl::RemovePassword));
         button->setEnabled(!drive.busy);
+        button->setProperty("disconnected", drive.disconnected);
         button->setAccessibleName(name);
         button->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
         auto *row = new QHBoxLayout(button);
@@ -809,7 +1029,7 @@ private:
         caption->setWordWrap(!network);
         caption->setText(details);
         text->addWidget(caption);
-        auto *action = addDeviceAction(drive, button);
+        auto *action = drive.disconnected ? nullptr : addDeviceAction(drive, button);
         if (action)
             row->addWidget(action, 0, Qt::AlignVCenter);
         auto *options = new QToolButton(button);
@@ -832,6 +1052,12 @@ private:
             : Qt::mightBeRichText(tip) ? Qt::convertFromPlainText(tip) : tip);
         const auto search = QStringList{drive.name, name, device, details, path}.join(QLatin1Char('\n'));
         section.cards.append({button, options, percent, icon, text, action, meter, caption, node, name, search, drive});
+        updateOptions(section.cards.constLast());
+        if (drive.disconnected) {
+            title->setEnabled(false);
+            caption->setEnabled(false);
+            icon->setEnabled(false);
+        }
         if (explorer)
             applyCardTheme(section.cards.constLast());
         // Never block the GUI on statvfs, and never contact a saved network
@@ -864,7 +1090,7 @@ private:
         }
         connect(button, &QPushButton::clicked, this, [this, drive] {
             if (drive.offlineVolume()) {
-                dolphinVolumeInfo(this, drive);
+                dolphinVolumeInfo(this, drive, registry);
                 return;
             }
             openDolphinDrive(drive, this, [this](const QUrl &target) {
@@ -874,25 +1100,32 @@ private:
         });
         button->setContextMenuPolicy(Qt::CustomContextMenu);
         connect(button, &QWidget::customContextMenuRequested, this, [this, button, drive](const QPoint &point) {
-            dolphinDriveMenu(this, button->mapToGlobal(point), drive, navigate, openTab);
+            dolphinDriveMenu(this, button->mapToGlobal(point), drive, navigate, openTab, registry);
         });
         connect(options, &QToolButton::clicked, this, [this, options, drive] {
-            dolphinDriveMenu(this, options->mapToGlobal(QPoint(options->width() / 2, options->height() + 2)), drive, navigate, openTab);
+            if (managing() && registry) {
+                if (drive.disconnected || dolphinDriveCurrent(drive))
+                    registry->hideDrive(drive.identity);
+                return;
+            }
+            dolphinDriveMenu(this, options->mapToGlobal(QPoint(options->width() / 2, options->height() + 2)), drive, navigate, openTab, registry);
         });
     }
 
     void rebuild()
     {
         const auto *focused = QApplication::focusWidget();
-        const auto focusName = focused && widget()->isAncestorOf(focused) ? focused->accessibleName() : QString();
+        const auto focusName = focused && scroll->widget()->isAncestorOf(focused) ? focused->accessibleName() : QString();
         if (onCardHover)
             onCardHover(std::nullopt);
         clear(drives);
         clear(networks);
         clear(removable);
         clear(offline);
-        mounts = readDolphinMounts();
-        for (const auto &drive : dolphinDriveEntries(model, mounts)) {
+        mounts = registry ? registry->mounts() : readDolphinMounts();
+        rendered = registry ? registry->displayed : dolphinDriveEntries(model, mounts);
+        panel->render(registry);
+        for (const auto &drive : std::as_const(rendered)) {
             auto &section = drive.offlineVolume() ? offline : drive.kind == DolphinDrive::Network ? networks :
                 drive.kind == DolphinDrive::Removable ? removable : drives;
             addCard(section, drive);
@@ -974,11 +1207,19 @@ private:
 
     void arrange()
     {
-        if (arranging || !widget() || !drives.grid || !networks.grid || !removable.grid || !offline.grid)
+        if (arranging || !scroll->widget() || !drives.grid || !networks.grid || !removable.grid || !offline.grid)
             return;
         const QScopedValueRollback guard(arranging, true);
         const auto margins = body->contentsMargins();
-        const int room = qMax(1, viewport()->width() - margins.left() - margins.right());
+        const int room = qMax(1, scroll->viewport()->width() - margins.left() - margins.right());
+        // A scrollbar can disappear midway through the slide. Remember each
+        // endpoint so it cannot change the wrapping rule halfway through.
+        const int gutter = scroll->width() - scroll->viewport()->width();
+        if (panelFraction == 0.) fullGutter = gutter;
+        if (panelFraction == 1. && !compactPanel()) dockedGutter = gutter;
+        const int space = width() - margins.left() - margins.right();
+        const int full = space - fullGutter;
+        const int docked = space - panelWidth() - qMax(fullGutter, dockedGutter);
         const int gap = drives.grid->horizontalSpacing();
         for (auto *section : {&drives, &networks, &removable, &offline}) {
             const bool network = section == &networks;
@@ -986,12 +1227,18 @@ private:
                               network || (explorer && section->visible.size() == 3) ? 3 : 2;
             const int minimum = network || (explorer && limit == 3) ? qMax(258, fontMetrics().averageCharWidth() * 20 + 126)
                                         : qMax(314, fontMetrics().averageCharWidth() * 24 + 122);
-            const int columns = qBound(1, (room + gap) / (minimum + gap), limit);
-            const int used = qMin(columns, qMax(1, int(section->visible.size())));
-            const int cell = (room - (used - 1) * gap) / used;
-            const bool compact = listMode || cell < (explorer ? (network ? 248 : 346) : (network ? 242 : 303));
-            const int badge = compact ? (explorer && !listMode && cell >= 286 ? 44 : 30)
-                                      : explorer ? (network ? 48 : 52) : 44;
+            const int count = section->visible.size();
+            const auto columns = [&](int space) {
+                return qBound(1, (space + gap) / (minimum + gap), qMax(1, qMin(limit, count)));
+            };
+            const int wide = columns(full), narrow = columns(docked);
+            const bool wrap = panelFraction > 0. && panelFraction < 1. && !compactPanel() &&
+                              wide != narrow && !section->fold->isHidden();
+            const int used = wrap ? (panelFraction < .5 ? wide : narrow) : columns(room);
+            const int pitch = wrap ? qRound((full + gap) * (1. - panelFraction) / wide +
+                                           (docked + gap) * panelFraction / narrow) : 0;
+            const int primary = wrap ? pitch - gap : (room + gap) / used - gap;
+            const int extra = wrap && used > narrow ? (room + gap - pitch * narrow) / (used - narrow) - gap : primary;
             const int classicHeight = listMode ? (network ? 53 : 60) : network ? 79 : section == &removable ? 83 : 89;
             const int explorerHeight = listMode ? (network ? 47 : 56) : network ? 64 : 70;
             const int height = explorer ? explorerHeight : classicHeight;
@@ -1001,9 +1248,19 @@ private:
                 for (int col = 0; col < 3; ++col)
                     section->grid->setColumnStretch(col, col < used ? 1 : 0);
             }
-            int position = 0;
+            int position = 0, rowHeight = 0;
             for (const int index : std::as_const(section->visible)) {
                 const auto &card = section->cards.at(index);
+                const int cell = position % used < narrow ? primary : extra;
+                const bool compact = listMode || cell < (explorer ? (network ? 248 : 346) : (network ? 242 : 303));
+                const int badge = compact ? (explorer && !listMode && cell >= 286 ? 44 : 30)
+                                          : explorer ? (network ? 48 : 52) : 44;
+                if (wrap && position >= narrow) {
+                    const auto opacity = qMin(1., qAbs(panelFraction - .5) * 2.8);
+                    fadeDriveWidget(card.button, opacity);
+                } else if (card.button->graphicsEffect()) {
+                    card.button->setGraphicsEffect(nullptr);
+                }
                 auto *row = card.button->layout();
                 if (explorer) {
                     const int vertical = listMode ? 2 : 5;
@@ -1026,13 +1283,21 @@ private:
                     card.percent->setVisible(!explorer && cell >= threshold);
                 }
                 const int needed = qMax(row->minimumSize().height(), row->totalHeightForWidth(cell));
+                if (position % used < narrow)
+                    rowHeight = qMax(rowHeight, qMax(height, needed));
                 card.button->setMinimumHeight(qMax(height, needed));
                 if (reflow) {
                     section->grid->removeWidget(card.button);
                     section->grid->addWidget(card.button, position / used, position % used);
-                    ++position;
                 }
+                ++position;
             }
+            const auto extent = [&](int cols) {
+                const int rows = (count + cols - 1) / cols;
+                return rows * rowHeight + (rows - 1) * section->grid->verticalSpacing();
+            };
+            const int span = wrap ? qRound((1. - panelFraction) * extent(wide) + panelFraction * extent(narrow)) : 0;
+            section->grid->transition(pitch, used, narrow, span);
         }
     }
 };

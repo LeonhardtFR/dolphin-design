@@ -2,7 +2,7 @@
   <a href="README.md" lang="en">English</a> &nbsp;·&nbsp; <strong>Français</strong>
 </p>
 
-<h1 align="center"><img src="docs/2.7.7/banner.svg" width="100%" alt="Dolphin Design 2.7.7 pour KDE Plasma sous Linux"></h1>
+<h1 align="center"><img src="docs/2.8.2/banner.svg" width="100%" alt="Dolphin Design 2.8.2 pour KDE Plasma sous Linux"></h1>
 
 <p align="center">
   <strong>Quatre thèmes pour Dolphin, le gestionnaire de fichiers de KDE.</strong><br>
@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.7.7"><strong>Version 2.7.7</strong></a> &nbsp;·&nbsp;
+  <a href="https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.8.2"><strong>Version 2.8.2</strong></a> &nbsp;·&nbsp;
   <a href="#premiers-pas">Premiers pas</a> &nbsp;·&nbsp;
   <a href="#le-gestionnaire">Gestionnaire</a> &nbsp;·&nbsp;
   <a href="#thèmes">Thèmes</a> &nbsp;·&nbsp;
@@ -19,24 +19,26 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/dolphin-design-2.7.7-kde.desktop"><strong>Télécharger l’installateur KDE Plasma 6 (.desktop)</strong></a> &nbsp;·&nbsp; <a href="#premiers-pas">Vérifier et installer</a>
+  <a href="https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/dolphin-design-2.8.2-kde.desktop"><strong>Télécharger l’installateur KDE Plasma 6 (.desktop)</strong></a> &nbsp;·&nbsp; <a href="#premiers-pas">Vérifier et installer</a>
 </p>
 
-## Nouveautés de la 2.7.7
+## Nouveautés de la 2.8.2
 
-**Choisissez où Dolphin s’ouvre.** Dans **Affichage → Configurer Dolphin Design… → Général**, sélectionnez **Ce PC**, votre dossier personnel ou un dossier de votre choix. **Réglages Dolphin** laisse Dolphin gérer le démarrage selon ses propres préférences. Les raccourcis vers des fichiers et des dossiers restent prioritaires.
+**Gardez les lecteurs utiles à portée de main.** Dans **Ce PC**, les clés USB débranchées et les téléphones hors ligne disparaissent automatiquement. Un clic droit permet de masquer un lecteur. Retrouvez-le dans **Gérer les lecteurs → Réafficher**.
 
-**Retrouvez vos réglages** dans les onglets Général, Fonctionnalités et Profils. Le dossier de démarrage reste sur votre machine lorsque vous partagez un profil.
+**Fermez le volet sans perdre vos repères.** Dans les quatre thèmes, le volet se referme en douceur et les cartes reprennent leur place. Les réglages de vitesse et la désactivation des animations sont respectés.
 
 **Déjà installé ?** Ouvrez **Dolphin Design → Mises à jour → Vérifier**. Terminez vos transferts et fermez Dolphin avant d’appliquer la mise à jour.
 
+[![Ce PC et Gérer les lecteurs sous Explorateur 11](docs/2.8.2/explorer-fr.png)](docs/2.8.2/explorer-fr.png)
+
+<p align="center"><sub>Explorateur 11 · Les captures utilisent des lecteurs, fichiers et sauvegardes de démonstration.</sub></p>
+
 ## Premiers pas
 
-_Les captures du gestionnaire et des thèmes illustrent la version 2.7.6._
+**[Télécharger l’installateur KDE Plasma 6 (.desktop)](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/dolphin-design-2.8.2-kde.desktop)** &nbsp;·&nbsp; [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/dolphin-design-2.8.2-kde.desktop.sig) &nbsp;·&nbsp; [Clé publique](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/release.pub) &nbsp;·&nbsp; [Tous les fichiers de la V2.8.2](https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.8.2)
 
-**[Télécharger l’installateur KDE Plasma 6 (.desktop)](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/dolphin-design-2.7.7-kde.desktop)** &nbsp;·&nbsp; [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/dolphin-design-2.7.7-kde.desktop.sig) &nbsp;·&nbsp; [Clé publique](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/release.pub) &nbsp;·&nbsp; [Tous les fichiers de la V2.7.7](https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.7.7)
-
-**Un seul lanceur pour les distributions Linux sous KDE Plasma 6.** Téléchargez `dolphin-design-2.7.7-kde.desktop`, quelle que soit votre distribution. Il vérifie la session, Dolphin, le processeur et les bibliothèques. La détection fonctionne hors ligne.
+**Un seul lanceur pour les distributions Linux sous KDE Plasma 6.** Téléchargez `dolphin-design-2.8.2-kde.desktop`, quelle que soit votre distribution. Il vérifie la session, Dolphin, le processeur et les bibliothèques. La détection fonctionne hors ligne.
 
 - **Si les binaires conviennent**, le gestionnaire s’ouvre directement. Le kit intégré a été compilé sous Fedora Kinoite 45 x86_64 avec Dolphin 26.12.
 - **Si une compilation est nécessaire**, notamment sur ARM64, le lanceur utilise les sources incluses. Il faut les [outils de développement](#compilation). La compilation et les tests prennent quelques minutes. Aucun paquet système n’est installé.
@@ -50,18 +52,18 @@ _Les captures du gestionnaire et des thèmes illustrent la version 2.7.6._
 
 | 1 · Lancer | 2 · Continuer |
 | :---: | :---: |
-| [![Dolphin propose d’ouvrir le fichier ou de le lancer](docs/2.7.6/choose-fr.png)](docs/2.7.6/choose-fr.png) | [![KDE demande de confirmer le lancement d’Installer Dolphin Design](docs/2.7.6/trust-fr.png)](docs/2.7.6/trust-fr.png) |
+| [![Dolphin propose d’ouvrir le fichier ou de le lancer](docs/2.8.2/choose-fr.png)](docs/2.8.2/choose-fr.png) | [![KDE demande de confirmer le lancement d’Installer Dolphin Design](docs/2.8.2/trust-fr.png)](docs/2.8.2/trust-fr.png) |
 
 KDE peut modifier le fichier lorsque vous lui accordez votre confiance. Gardez une copie intacte pour revérifier sa signature. Le fichier `install.desktop` du dépôt, lui, doit rester avec les autres fichiers du projet.
 
 <details>
 <summary><strong>Le gestionnaire indique que Dolphin est ouvert</strong></summary>
 
-[![Le gestionnaire propose de terminer les contrôles après la fermeture de Dolphin](docs/2.7.6/open-fr.png)](docs/2.7.6/open-fr.png)
+[![Le gestionnaire propose de terminer les contrôles après la fermeture de Dolphin](docs/2.8.2/open-fr.png)](docs/2.8.2/open-fr.png)
 
 </details>
 
-[![Premier lancement de Dolphin Design 2.7.6 avec les quatre thèmes, les contrôles de compatibilité et le bouton Installer](docs/2.7.6/start-fr.png)](docs/2.7.6/start-fr.png)
+[![Premier lancement de Dolphin Design 2.8.2 avec les quatre thèmes, les contrôles de compatibilité et le bouton Installer](docs/2.8.2/start-fr.png)](docs/2.8.2/start-fr.png)
 
 <p align="center"><sub>Premier lancement · Graphite sélectionné · Contrôles de compatibilité réussis</sub></p>
 
@@ -74,12 +76,12 @@ Le mode **Manuel** est sélectionné par défaut. Pour vérifier le résultat, r
 <details>
 <summary><strong>Vérifier la signature du fichier .desktop avant de l’ouvrir</strong></summary>
 
-[Empreintes du lanceur KDE](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/SHA256SUMS)
+[Empreintes du lanceur KDE](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/SHA256SUMS)
 
 Enregistrez le lanceur, sa signature et la clé publique dans le même dossier. Exécutez ces commandes depuis ce dossier pour contrôler l’empreinte de la clé puis la signature du lanceur.
 
 ```bash
-kit=dolphin-design-2.7.7-kde.desktop
+kit=dolphin-design-2.8.2-kde.desktop
 echo '367d786e962449360dbf53e4c7dfe44ee4dfef0ef9d4a14273987b5216c09fc5  release.pub' | sha256sum --check - &&
 openssl pkeyutl -verify -rawin -pubin -inkey release.pub -sigfile "$kit.sig" -in "$kit"
 ```
@@ -93,13 +95,13 @@ Si une vérification échoue, interrompez l’installation. Pour vérifier l’a
 
 | Fichier | Utilisation |
 | --- | --- |
-| [Lanceur Fedora 45 x86_64](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/dolphin-design-2.7.7-fedora45-x86_64.desktop) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/dolphin-design-2.7.7-fedora45-x86_64.desktop.sig) | Copie du lanceur KDE pour les liens propres à Fedora. |
-| [Option terminal · .run](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/dolphin-design-2.7.7-fedora45-x86_64.run) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/dolphin-design-2.7.7-fedora45-x86_64.run.sig) | Si KDE ne lance pas le fichier `.desktop`, vérifiez la signature du `.run` avec les commandes ci-dessus en adaptant `kit`, puis exécutez `python3 -I "$kit" --check && python3 -I "$kit"`. |
-| [Sources V2.7.7](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/dolphin-design-2.7.7-source.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/dolphin-design-2.7.7-source.tar.gz.sig) | Pour une autre distribution, architecture ou série de Dolphin, [compilez localement](#compilation). |
-| [Archive Fedora 45](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/dolphin-design-2.7.7-fedora45-x86_64.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/dolphin-design-2.7.7-fedora45-x86_64.tar.gz.sig) | Pour examiner les fichiers ou utiliser le terminal, extrayez le kit vérifié puis lancez `python3 installer.py gui`. |
-| [Linux x86_64](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/dolphin-design-2.7.7-linux-x86_64.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/dolphin-design-2.7.7-linux-x86_64.tar.gz.sig) | Kit Fedora avec sources de secours. Le gestionnaire vérifie les bibliothèques et lance une compilation locale si nécessaire. |
-| [Linux aarch64](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/dolphin-design-2.7.7-linux-aarch64.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/dolphin-design-2.7.7-linux-aarch64.tar.gz.sig) | Sources signées pour ARM64. La compilation sur la machine cible nécessite les outils de développement. |
-| [Empreintes SHA-256](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/SHA256SUMS) | Enregistrez ce fichier à côté des téléchargements et lancez `sha256sum --check --ignore-missing SHA256SUMS`. Vérifiez que le fichier attendu est bien contrôlé. |
+| [Lanceur Fedora 45 x86_64](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/dolphin-design-2.8.2-fedora45-x86_64.desktop) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/dolphin-design-2.8.2-fedora45-x86_64.desktop.sig) | Copie du lanceur KDE pour les liens propres à Fedora. |
+| [Option terminal · .run](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/dolphin-design-2.8.2-fedora45-x86_64.run) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/dolphin-design-2.8.2-fedora45-x86_64.run.sig) | Si KDE ne lance pas le fichier `.desktop`, vérifiez la signature du `.run` avec les commandes ci-dessus en adaptant `kit`, puis exécutez `python3 -I "$kit" --check && python3 -I "$kit"`. |
+| [Sources V2.8.2](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/dolphin-design-2.8.2-source.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/dolphin-design-2.8.2-source.tar.gz.sig) | Pour une autre distribution, architecture ou série de Dolphin, [compilez localement](#compilation). |
+| [Archive Fedora 45](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/dolphin-design-2.8.2-fedora45-x86_64.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/dolphin-design-2.8.2-fedora45-x86_64.tar.gz.sig) | Pour examiner les fichiers ou utiliser le terminal, extrayez le kit vérifié puis lancez `python3 installer.py gui`. |
+| [Linux x86_64](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/dolphin-design-2.8.2-linux-x86_64.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/dolphin-design-2.8.2-linux-x86_64.tar.gz.sig) | Kit Fedora avec sources de secours. Le gestionnaire vérifie les bibliothèques et lance une compilation locale si nécessaire. |
+| [Linux aarch64](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/dolphin-design-2.8.2-linux-aarch64.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/dolphin-design-2.8.2-linux-aarch64.tar.gz.sig) | Sources signées pour ARM64. La compilation sur la machine cible nécessite les outils de développement. |
+| [Empreintes SHA-256](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/SHA256SUMS) | Enregistrez ce fichier à côté des téléchargements et lancez `sha256sum --check --ignore-missing SHA256SUMS`. Vérifiez que le fichier attendu est bien contrôlé. |
 
 Pour utiliser les commandes qui suivent, extrayez le kit vérifié. Si vous avez choisi les sources, [compilez-les](#compilation) avant de lancer le gestionnaire.
 
@@ -136,7 +138,7 @@ Lors de la première installation, ajoutez `--theme graphite`, `--theme slate`, 
 
 ## Le gestionnaire
 
-![Accueil de Dolphin Design avec l’aperçu d’Explorateur 11, les quatre thèmes et un point de restauration local](docs/2.7.6/manager-fr.png)
+![Accueil de Dolphin Design avec l’aperçu d’Explorateur 11, les quatre thèmes et un point de restauration local](docs/2.8.2/manager-fr.png)
 
 <p align="center"><sub>Accueil du gestionnaire · Explorateur 11 actif · Profil de démonstration</sub></p>
 
@@ -144,7 +146,7 @@ Utilisez <kbd>Alt</kbd> + <kbd>1</kbd> pour revenir à **Accueil**. Sélectionne
 
 | Mises à jour · Alt + 2 | Sauvegardes · Alt + 3 | Maintenance · Alt + 4 |
 | :---: | :---: | :---: |
-| [![Mode manuel et canal stable avec les nouveautés en français](docs/2.7.6/updates-fr.png)](docs/2.7.6/updates-fr.png) | [![Deux sauvegardes locales dont la copie Atelier épinglée](docs/2.7.6/backups-fr.png)](docs/2.7.6/backups-fr.png) | [![Analyse, réparation et retour à Dolphin natif](docs/2.7.6/maintenance-fr.png)](docs/2.7.6/maintenance-fr.png) |
+| [![Mode manuel et canal stable avec les nouveautés en français](docs/2.8.2/updates-fr.png)](docs/2.8.2/updates-fr.png) | [![Deux sauvegardes locales dont la copie Atelier épinglée](docs/2.8.2/backups-fr.png)](docs/2.8.2/backups-fr.png) | [![Analyse, réparation et retour à Dolphin natif](docs/2.8.2/maintenance-fr.png)](docs/2.8.2/maintenance-fr.png) |
 | Choisissez un mode de mise à jour et lisez les nouveautés en français ou en anglais. | Nommez une copie et épinglez-la pour la conserver au-delà de la limite choisie. | Analysez les modules, consultez le rapport local ou réparez le design. |
 
 ### Choisir le mode de mise à jour
@@ -153,7 +155,7 @@ Utilisez <kbd>Alt</kbd> + <kbd>1</kbd> pour revenir à **Accueil**. Sélectionne
 
 | Manuel · par défaut | Vérifier et me prévenir | Installer automatiquement |
 | :---: | :---: | :---: |
-| [![Installation manuelle sur le canal stable](docs/2.7.6/install-fr.png)](docs/2.7.6/install-fr.png) | [![Notification quotidienne dans Plasma](docs/2.7.6/notify-fr.png)](docs/2.7.6/notify-fr.png) | [![Installation automatique hebdomadaire](docs/2.7.6/auto-fr.png)](docs/2.7.6/auto-fr.png) |
+| [![Installation manuelle sur le canal stable](docs/2.8.2/install-fr.png)](docs/2.8.2/install-fr.png) | [![Notification quotidienne dans Plasma](docs/2.8.2/notify-fr.png)](docs/2.8.2/notify-fr.png) | [![Installation automatique hebdomadaire](docs/2.8.2/auto-fr.png)](docs/2.8.2/auto-fr.png) |
 | Aucune tâche en arrière-plan. Cliquez sur **Vérifier** pour consulter GitHub. | Plasma vous prévient dès qu’une version est disponible. Vous choisissez quand l’installer. | Le gestionnaire attend la fermeture de Dolphin, vérifie le kit, sauvegarde le design et installe la mise à jour. |
 
 Les deux derniers modes proposent une vérification **tous les jours** ou **toutes les semaines** et nécessitent `notify-send` ou KDialog. La première vérification a lieu peu après l’activation ou la connexion à Plasma. Une erreur peut déclencher une nouvelle tentative au bout d’une heure. Si la session est fermée, la prochaine vérification attend la reconnexion. Repasser en manuel supprime le démarrage automatique. Restaurer une sauvegarde ou désinstaller le design rétablit le mode manuel.
@@ -166,19 +168,19 @@ Si le test de démarrage échoue, le gestionnaire rétablit la version précéde
 2. Après fermeture de Dolphin, le kit vérifie les bibliothèques, la série de Dolphin et le démarrage des modules et du gestionnaire. Si la compilation locale est nécessaire, elle s’exécute avant la sauvegarde et l’installation, y compris en mode automatique. Les fichiers altérés sont refusés.
 3. En cas d’outil manquant, consultez **Mises à jour** et la section [Compilation](#compilation). Installez les dépendances adaptées à votre distribution puis relancez **Vérifier**. Le gestionnaire ne modifie aucun paquet système. Une incompatibilité de Dolphin ou un test en échec interrompt l’opération.
 
-Si votre gestionnaire propose uniquement le lien GitHub, vérifiez que vous êtes sur le canal stable et relancez la recherche. Si aucun kit ne convient, utilisez les [sources signées](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.7.7/dolphin-design-2.7.7-source.tar.gz) et suivez le guide de [compilation](#compilation).
+Si votre gestionnaire propose uniquement le lien GitHub, vérifiez que vous êtes sur le canal stable et relancez la recherche. Si aucun kit ne convient, utilisez les [sources signées](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/dolphin-design-2.8.2-source.tar.gz) et suivez le guide de [compilation](#compilation).
 
 Un clic droit sur le fond d’un dossier ouvre un menu sans la rangée de couleurs. Pour changer la couleur, utilisez **Affichage → Couleur du dossier** ou le clic droit sur l’icône du dossier si le module KDE est actif.
 
 ## Thèmes
 
-Même dossier de démonstration dans les quatre thèmes de la 2.7.6. Les fichiers et les sauvegardes sont fictifs.
+Comparez le volet **Gérer les lecteurs** dans les quatre thèmes. Cliquez sur une capture pour l’agrandir.
 
 | Graphite · par défaut | Explorateur 11 |
 | :---: | :---: |
-| [![Dossier Documents sous Graphite](docs/2.7.6/graphite-fr.png)](docs/2.7.6/graphite-fr.png) | [![Dossier Documents sous Explorateur 11](docs/2.7.6/explorer-fr.png)](docs/2.7.6/explorer-fr.png) |
+| [![Gérer les lecteurs sous Graphite](docs/2.8.2/graphite-fr.png)](docs/2.8.2/graphite-fr.png) | [![Gérer les lecteurs sous Explorateur 11](docs/2.8.2/explorer-fr.png)](docs/2.8.2/explorer-fr.png) |
 | **Ardoise** | **Porcelaine** |
-| [![Dossier Documents sous Ardoise](docs/2.7.6/slate-fr.png)](docs/2.7.6/slate-fr.png) | [![Dossier Documents sous Porcelaine](docs/2.7.6/porcelain-fr.png)](docs/2.7.6/porcelain-fr.png) |
+| [![Gérer les lecteurs sous Ardoise](docs/2.8.2/slate-fr.png)](docs/2.8.2/slate-fr.png) | [![Gérer les lecteurs sous Porcelaine](docs/2.8.2/porcelain-fr.png)](docs/2.8.2/porcelain-fr.png) |
 
 Ouvrez **Affichage → Thème**. Explorateur 11 conserve les onglets, la barre d’adresse, la recherche et les commandes au même endroit entre **Ce PC** et les dossiers. Pour retrouver cette disposition dans les autres thèmes, activez **Affichage → Configurer Dolphin Design… → Fonctionnalités → Barre d’outils unifiée**.
 
@@ -190,6 +192,26 @@ Dans **Affichage → Configurer Dolphin Design… → Général → Au démarrag
 
 Si le dossier est inaccessible, **Ce PC** s’ouvre à sa place. Le choix reste enregistré pour le prochain démarrage. Il est inclus dans les sauvegardes locales et exclu des profils JSON exportés.
 
+| Choix du dossier de démarrage | Documents en vue Icônes |
+| :---: | :---: |
+| [![Choix du dossier de démarrage](docs/2.8.2/startup-fr.png)](docs/2.8.2/startup-fr.png) | [![Documents en vue Icônes](docs/2.8.2/documents-fr.png)](docs/2.8.2/documents-fr.png) |
+
+### Gérer les lecteurs
+
+Dans **Ce PC**, un clic ouvre un lecteur connecté. Pour le retirer de la vue et de la barre latérale, faites un clic droit et choisissez **Masquer le lecteur**. Le disque système reste visible. Cliquez sur **Annuler** juste après le masquage ou utilisez **Gérer les lecteurs → Réafficher**. **Tout réafficher** annule tous les masquages manuels.
+
+- Par défaut, les clés débranchées et les téléphones que KDE Connect signale hors ligne disparaissent et reviennent à la reconnexion. Les partages réseau enregistrés restent disponibles.
+- **Déconnectés récemment** garde en mémoire au maximum cinq entrées pendant 24 heures, au plus tard jusqu’à la fermeture de la fenêtre. Désactivez **Masquer les lecteurs absents** pour les voir en grisé.
+- Les masquages manuels restent enregistrés localement pour les lecteurs identifiables. Pour un support sans identifiant stable, le masquage prend fin au débranchement. Masquer un lecteur préserve les fichiers, les montages et les associations KDE Connect.
+
+Depuis la 2.8.1, le masquage d’une clé USB dépend à la fois du volume et du matériel. Deux copies du même volume sur des clés identifiables peuvent ainsi être masquées séparément. Si une clé avait été masquée en 2.8.0, masquez-la de nouveau pour confirmer le choix sur le bon support.
+
+Dans les quatre thèmes, **Gérer les lecteurs** se referme avec la croix, le bouton de la barre d’outils ou la touche <kbd>Échap</kbd>. Les cartes reprennent progressivement leur place. Dans une fenêtre étroite, cliquez aussi en dehors du volet pour le fermer. Le mouvement suit la vitesse choisie dans Dolphin Design et respecte la désactivation des animations dans Plasma.
+
+| Ce PC avec le volet fermé | Volet en fenêtre étroite |
+| :---: | :---: |
+| [![Ce PC avec le volet fermé](docs/2.8.2/overview-fr.png)](docs/2.8.2/overview-fr.png) | [![Volet en fenêtre étroite](docs/2.8.2/compact-fr.png)](docs/2.8.2/compact-fr.png) |
+
 ## Sélectionner des fichiers
 
 Passez en vue **Détails** avec <kbd>Ctrl</kbd> + <kbd>3</kbd>. Faites glisser la souris dans la marge à gauche des icônes ou utilisez <kbd>Ctrl</kbd> + <kbd>A</kbd> pour tout sélectionner.
@@ -199,14 +221,12 @@ Passez en vue **Détails** avec <kbd>Ctrl</kbd> + <kbd>3</kbd>. Faites glisser l
 
 | Sélection multiple | Envoyer vers |
 | :---: | :---: |
-| [![Dix éléments sélectionnés et barre flottante dans la vue Détails](docs/2.7.6/details-fr.png)](docs/2.7.6/details-fr.png) | [![Dossier personnel et Dossier racine avec leurs flèches de sous-menu](docs/2.7.6/send-fr.png)](docs/2.7.6/send-fr.png) |
 | Dès le deuxième élément sélectionné, la barre apparaît au-dessus de la liste. Elle suit le volet actif sans décaler les fichiers ni réserver de bande en bas. | Dans les sous-menus, un espace sépare les noms longs comme **Dossier personnel** et **Dossier racine** de la flèche qui ouvre le niveau suivant. |
 
 ## Raccourcis et gestes utiles
 
 | Menu contextuel | Onglets et espaces de travail | Aperçu rapide |
 | :---: | :---: | :---: |
-| [![Actions du dossier Archives et accès au menu KDE](docs/2.7.6/menu-fr.png)](docs/2.7.6/menu-fr.png) | [![Menu d’onglet avec groupes et espaces de travail](docs/2.7.6/tabs-fr.png)](docs/2.7.6/tabs-fr.png) | [![Programme de la répétition dans l’aperçu rapide](docs/2.7.6/quick-fr.png)](docs/2.7.6/quick-fr.png) |
 | Un clic droit affiche les actions courantes. **Maj+F10** ouvre le menu KDE complet. | Faites un clic droit sur un onglet pour l’épingler, le grouper ou enregistrer une disposition. | Sélectionnez un fichier local et appuyez sur **Espace**. Parcourez la liste avec **←** et **→**. |
 
 Dans les réglages du design, activez **Fonctionnalités → Menus classiques de KDE** pour les retrouver. Pour vérifier la destination d’un glisser-déposer, survolez un dossier. Maintenez **Ctrl** pour copier ou **Maj** pour déplacer.

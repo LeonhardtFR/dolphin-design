@@ -25,7 +25,7 @@ def main():
             (trash / "info/Demo.txt.trashinfo").write_text(
                 f"[Trash Info]\nPath={home}/Demo.txt\nDeletionDate=2026-01-01T10:00:00\n")
             files = [home / "Documents", "trash:/"]
-        elif os.getenv("DOLPHIN_QA_WINDOW") == "motion":
+        elif os.getenv("DOLPHIN_QA_WINDOW") in ("motion", "drive-panel"):
             computer = home / ".local/share/dolphin/locations/Ce PC"
             computer.mkdir(parents=True)
             if os.getenv("DOLPHIN_QA_REDUCED"):

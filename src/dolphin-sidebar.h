@@ -138,6 +138,8 @@ public:
         shift.setParent(this);
         shift.setObjectName(QStringLiteral("DolphinSectionShift"));
 
+        if (auto *registry = dolphinRegistry(native->model()))
+            connect(&registry->changes, &QTimer::timeout, this, [this] { schedule(); });
         groupTimer.setSingleShot(true);
         connect(&groupTimer, &QTimer::timeout, this, [this] { refreshGroups(); });
         // The title replaces the handle. A held press lifts the section,
@@ -982,6 +984,7 @@ private:
         const QModelIndex current = closest(model, location);
         QStringList ids;
         QList<bool> visibleRows;
+        const auto *registry = dolphinRegistry(model);
         const bool showAll = original->allPlacesShown();
         bool rearrange = false;
         for (int row = 0; row < model->rowCount(); ++row) {
@@ -991,7 +994,7 @@ private:
             const bool visible = showAll || index == current ||
                 (!index.data(hiddenRole).toBool() && !index.data(groupHiddenRole).toBool());
             ids.append(id);
-            visibleRows.append(visible);
+            visibleRows.append(visible && (!registry || !registry->excludedRows.contains(row)));
             if (group != 4 && group != 5 && !sections.contains(id) && (visible || id == placesId())) {
                 createGroup(id, index.data(groupRole).toString(), group);
                 rearrange = true;

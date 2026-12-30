@@ -18,6 +18,7 @@
 #include <QInputDialog>
 #include <QGraphicsView>
 #include <QGraphicsEffect>
+#include <QGraphicsOpacityEffect>
 #include <QDockWidget>
 #include <QScrollBar>
 #include <QSpinBox>
@@ -1253,6 +1254,8 @@ void testMotion(QMainWindow *window, QTabWidget *pages)
     finish();
 }
 
+#include "drive-panel.h"
+
 void run()
 {
     QMainWindow *window = nullptr;
@@ -1265,6 +1268,8 @@ void run()
     for (auto *tabs : window->findChildren<QTabWidget *>())
         if (tabs->inherits("DolphinTabWidget"))
             pages = tabs;
+    if (pages && qEnvironmentVariable("DOLPHIN_QA_WINDOW") == "drive-panel")
+        return testDrivePanel(window, pages);
     if (pages && qEnvironmentVariable("DOLPHIN_QA_WINDOW") == "trash") {
         require(pages->count() == 2, "isolated folder and trash tabs");
         auto *bar = part<QToolBar>(window, "DolphinCommands");

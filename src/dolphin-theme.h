@@ -160,9 +160,21 @@ void refreshDolphinStyle()
         .arg(dolphinMixColor(palette.alternateBase().color(), palette.windowText().color(), .14).name(),
              tint(QPalette::Button, QPalette::ButtonText),
              tint(QPalette::Highlight, QPalette::HighlightedText));
+    const auto paper = palette.window().color();
+    const auto ink = palette.windowText().color();
+    const auto panel = QStringLiteral(
+        "QFrame#DolphinDrivePanel { border-left: 1px solid %1; }"
+        "QFrame#DolphinDriveNote { border-top: 1px solid %1; }"
+        "QFrame#DolphinDriveRow { border-bottom: 1px solid %1; }"
+        "QLabel#DolphinDriveHint { color: %2; }"
+        "QLabel#DolphinDriveNumber { color: %2; background: %3; }"
+        "QFrame#DolphinDrivePanel QToolButton#DolphinDriveRestore { border-color: %1; }")
+        .arg(dolphinMixColor(paper, ink, .12).name(),
+             dolphinMixColor(paper, ink, paper.lightnessF() < .5 ? .75 : .72).name(),
+             dolphinMixColor(paper, ink, .08).name());
     paintedPalette = palette;
     lastExplorer = explorer;
-    qApp->setStyleSheet(base + marker + hover + dolphinAccentStyle(palette)
+    qApp->setStyleSheet(base + marker + hover + panel + dolphinAccentStyle(palette)
                         + (explorer ? explorerStyle(palette) : QString()));
 }
 

@@ -1,3 +1,9 @@
+#include <QShortcut>
+#include <QtDBus/QDBusConnection>
+#include <QtDBus/QDBusMessage>
+#include <QtDBus/QDBusPendingReply>
+#include <QtDBus/QDBusPendingCallWatcher>
+#include <QtDBus/QDBusError>
 #include <KFilePlacesView>
 #include <KFileCopyToMenu>
 #include <KFormat>
@@ -207,6 +213,8 @@ static int dolphinDuration(int ms);
 #include "dolphin-elided-label.h"
 #include "dolphin-motion.h"
 #include "dolphin-feedback.h"
+static QColor designReadableAccent(QColor requested, QColor base, QColor text);
+#include "dolphin-feature-switch.h"
 #include "dolphin-drives.h"
 #include "dolphin-computer.h"
 #include "dolphin-drive-tree.h"
@@ -788,6 +796,9 @@ private:
     QPointer<QAction> searchEditPlacement;
     QPointer<QAction> searchButtonPlacement;
     QPointer<QAction> commandTail;
+    QPointer<QAction> managePlacement;
+    QPointer<QToolButton> manageDrives, manageClassic, undoDrive;
+    QPointer<DolphinElidedLabel> driveMessage;
     QPointer<QWidgetAction> galleryOptions;
     QPointer<QAction> detailDensity;
     QPointer<QToolButton> compactButton;
@@ -1673,6 +1684,27 @@ private:
         auto *row = new QHBoxLayout(tools);
         row->setContentsMargins(0, 0, 4, 0);
         row->setSpacing(4);
+        auto *action = new QAction(QIcon::fromTheme(QStringLiteral("configure-symbolic")),
+                                   label("Manage drives"), window);
+        action->setObjectName(QStringLiteral("DolphinManageDrivesAction"));
+        connect(action, &QAction::triggered, this, [this] {
+            if (!computerView) return;
+            if (!inComputer) openUrl(dolphinComputerUrl());
+            computerView->manage(true);
+        });
+        overflow->addAction(action);
+        manageDrives = iconButton(commands, "DolphinManageDrives", "configure-symbolic", "Manage drives");
+        managePlacement = commands->insertWidget(commandTail, manageDrives);
+        manageClassic = iconButton(tools, "DolphinManageClassic", "configure-symbolic", "Manage drives");
+        for (auto *button : {manageDrives.data(), manageClassic.data()}) {
+            button->setCheckable(true);
+            button->setIcon(QIcon::fromTheme(QStringLiteral("configure-symbolic"),
+                QIcon::fromTheme(QStringLiteral("preferences-system-symbolic"), dolphinSidebarComputerIcon())));
+            connect(button, &QToolButton::clicked, this, [this](bool on) {
+                if (computerView) computerView->manage(on);
+            });
+        }
+        row->addWidget(manageClassic);
         computerSort = iconButton(tools, "DolphinComputerSort", "view-sort-ascending-symbolic", "Sort");
         computerSort->setPopupMode(QToolButton::InstantPopup);
         auto *sort = new QMenu(computerSort);
@@ -2023,7 +2055,7 @@ private:
         // text size while retaining each control's own font weight.
         const auto textSize = window->font().pointSizeF();
         for (auto *button : {createButton.data(), sortButton.data(), appearanceButton.data(), previewButton.data(),
-                             trashButton.data(), searchShortcut.data(), gridButton.data(), listButton.data(), compactButton.data()}) {
+                             trashButton.data(), manageDrives.data(), manageClassic.data(), searchShortcut.data(), gridButton.data(), listButton.data(), compactButton.data()}) {
             if (button && textSize > 0 && !qFuzzyCompare(button->font().pointSizeF(), textSize)) {
                 auto font = button->font();
                 font.setPointSizeF(textSize);
@@ -2032,12 +2064,19 @@ private:
         }
         // Keep text for the main actions before adding the optional clipboard group.
         const int width = window->width();
+        if (managePlacement) {
+            managePlacement->setVisible(sharedChrome && inComputer);
+            for (auto *button : {manageDrives.data(), manageClassic.data()}) {
+                const auto style = width >= (sharedChrome ? 920 : 970) ? Qt::ToolButtonTextBesideIcon : Qt::ToolButtonIconOnly;
+                if (button && button->toolButtonStyle() != style) button->setToolButtonStyle(style);
+            }
+        }
         if (inComputer && computerSort) {
             const auto style = width >= 620 ? Qt::ToolButtonTextBesideIcon : Qt::ToolButtonIconOnly;
             if (computerSort->toolButtonStyle() != style)
                 computerSort->setToolButtonStyle(style);
         }
-        int labelled = 66; // outer margins and the overflow button
+        int labelled = 66 + (inComputer && sharedChrome && manageDrives ? manageDrives->sizeHint().width() + 6 : 0); // outer margins and the overflow button
         for (auto *button : {createButton.data(), sortButton.data(), appearanceButton.data(), previewButton.data(),
                              trash ? trashButton.data() : nullptr}) {
             if (button && (sharedChrome || !inComputer || button == appearanceButton)) {
@@ -3410,6 +3449,15 @@ private:
         };
         computerView = new DolphinComputerView(model, updateCounts, [this](const QUrl &url) { openUrl(url); },
                                                [this](const QUrl &url) { openDriveTab(url); }, frame);
+        computerView->visibilityChanged = [this] {
+            if (!computerView) return;
+            for (auto *button : {manageDrives.data(), manageClassic.data()})
+                if (button) button->setChecked(computerView->managing());
+            const auto *registry = computerView->registry.data();
+            if (registry && registry->unreachable(currentLocation()))
+                openUrl(dolphinComputerUrl());
+            refresh.start();
+        };
         contentStack->addWidget(computerView);
         if (sidebar)
             sidebar->linkDrives(computerView);
@@ -3432,6 +3480,17 @@ private:
         selectionName->setObjectName(QStringLiteral("DolphinSelectedFilename"));
         selectionName->hide();
         row->addWidget(selectionName, 1);
+        driveMessage = new DolphinElidedLabel(Qt::ElideMiddle, selectionBar);
+        driveMessage->setObjectName(QStringLiteral("DolphinDriveMessage"));
+        driveMessage->hide();
+        row->addWidget(driveMessage, 2);
+        undoDrive = iconButton(selectionBar, "DolphinDriveUndo", "edit-undo-symbolic", "Undo");
+        undoDrive->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        undoDrive->hide();
+        row->addWidget(undoDrive);
+        connect(undoDrive, &QToolButton::clicked, this, [this] {
+            if (computerView && computerView->registry) computerView->registry->undo();
+        });
 
         auto *open = iconButton(selectionBar, "DolphinSelectionOpen", "document-open-symbolic", "Open");
         auto *copy = iconButton(selectionBar, "DolphinSelectionCopy", "edit-copy-symbolic", "Copy");
@@ -3495,7 +3554,7 @@ private:
         if (back && forward && designFlag("swipe")) {
             new DolphinHistorySwipe(frame, tabs, back, forward, [this]() -> QAbstractScrollArea * {
                 if (inComputer)
-                    return computerView;
+                    return computerView ? computerView->driveArea() : nullptr;
                 if (inSearch)
                     return searchPanel->list;
                 if (const auto *view = activeFileView()) {
@@ -3681,8 +3740,16 @@ private:
         const bool inspectorOwnsSelection = selected.isValid() && selected == lastPreviewedUrl &&
             previewDock && previewDock->isVisible() && previewOpen && !previewOpen->isHidden();
         const bool showViews = explorer && !inSearch;
-        const bool show = (floatingStatus || count > 0 || (showViews && inComputer)) && !inspectorOwnsSelection;
-        if (showViews && inComputer && selectionCount->text() != driveSummary)
+        auto *registry = computerView ? computerView->registry.data() : nullptr;
+        const bool message = registry && !registry->notice.isEmpty();
+        if (message) {
+            driveMessage->setText(registry->notice);
+            driveMessage->setToolTip(Qt::convertFromPlainText(registry->notice));
+        }
+        driveMessage->setVisible(message);
+        undoDrive->setVisible(message && !registry->pending.isEmpty());
+        const bool show = message || ((floatingStatus || count > 0 || (showViews && inComputer)) && !inspectorOwnsSelection);
+        if (inComputer && selectionCount->text() != driveSummary)
             selectionCount->setText(driveSummary);
         if (showViews) {
             const int mode = displayedMode();

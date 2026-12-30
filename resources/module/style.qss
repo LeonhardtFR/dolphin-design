@@ -1187,3 +1187,35 @@ KToolBar#mainToolBar[computerMode="false"] QWidget#DolphinComputerTrail {
 KToolBar#mainToolBar[computerMode="false"] QWidget#DolphinComputerTrail QFrame#DolphinComputerRule {
     background: transparent;
 }
+
+/* The tab strip and navigation row share a continuous edge. */
+QToolBar#DolphinTabBand, KToolBar#mainToolBar, KToolBar#mainToolBar[computerMode="true"] {
+    border-top: 0;
+    border-bottom: 0;
+}
+QFrame#DolphinDrivePanel {
+    background: palette(window); border: none; border-left: 1px solid palette(mid);
+}
+QWidget#DolphinDrivePanelPage, QFrame#DolphinDrivePanel QScrollArea {
+    background: palette(window); border: 0;
+}
+QLabel#DolphinDriveHeading {
+    background: transparent; color: palette(window-text); font-weight: 600;
+}
+QCheckBox#DolphinDriveAuto { background: transparent; border: 0; padding: 0; }
+QLabel#DolphinDriveHint { background: transparent; padding: 0; }
+QLabel#DolphinDriveNumber { border-radius: 7px; padding: 1px 5px; min-width: 11px; }
+QFrame#DolphinDriveRow, QFrame#DolphinDriveNote { background: transparent; border: 0; }
+QFrame#DolphinDrivePanel QToolButton, QToolButton#DolphinDriveUndo {
+    background: transparent; border: 1px solid transparent; color: palette(link);
+    border-radius: 6px; padding: 5px 6px;
+}
+QFrame#DolphinDrivePanel QToolButton#DolphinDriveRestore { border-color: palette(mid); }
+QFrame#DolphinDrivePanel QToolButton:hover, QToolButton#DolphinDriveUndo:hover {
+    background: palette(highlight); color: palette(highlighted-text);
+}
+QFrame#DolphinDrivePanel QToolButton:focus, QToolButton#DolphinDriveUndo:focus { border: 1px solid palette(link); border-radius: 6px; }
+QToolButton#DolphinDriveOfflineMenu::menu-indicator { image: none; }
+QPushButton#DolphinDriveBackdrop, QPushButton#DolphinDriveBackdrop:hover {
+    background: rgba(0,0,0,55); border: none; border-radius: 0;
+}

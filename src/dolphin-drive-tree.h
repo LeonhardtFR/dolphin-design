@@ -78,11 +78,11 @@ public:
             }
             const auto &node = it.value();
             const auto drive = rootDrive(item);
-            if (!drive || !dolphinDriveCurrent(*drive))
+            if (!drive || (!drive->disconnected && !dolphinDriveCurrent(*drive)))
                 return;
             const auto global = viewport()->mapToGlobal(point);
             if (node.drive) {
-                dolphinDriveMenu(this, global, *node.drive, navigate, openTab);
+                dolphinDriveMenu(this, global, *node.drive, navigate, openTab, registry);
             } else if (openTab) {
                 auto *menu = new QMenu(this);
                 menu->setAttribute(Qt::WA_DeleteOnClose);
@@ -104,23 +104,11 @@ public:
         refresh.setSingleShot(true);
         refresh.setInterval(45);
         connect(&refresh, &QTimer::timeout, this, [this] { rebuild(); });
-        mountWatch.setInterval(3000);
-        connect(&mountWatch, &QTimer::timeout, this, [this] {
-            if (isVisible() && mounts != readDolphinMounts())
-                rebuild();
-        });
-        if (places) {
-            const auto schedule = [this] { if (isVisible() && !refresh.isActive()) refresh.start(); };
-            connect(places, &QAbstractItemModel::dataChanged, this, schedule);
-            connect(places, &QAbstractItemModel::rowsInserted, this, schedule);
-            connect(places, &QAbstractItemModel::rowsRemoved, this, schedule);
-            connect(places, &QAbstractItemModel::rowsMoved, this, schedule);
-            connect(places, &QAbstractItemModel::modelReset, this, schedule);
-            connect(places, &QAbstractItemModel::layoutChanged, this, schedule);
-            connect(places, &QObject::destroyed, this, schedule);
-            if (auto *source = qobject_cast<KFilePlacesModel *>(places))
-                connect(source, &KFilePlacesModel::reloaded, this, schedule);
-        }
+        registry = dolphinRegistry(places);
+        if (registry)
+            connect(&registry->changes, &QTimer::timeout, this, [this] {
+                if (isVisible()) rebuild();
+            });
     }
 
     ~DolphinDriveTree() override
@@ -130,6 +118,7 @@ public:
 
     void reload()
     {
+        if (registry) registry->scan();
         contentsDirty = true;
         if (isVisible())
             rebuild();
@@ -158,14 +147,14 @@ protected:
     void showEvent(QShowEvent *event) override
     {
         QTreeWidget::showEvent(event);
-        mountWatch.start();
+        if (registry) registry->scan();
         rebuild();
     }
 
     void hideEvent(QHideEvent *event) override
     {
         clearHover();
-        mountWatch.stop();
+
         refresh.stop();
         QTreeWidget::hideEvent(event);
     }
@@ -403,8 +392,8 @@ private:
     const DolphinDriveAction navigate;
     const DolphinDriveAction openTab;
     QTimer refresh;
-    QTimer mountWatch;
-    DolphinMounts mounts;
+    QPointer<DolphinDriveRegistry> registry;
+
     QFileSystemWatcher watcher;
     QTimer refreshFiles;
     QSet<QString> changedDirectories;
@@ -541,7 +530,7 @@ private:
         if (it == nodes.cend())
             return;
         if (it->drive && it->drive->offlineVolume()) {
-            dolphinVolumeInfo(this, *it->drive);
+            dolphinVolumeInfo(this, *it->drive, registry);
         } else if (it->drive) {
             openDolphinDrive(*it->drive, this, [this, source = location, open](const QUrl &url) {
                 if (isVisible() && source == location)
@@ -606,8 +595,7 @@ private:
 
     void rebuild()
     {
-        mounts = readDolphinMounts();
-        const auto available = dolphinDriveEntries(places, mounts);
+        const auto available = registry ? registry->displayed : QList<DolphinDrive>{};
         if (!contentsDirty && shown == available)
             return;
         rebuilding = true;
@@ -634,7 +622,7 @@ private:
             for (const auto &drive : std::as_const(shown)) {
                 if (drive.kind != kind || drive.offlineVolume())
                     continue;
-                const auto id = drive.root.isValid() ? dolphinDriveKey(drive)
+                const auto id = !drive.identity.isEmpty() ? drive.identity
                                                     : QStringLiteral("unmounted-%1").arg(drive.index.row());
                 if (!drive.needsMount && mounting.isValid() && drive.index == mounting) {
                     expanded.insert(id);
@@ -642,7 +630,11 @@ private:
                 }
                 auto *item = addNode(invisibleRootItem(), drive.name, dolphinSidebarDriveIcon(drive), {drive.root, id, drive});
                 item->setDisabled(drive.busy);
-                if (!drive.busy && !drive.needsMount && expanded.contains(id))
+                if (drive.disconnected) {
+                    item->setChildIndicatorPolicy(QTreeWidgetItem::DontShowIndicator);
+                    item->setForeground(0, palette().color(QPalette::Disabled, QPalette::Text));
+                    item->setToolTip(0, label("Disconnected"));
+                } else if (!drive.busy && !drive.needsMount && expanded.contains(id))
                     item->setExpanded(true);
             }
         }

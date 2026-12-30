@@ -65,60 +65,6 @@ private:
 };
 
 // Retain the checkbox keyboard and accessibility behavior. The full row toggles it.
-class DolphinFeatureSwitch final : public QCheckBox
-{
-public:
-    DolphinFeatureSwitch(const QString &name, QWidget *parent)
-        : QCheckBox(name, parent), slide(this, 145, [this](qreal) { update(); })
-    {
-        setAccessibleName(name);
-        setCursor(Qt::PointingHandCursor);
-        setAttribute(Qt::WA_Hover);
-        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-        connect(this, &QCheckBox::toggled, this, [this](bool on) { slide.move(on ? 1. : 0.); });
-    }
-
-    QSize sizeHint() const override
-    {
-        return {fontMetrics().horizontalAdvance(accessibleName()) + 74, qMax(48, fontMetrics().height() + 22)};
-    }
-
-protected:
-    bool hitButton(const QPoint &pos) const override { return rect().contains(pos); }
-    void paintEvent(QPaintEvent *) override
-    {
-        const auto colors = palette();
-        const auto ink = colors.windowText().color();
-        const auto base = colors.window().color();
-        const auto accent = designReadableAccent(colors.link().color(), base, ink);
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
-        if (underMouse() || hasFocus()) {
-            p.setPen(hasFocus() && testAttribute(Qt::WA_KeyboardFocusChange) ? QPen(accent, 1.5) : QPen(Qt::NoPen));
-            auto color = ink;
-            color.setAlphaF(isDown() ? .11 : .055);
-            p.setBrush(color);
-            p.drawRoundedRect(QRectF(rect()).adjusted(1, 2, -1, -2), 7, 7);
-        }
-        p.setPen(ink);
-        p.drawText(rect().adjusted(10, 0, -56, 0), Qt::AlignVCenter | Qt::AlignLeft, accessibleName());
-
-        const qreal fraction = slide.value();
-        const QRectF track(width() - 47, qRound((height() - 20) / 2.), 37, 20);
-        p.setPen(QPen(dolphinMixColor(dolphinMixColor(base, ink, .49), accent, fraction), 1.2));
-        p.setBrush(dolphinMixColor(dolphinMixColor(base, ink, .08), accent, fraction));
-        p.drawRoundedRect(track, 10, 10);
-        p.setPen(Qt::NoPen);
-        p.setBrush(dolphinMixColor(dolphinMixColor(base, ink, .76), base, fraction));
-        const auto radius = underMouse() ? 7. : 6.;
-        p.drawEllipse(QPointF(track.left() + 10 + 17 * fraction, track.center().y()), radius, radius);
-    }
-
-private:
-    DolphinTransition slide;
-};
-
-
 // The theme's native drop-down subcontrol can add a second, square frame.
 // Leave popup handling and accessibility to Qt and draw the glyph in the reserved space.
 class DolphinDesignCombo final : public QComboBox

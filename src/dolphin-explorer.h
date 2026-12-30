@@ -99,7 +99,7 @@ QString explorerStyle(const QPalette &palette)
 QToolBar#DolphinTabBand {
     background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
               stop:0 #151c29, stop:0.6 #1e2738, stop:1 #141b28);
-    border-bottom: 1px solid #131821;
+    border-bottom: 0;
 }
 QToolBar#DolphinTabBand QToolButton#DolphinAllTabs,
 QToolBar#DolphinTabBand QToolButton#DolphinAddTab { background: transparent; }
@@ -107,9 +107,9 @@ QToolBar#DolphinTabBand QToolButton#DolphinAllTabs:hover,
 QToolBar#DolphinTabBand QToolButton#DolphinAddTab:hover { background: palette(button); }
 KToolBar#mainToolBar, QToolBar#DolphinCommands {
     background: palette(window);
-    border-bottom: 1px solid #11151e;
+    border-bottom: 0;
 }
-QToolBar#DolphinCommands { spacing: 5px; border-bottom-color: #363b43; }
+QToolBar#DolphinCommands { spacing: 5px; border-bottom: 1px solid #363b43; }
 QToolBar#DolphinCommands > QToolButton { border-radius: 4px; }
 QToolBar#DolphinCommands > QToolButton#DolphinNew:enabled {
     background: transparent; color: palette(window-text); font-weight: normal;
