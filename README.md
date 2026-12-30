@@ -130,7 +130,7 @@ python3 installer.py check
 
 Use `--updates notify --frequency daily` for daily notifications or `--updates auto --frequency weekly` for weekly automatic installations. Use `python3 installer.py preferences --updates manual` to stop scheduled checks.
 
-On first installation, pass `--theme graphite`, `--theme slate`, `--theme porcelain` or `--theme explorer` to `install`. The installer adds a per-user launcher, menu entry, palette and icons. It keeps your startup folder, tab restoration and close confirmation settings.
+On first installation, pass `--theme graphite`, `--theme slate`, `--theme porcelain` or `--theme explorer` to `install`. The installer adds a per-user launcher, menu entry, palette and icons. It preserves Dolphin’s native startup folder, tab restoration and close confirmation settings.
 
 </details>
 
@@ -180,9 +180,15 @@ The same demo folder in all four 2.7.6 themes. Files and backups are sample data
 | **Slate** | **Porcelain** |
 | [![Documents folder in Slate](docs/2.7.6/slate-en.png)](docs/2.7.6/slate-en.png) | [![Documents folder in Porcelain](docs/2.7.6/porcelain-en.png)](docs/2.7.6/porcelain-en.png) |
 
-Choose **View → Theme**. Explorer 11 keeps the tabs, address bar, search box and commands in place as you switch between folders and **This PC**. To use the shared layout in the other themes, enable **View → Dolphin Design settings… → Same toolbar in This PC and folders**.
+Choose **View → Theme**. Explorer 11 keeps the tabs, address bar, search box and commands in place as you switch between folders and **This PC**. To use the shared layout in the other themes, enable **View → Dolphin Design settings… → Features → Unified toolbar**.
 
-In **Dolphin Design settings…**, adjust toolbar density, row height and accent color. Choose **Fast**, **Balanced** (default), **Smooth** or **Slow motion ×3**. Clear **Interface animations** to disable transitions. JSON presets from 2.3 still work. Review the settings before applying and reopen Dolphin to load every change.
+In **Dolphin Design settings… → General**, adjust toolbar density, row height and accent color. Choose **Fast**, **Balanced** (default), **Smooth** or **Slow motion ×3**. Turn off **Features → Interface animations** to disable transitions. Use **Profiles** to import or export a preset or restore defaults. JSON presets from 2.3 still work. Review the settings before applying and reopen Dolphin to load every change.
+
+### Choosing the startup folder (development build)
+
+Go to **View → Dolphin Design settings… → General → On startup** and select **This PC** (default), **Home**, **Dolphin settings** or **Choose a folder…**. Select **Save**. The choice applies the next time you launch Dolphin without a destination or click **Open Dolphin** in the manager. Links to files and folders take priority.
+
+If the folder is unavailable, Dolphin opens **This PC** and keeps your choice for the next launch. Local backups include this preference. Shared JSON presets exclude it.
 
 ## Selecting files
 
@@ -203,7 +209,7 @@ Press <kbd>Ctrl</kbd> + <kbd>3</kbd> for **Details**. Drag in the margin to the 
 | [![Actions for the Archives folder and access to the KDE menu](docs/2.7.6/menu-en.png)](docs/2.7.6/menu-en.png) | [![Tab menu with groups and workspaces](docs/2.7.6/tabs-en.png)](docs/2.7.6/tabs-en.png) | [![Soundcheck schedule in Quick Look](docs/2.7.6/quick-en.png)](docs/2.7.6/quick-en.png) |
 | Right-click for common actions. **Shift+F10** opens the full KDE menu. | Right-click a tab to pin it, group it or save a workspace. | Select a local file and press **Space**. Use **←** and **→** to browse the list. |
 
-You can switch back to classic menus in the design settings. Drag over a folder to preview the destination. Hold **Ctrl** to copy or **Shift** to move.
+To switch back, turn on **Features → Classic KDE menus** in the design settings. Drag over a folder to preview the destination. Hold **Ctrl** to copy or **Shift** to move.
 
 Opening a workspace adds its tabs to your current ones. Workspaces save up to 64 local folders, including This PC. They exclude remote URLs and searches. The private file `$XDG_STATE_HOME/dolphin-design/workspaces.json` contains folder paths and is separate from exported design presets.
 

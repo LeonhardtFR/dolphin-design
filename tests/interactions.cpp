@@ -14,11 +14,13 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileDialog>
 #include <QInputDialog>
 #include <QGraphicsView>
 #include <QGraphicsEffect>
 #include <QDockWidget>
 #include <QScrollBar>
+#include <QSpinBox>
 #include <QGraphicsWidget>
 #include <QTabBar>
 #include <QJsonDocument>
@@ -40,6 +42,7 @@
 #include <QPdfWriter>
 #include <QPointer>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QTabWidget>
 #include <QStyle>
 #include <QStyleOptionButton>
@@ -1356,10 +1359,55 @@ void run()
 
     auto *prefs = openDesignSettings(window);
     part<QComboBox>(prefs, "DesignDensity")->setCurrentIndex(1);
+    auto *pagesBar = part<QTabBar>(prefs, "DesignPages");
+    auto *computerChoice = part<QRadioButton>(prefs, "DesignStart_computer");
+    auto *homeChoice = part<QRadioButton>(prefs, "DesignStart_home");
+    auto *folderChoice = part<QRadioButton>(prefs, "DesignStart_folder");
+    require(computerChoice->isVisible() && computerChoice->isChecked(), "default startup is This PC");
+    homeChoice->click();
+    require(homeChoice->isChecked() && !computerChoice->isChecked(), "exclusive startup choices");
+    QTimer::singleShot(60, [] {
+        auto *dialog = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+        require(dialog, "local startup folder chooser");
+        dialog->reject();
+    });
+    folderChoice->click();
+    require(homeChoice->isChecked() && !folderChoice->isChecked(), "cancel folder chooser keeps the previous selection");
+    const auto documents = QDir::homePath() + "/Documents";
+    QTimer::singleShot(60, [documents] {
+        auto *dialog = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+        require(dialog, "choose custom startup folder");
+        dialog->setDirectory(documents);
+        static_cast<QDialog *>(dialog)->accept();
+    });
+    folderChoice->click();
+    require(folderChoice->isChecked() && folderChoice->toolTip() == documents, "picked folder shown in settings");
     auto *motion = part<QComboBox>(prefs, "DesignMotionSpeed");
     require(motion->count() == 4 && motion->currentIndex() == 1, "old presets use balanced motion");
+    auto *height = part<QSpinBox>(prefs, "DesignRowPadding");
+    auto *increase = part<QPushButton>(prefs, "DesignIncrease");
+    auto *decrease = part<QPushButton>(prefs, "DesignDecrease");
+    require(!increase->autoRepeat() && !decrease->autoRepeat(), "one step per press");
+    require(!decrease->isEnabled() && height->buttonSymbols() == QAbstractSpinBox::NoButtons,
+            "no duplicate spin arrows or negative padding");
+    increase->click();
+    require(height->value() == 1 && decrease->isEnabled(), "increase row padding");
+    height->setValue(12);
+    require(!increase->isEnabled(), "upper limit disables increase");
+    decrease->click();
+    require(height->value() == 11 && increase->isEnabled(), "decrease row padding");
+    height->setValue(0);
     motion->setCurrentIndex(0);
-    part<QCheckBox>(prefs, "Design_animations")->setChecked(false);
+    pagesBar->setCurrentIndex(1);
+    auto *animations = part<QCheckBox>(prefs, "Design_animations");
+    require(animations->isVisible() && !computerChoice->isVisible(), "features have their own settings page");
+    const auto switches = prefs->findChildren<QCheckBox *>();
+    require(switches.size() == 12, "all feature switches are present");
+    for (auto *feature : switches)
+        require(feature->isVisible() && feature->width() >= feature->fontMetrics().horizontalAdvance(feature->accessibleName()) + 66,
+                "switch has space for its label and control");
+    animations->click();
+    pagesBar->setCurrentIndex(0);
     require(!motion->isEnabled(), "master switch disables speed");
     QTimer::singleShot(60, [] {
         auto *picker = qobject_cast<QColorDialog *>(QApplication::activeModalWidget());
@@ -1373,6 +1421,53 @@ void run()
     QFile saved(QDir::homePath() + "/.config/dolphin-design.json");
     require(saved.open(QIODevice::ReadOnly), "saved preferences");
     const auto json = QJsonDocument::fromJson(saved.readAll()).object();
+    require(json.value("startupLocation") == documents, "startup folder saved locally");
+    auto *reopened = openDesignSettings(window);
+    auto *choice = part<QRadioButton>(reopened, "DesignStart_folder");
+    require(choice->isChecked() && choice->toolTip() == documents, "custom startup folder survives reopening settings");
+    auto *profileTabs = part<QTabBar>(reopened, "DesignPages");
+    profileTabs->setCurrentIndex(2);
+    require(part<QPushButton>(reopened, "DesignExport")->isVisible(), "profile actions grouped together");
+    const auto presetPath = QDir::homePath() + "/shared.json";
+    const auto selectPreset = [presetPath] {
+        auto *dialog = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+        require(dialog, "preset picker");
+        // The visible dialog keeps the focused filename editor's text when
+        // selectFile() is called after showing it. Enter the absolute path.
+        part<QLineEdit>(dialog, "fileNameEdit")->setText(presetPath);
+        require(dialog->selectedFiles().value(0) == presetPath, "preset path in disposable home");
+        static_cast<QDialog *>(dialog)->accept();
+    };
+    QTimer::singleShot(60, selectPreset);
+    part<QPushButton>(reopened, "DesignExport")->click();
+    QFile preset(presetPath);
+    require(preset.open(QIODevice::ReadOnly), "export local preset");
+    auto shared = QJsonDocument::fromJson(preset.readAll()).object();
+    preset.close();
+    require(shared.value("density") == "compact" && !shared.contains("startupLocation"),
+            "shareable preset excludes startup folder");
+    shared["startupLocation"] = "home";
+    shared["density"] = "comfortable";
+    require(preset.open(QIODevice::WriteOnly), "prepare external preset");
+    preset.write(QJsonDocument(shared).toJson());
+    preset.close();
+    QTimer::singleShot(60, selectPreset);
+    part<QPushButton>(reopened, "DesignImport")->click();
+    require(part<QComboBox>(reopened, "DesignDensity")->currentIndex() == 2 && choice->isChecked() && choice->toolTip() == documents,
+            "import affects appearance but cannot redirect startup");
+    require(profileTabs->currentIndex() == 0, "import returns to general settings");
+    auto *dolphinStart = part<QRadioButton>(reopened, "DesignStart_dolphin");
+    dolphinStart->click();
+    require(dolphinStart->isChecked(), "can use native startup settings");
+    profileTabs->setCurrentIndex(2);
+    part<QPushButton>(reopened, "DesignDefaults")->click();
+    require(profileTabs->currentIndex() == 0 && part<QRadioButton>(reopened, "DesignStart_computer")->isChecked(),
+            "defaults reset startup and show the result");
+    reopened->reject();
+    wait();
+    saved.close();
+    require(saved.open(QIODevice::ReadOnly), "reopen settings file after cancellation");
+    require(QJsonDocument::fromJson(saved.readAll()).object() == json, "cancel settings preserves startup folder");
     require(json.value("motionSpeed") == "fast", "motion preset persisted");
     require(!json.value("animations").toBool(true) && toolbar->height() == compact, "apply compact preset");
     require(json.value("accent").toString() == "#26a187" &&

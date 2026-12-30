@@ -1021,14 +1021,84 @@ QWidget#DolphinPreviewHandle:focus {
     background: palette(text);
     border-radius: 3px;
 }
-QFrame#DesignFeatures {
+/* Design settings are scoped to this dialog. Leave native KDE dialogs alone. */
+QTabBar#DesignPages {
     background: palette(base);
     border-radius: 9px;
 }
-QFrame#DesignFeatures QCheckBox { spacing: 7px; padding: 2px; }
-QDialog#DolphinDesignSettings QComboBox,
-QDialog#DolphinDesignSettings QSpinBox { min-height: 26px; }
-QDialog#DolphinDesignSettings QPushButton { min-height: 23px; }
+QTabBar#DesignPages::tab {
+    background: transparent;
+    border-radius: 7px;
+    margin: 3px;
+    padding: 7px 14px;
+    color: palette(text);
+}
+QTabBar#DesignPages::tab:hover { background: palette(button); color: palette(button-text); }
+QTabBar#DesignPages::tab:selected {
+    background: palette(highlight);
+    color: palette(highlighted-text);
+    font-weight: 600;
+}
+QTabBar#DesignPages[dolphinKeyboardFocus="true"]::tab:selected:focus { border: 1px solid palette(link); }
+QLabel#DesignNote, QLabel#DesignDestination { color: palette(placeholder-text); }
+QLabel#DesignDestination { padding-left: 3px; }
+QFrame#DesignPanel QComboBox { min-width: 194px; min-height: 34px; }
+QFrame#DesignPanel QComboBox::drop-down {
+    width: 36px;
+    background: transparent;
+    border: 0;
+}
+QFrame#DesignPanel QComboBox::down-arrow { image: none; width: 0; height: 0; }
+QFrame#DesignPanel QComboBox QAbstractItemView {
+    background: palette(button);
+    color: palette(button-text);
+    border: 1px solid palette(midlight);
+    padding: 4px;
+    outline: none;
+}
+QFrame#DesignPanel QComboBox QAbstractItemView::item {
+    padding: 7px 6px;
+    border-radius: 5px;
+}
+QFrame#DesignPanel QComboBox QAbstractItemView::item:selected {
+    background: palette(highlight);
+    color: palette(highlighted-text);
+}
+QPushButton#DesignIncrease, QPushButton#DesignDecrease { font-size: 17px; }
+QFrame#DesignPanel QComboBox,
+QFrame#DesignPanel QSpinBox {
+    padding: 0 9px;
+    border-radius: 6px;
+    color: palette(button-text);
+    background: palette(button);
+    border: 1px solid palette(midlight);
+}
+QFrame#DesignPanel QComboBox:enabled:hover, QFrame#DesignPanel QSpinBox:hover {
+    border-color: palette(placeholder-text);
+}
+QFrame#DesignPanel QComboBox:focus, QFrame#DesignPanel QSpinBox:focus {
+    border-color: palette(link);
+}
+QFrame#DesignPanel QComboBox:disabled {
+    color: palette(placeholder-text);
+}
+QFrame#DesignPanel QPushButton, QDialogButtonBox#DesignActions QPushButton {
+    min-height: 30px;
+    background: palette(button);
+    color: palette(button-text);
+    border: 1px solid palette(midlight);
+    border-radius: 7px;
+    padding: 1px 9px;
+}
+QFrame#DesignPanel QPushButton:hover, QDialogButtonBox#DesignActions QPushButton:hover {
+    background: palette(highlight);
+    color: palette(highlighted-text);
+}
+QFrame#DesignPanel QPushButton:focus, QDialogButtonBox#DesignActions QPushButton:focus {
+    border-color: palette(link);
+}
+QFrame#DesignPanel QPushButton:disabled { border-color: transparent; color: palette(placeholder-text); }
+QDialogButtonBox#DesignActions QPushButton { min-width: 88px; }
 QDialog#DolphinQuickLook QPlainTextEdit { border: 0; padding: 8px; }
 /* QToolBarLayout reserves the largest padding on both axes. Keep this
    smaller than the vertical space left by the narrowest toolbar. */

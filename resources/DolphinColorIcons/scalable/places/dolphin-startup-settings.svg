@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+ <defs><linearGradient id="panel" x2=".25" y2="1"><stop stop-color="#dad1ff"/><stop offset="1" stop-color="#9285ed"/></linearGradient></defs>
+ <rect x="7" y="11" width="50" height="44" rx="9" fill="#6a5abd"/>
+ <rect x="7" y="9" width="50" height="44" rx="9" fill="url(#panel)"/>
+ <path d="M17 23h30M17 39h30" fill="none" stroke="#56479e" stroke-width="4" stroke-linecap="round"/>
+ <g fill="#f7f5ff" stroke="#7666c9" stroke-width="1.5"><circle cx="26" cy="23" r="6"/><circle cx="39" cy="39" r="6"/></g>
+</svg>

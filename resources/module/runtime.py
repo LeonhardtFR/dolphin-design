@@ -232,6 +232,49 @@ def compatible(binary, module, force=False):
     remember(binary, module, paths)
 
 
+def startup_location():
+    # Read only the account's choice. Missing or older preferences use This PC.
+    config = kde_settings().with_name("dolphin-design.json")
+    try:
+        if config.is_file() and config.stat().st_size <= 1024 * 1024:
+            settings = json.loads(config.read_text(encoding="utf-8"))
+            if isinstance(settings, dict):
+                location = settings.get("startupLocation")
+                if isinstance(location, str):
+                    return location
+    except (OSError, ValueError, RecursionError):
+        pass
+    return "computer"
+
+
+def startup_arguments(args):
+    # Only ordinary launches and the manager's Open Dolphin button have no
+    # destination. Leave explicit URLs, session restoration and other flags alone.
+    if args and tuple(args) != ("--new-window",):
+        return args
+    location = startup_location()
+    if location == "dolphin":
+        return args
+    if location == "home":
+        return [*args, str(Path.home())]
+    if location.startswith("/") and "\0" not in location:
+        # A removable drive may be offline. Keep the saved choice for next time.
+        if os.path.isdir(location) and os.access(location, os.R_OK | os.X_OK):
+            return [*args, location]
+    data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+    if not data.is_absolute():
+        return args
+    # Same location as dolphinComputerUrl(), independent of the UI language.
+    computer = data / "dolphin/locations/Ce PC"
+    try:
+        if computer.is_symlink():
+            return args
+        computer.mkdir(mode=0o700, parents=True, exist_ok=True)
+    except OSError:
+        return args
+    return [*args, str(computer)]
+
+
 def launch(args):
     binary = executable()
     if (kde_settings().parent / "dolphin-design-safe-mode").exists() or sys.version_info < (3, 11):
@@ -248,7 +291,7 @@ def launch(args):
                     os.set_inheritable(fd, True)
                 files = [f"/proc/self/fd/{fd}" for fd in fds]
             env = overlay(dict(os.environ), MODULE, files)
-            os.execve(binary, [binary, "-stylesheet", MODULE / "style.qss", *args], env)
+            os.execve(binary, [binary, "-stylesheet", MODULE / "style.qss", *startup_arguments(args)], env)
     except ERRORS as error:
         print(f"Dolphin Design: {error}", file=sys.stderr)
         os.execv(binary, [binary, *args])

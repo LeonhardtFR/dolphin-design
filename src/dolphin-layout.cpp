@@ -79,6 +79,7 @@
 #include <QProgressBar>
 #include <QProxyStyle>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QScrollBar>
 #include <QScrollArea>
 #include <QScreen>

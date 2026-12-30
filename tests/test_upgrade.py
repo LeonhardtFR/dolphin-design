@@ -116,7 +116,7 @@ class UpgradeTests(unittest.TestCase):
                     "PATH": str(tools), "DOLPHIN_DESIGN_LANGUAGE": "fr"}
         self.args = ["--new-window", "/folder with spaces", "smb://test.invalid/files", "--select", "é.txt"]
 
-    def launch(self, *, native=False, **variables):
+    def launch(self, *, native=False, expected_args=None, **variables):
         self.trace.write_text("")
         result = subprocess.run([sys.executable, "-I", "-B", "-c", DRIVER, *self.args],
                                 env=self.env | variables, cwd=self.root, timeout=20,
@@ -141,12 +141,82 @@ class UpgradeTests(unittest.TestCase):
                         "DOLPHIN_DESIGN_TRANSLATIONS", "TEST_MODULES", "LD_PRELOAD"):
                 self.assertIsNone(final[key], key)
         else:
-            self.assertEqual(final["args"], ["-stylesheet", str(self.module / "style.qss"), *self.args],
+            expected = self.args if expected_args is None else expected_args
+            self.assertEqual(final["args"], ["-stylesheet", str(self.module / "style.qss"), *expected],
                              result.stderr)
             self.assertEqual(len(final["TEST_MODULES"].split(":")), 2)
         for name, value in self.profile.items():
             self.assertEqual((self.config / name).read_text(), value)
         return [event["event"] for event in events]
+
+    def test_default_and_manager_open_this_pc(self):
+        for args in ([], ["--new-window"]):
+            for data in ("", str(self.root / "Custom data")):
+                with self.subTest(args=args, data=data):
+                    self.args = args
+                    location = Path(data or self.root / ".local/share") / "dolphin/locations/Ce PC"
+                    self.launch(expected_args=[*args, str(location)], XDG_DATA_HOME=data)
+                    self.assertTrue(location.is_dir())
+
+    def set_location(self, location):
+        text = json.dumps({"startupLocation": location}, ensure_ascii=False)
+        self.profile["dolphin-design.json"] = text
+        (self.config / "dolphin-design.json").write_text(text)
+
+    def test_startup_preferences(self):
+        folder = self.root / "Projets partagés #1"
+        folder.mkdir()
+        for args in ([], ["--new-window"]):
+            self.args = args
+            for value, destination in (("home", [str(self.root)]), ("dolphin", []), (str(folder), [str(folder)])):
+                with self.subTest(args=args, value=value):
+                    self.set_location(value)
+                    self.launch(expected_args=[*args, *destination])
+        self.assertFalse((self.root / ".local/share/dolphin/locations").exists())
+
+    def test_missing_folder_and_invalid_choices_fall_back_to_this_pc(self):
+        self.args = []
+        folder = self.root / "Removable"
+        computer = self.root / ".local/share/dolphin/locations/Ce PC"
+        for value in ("computer", None, [], {}, "unknown", "trash:/", "relative", "/bad\0path",
+                      str(self.binary), str(folder)):
+            with self.subTest(value=value):
+                self.set_location(value)
+                self.launch(expected_args=[str(computer)])
+        self.assertFalse(folder.exists())
+        folder.mkdir()
+        self.launch(expected_args=[str(folder)])
+
+    def test_explicit_destinations_and_other_modes_are_unchanged(self):
+        self.set_location("home")
+        for args in ([str(self.root)], ["--new-window", "Documents"], ["smb://test.invalid/share"],
+                     ["trash:/"], ["--select", "file"], ["--daemon"], ["-session", "previous"]):
+            with self.subTest(args=args):
+                self.args = args
+                self.launch()
+        self.assertFalse((self.root / ".local/share/dolphin/locations").exists())
+
+    def test_native_fallback_does_not_open_this_pc(self):
+        self.set_location("home")
+        self.args = []
+        self.launch(native=True, TEST_PROBE="fail")
+        (self.config / "dolphin-design-safe-mode").touch()
+        self.args = ["--new-window"]
+        self.launch(native=True)
+        self.assertFalse((self.root / ".local/share/dolphin/locations").exists())
+
+    def test_unavailable_this_pc_keeps_the_normal_launch(self):
+        self.args = []
+        location = self.root / ".local/share/dolphin/locations/Ce PC"
+        location.parent.mkdir(parents=True)
+        location.write_text("unchanged")
+        self.launch()
+        self.assertEqual(location.read_text(), "unchanged")
+        location.unlink()
+        location.symlink_to(self.root)
+        self.launch()
+        self.launch(XDG_DATA_HOME="relative")
+        self.assertFalse((self.root / "relative").exists())
 
     def test_patch_series_change_and_rollback(self):
         self.assertEqual(self.launch(), ["version", "probe", "launch"])

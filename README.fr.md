@@ -130,7 +130,7 @@ python3 installer.py check
 
 Utilisez `--updates notify --frequency daily` pour les notifications quotidiennes ou `--updates auto --frequency weekly` pour l’installation automatique hebdomadaire. La commande `python3 installer.py preferences --updates manual` arrête les vérifications planifiées.
 
-Lors de la première installation, ajoutez `--theme graphite`, `--theme slate`, `--theme porcelain` ou `--theme explorer` à la commande `install`. Le gestionnaire ajoute un lanceur, un raccourci, la palette et les icônes pour votre compte. Il conserve votre dossier de départ, la restauration des onglets et la confirmation de fermeture.
+Lors de la première installation, ajoutez `--theme graphite`, `--theme slate`, `--theme porcelain` ou `--theme explorer` à la commande `install`. Le gestionnaire ajoute un lanceur, un raccourci, la palette et les icônes pour votre compte. Il conserve les réglages natifs de Dolphin pour le dossier de départ, la restauration des onglets et la confirmation de fermeture.
 
 </details>
 
@@ -180,9 +180,15 @@ Même dossier de démonstration dans les quatre thèmes de la 2.7.6. Les fichier
 | **Ardoise** | **Porcelaine** |
 | [![Dossier Documents sous Ardoise](docs/2.7.6/slate-fr.png)](docs/2.7.6/slate-fr.png) | [![Dossier Documents sous Porcelaine](docs/2.7.6/porcelain-fr.png)](docs/2.7.6/porcelain-fr.png) |
 
-Ouvrez **Affichage → Thème**. Explorateur 11 conserve les onglets, la barre d’adresse, la recherche et les commandes au même endroit entre **Ce PC** et les dossiers. Pour retrouver cette disposition dans les autres thèmes, activez **Affichage → Configurer Dolphin Design… → Même barre dans Ce PC et les dossiers**.
+Ouvrez **Affichage → Thème**. Explorateur 11 conserve les onglets, la barre d’adresse, la recherche et les commandes au même endroit entre **Ce PC** et les dossiers. Pour retrouver cette disposition dans les autres thèmes, activez **Affichage → Configurer Dolphin Design… → Fonctionnalités → Barre d’outils unifiée**.
 
-Dans **Configurer Dolphin Design…**, ajustez la densité de la barre d’outils, la hauteur des lignes et la couleur d’accentuation. Choisissez des animations **Rapides**, **Équilibrées** (par défaut), **Fluides** ou au **Ralenti ×3**. Décochez **Animations de l’interface** pour les couper. Les profils JSON de la V2.3 restent compatibles. Vérifiez les réglages avant de valider, puis relancez Dolphin pour appliquer tous les changements.
+Dans **Configurer Dolphin Design… → Général**, ajustez la densité de la barre d’outils, la hauteur des lignes et la couleur d’accentuation. Choisissez des animations **Rapides**, **Équilibrées** (par défaut), **Fluides** ou au **Ralenti ×3**. Désactivez **Fonctionnalités → Animations de l’interface** pour les couper. L’onglet **Profils** permet d’importer ou d’exporter un profil et de rétablir les réglages par défaut. Les profils JSON de la V2.3 restent compatibles. Vérifiez les réglages avant de valider, puis relancez Dolphin pour appliquer tous les changements.
+
+### Choisir le dossier de démarrage (version de développement)
+
+Dans **Affichage → Configurer Dolphin Design… → Général → Au démarrage**, choisissez **Ce PC** (par défaut), **Dossier personnel**, **Réglages Dolphin** ou **Choisir un dossier…**. Validez avec **Enregistrer**. Ce choix s’applique au prochain lancement sans destination et au bouton **Ouvrir Dolphin** du gestionnaire. Un raccourci vers un dossier ou un fichier reste prioritaire.
+
+Si le dossier est inaccessible, **Ce PC** s’ouvre à sa place. Le choix reste enregistré pour le prochain démarrage. Il est inclus dans les sauvegardes locales et exclu des profils JSON exportés.
 
 ## Sélectionner des fichiers
 
@@ -203,7 +209,7 @@ Passez en vue **Détails** avec <kbd>Ctrl</kbd> + <kbd>3</kbd>. Faites glisser l
 | [![Actions du dossier Archives et accès au menu KDE](docs/2.7.6/menu-fr.png)](docs/2.7.6/menu-fr.png) | [![Menu d’onglet avec groupes et espaces de travail](docs/2.7.6/tabs-fr.png)](docs/2.7.6/tabs-fr.png) | [![Programme de la répétition dans l’aperçu rapide](docs/2.7.6/quick-fr.png)](docs/2.7.6/quick-fr.png) |
 | Un clic droit affiche les actions courantes. **Maj+F10** ouvre le menu KDE complet. | Faites un clic droit sur un onglet pour l’épingler, le grouper ou enregistrer une disposition. | Sélectionnez un fichier local et appuyez sur **Espace**. Parcourez la liste avec **←** et **→**. |
 
-Retrouvez les menus classiques dans les réglages du design. Pour vérifier la destination d’un glisser-déposer, survolez un dossier. Maintenez **Ctrl** pour copier ou **Maj** pour déplacer.
+Dans les réglages du design, activez **Fonctionnalités → Menus classiques de KDE** pour les retrouver. Pour vérifier la destination d’un glisser-déposer, survolez un dossier. Maintenez **Ctrl** pour copier ou **Maj** pour déplacer.
 
 Rouvrir un espace ajoute ses onglets à ceux déjà ouverts. Chaque espace retient jusqu’à 64 dossiers locaux, dont Ce PC. Les recherches et les URL distantes sont exclues. Le fichier privé `$XDG_STATE_HOME/dolphin-design/workspaces.json` contient des chemins de dossiers et reste séparé des préréglages exportés.
 
