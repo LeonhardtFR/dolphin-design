@@ -608,7 +608,7 @@ public:
 
         const qreal end = enabled ? 1. : 0.;
         const int ms = qRound((enabled ? 170 : 150) * qAbs(end - panelFraction));
-        if (ms && dolphinMotionEnabled(panel)) {
+        if (ms && designFlag("fxPanel") && dolphinMotionEnabled(panel)) {
             // Retarget a partial slide from the current frame. No delayed
             // completion from an earlier close can hide a reopened panel.
             {
@@ -648,6 +648,7 @@ protected:
     void showEvent(QShowEvent *event) override
     {
         QFrame::showEvent(event);
+        shownOnce = false;
         revealedVolumes.clear();
         if (registry) registry->scan();
         positionPanel();
@@ -717,6 +718,7 @@ private:
     const DolphinDriveAction navigate;
     const DolphinDriveAction openTab;
     QSet<QUrl> revealedVolumes;
+    bool shownOnce = false;
     QTimer refresh;
     QScrollArea *scroll = nullptr;
     DolphinDrivePanel *panel = nullptr;
@@ -1118,6 +1120,13 @@ private:
         const auto focusName = focused && scroll->widget()->isAncestorOf(focused) ? focused->accessibleName() : QString();
         if (onCardHover)
             onCardHover(std::nullopt);
+        const auto media = [](const auto &entries) {
+            QSet<QUrl> urls;
+            for (const auto &entry : entries)
+                if (entry.kind == DolphinDrive::Removable) urls.insert(entry.root);
+            return urls;
+        };
+        const auto before = media(rendered);
         clear(drives);
         clear(networks);
         clear(removable);
@@ -1131,6 +1140,9 @@ private:
             addCard(section, drive);
         }
         present();
+        if (shownOnce && before != media(rendered))
+            DolphinReveal::play(scroll->viewport(), DolphinReveal::Devices, 220);
+        shownOnce = true;
         if (!focusName.isEmpty()) {
             for (const auto *section : {&drives, &networks, &removable, &offline}) {
                 for (int index : section->visible) {

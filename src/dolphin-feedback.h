@@ -3,12 +3,14 @@
 class DolphinReveal final : public QGraphicsEffect
 {
 public:
-    enum Kind { Menu, Filters, DockSide, DockBelow, QuickLook, NextFile, PreviousFile, Actions, Empty };
+    enum Kind { Menu, Filters, DockSide, DockBelow, QuickLook, NextFile, PreviousFile, Actions, Empty, Studio, Devices, Scheme };
     static void play(QWidget *widget, Kind kind, int ms, bool reverse = false,
                      std::function<void()> done = {})
     {
         auto *old = dynamic_cast<DolphinReveal *>(widget->graphicsEffect());
-        if (!dolphinMotionEnabled(widget) || (widget->graphicsEffect() && !old)) {
+        const auto *effectKey = kind == Menu ? "fxMenu" : kind == Scheme ? "fxTheme" : kind == Devices ? "fxUsb" :
+            (kind == NextFile || kind == PreviousFile || kind == Empty) ? "fxFolder" : "fxPanel";
+        if (!designFlag(effectKey) || !dolphinMotionEnabled(widget) || (widget->graphicsEffect() && !old)) {
             if (old)
                 widget->setGraphicsEffect(nullptr);
             if (done)
@@ -43,6 +45,10 @@ protected:
         painter->setClipRect(area, Qt::IntersectClip);
         painter->setOpacity(painter->opacity() * (1. - .76 * left));
         switch (kind) {
+        case Scheme: break;
+        case Studio: case Devices:
+            painter->translate(0, (kind == Devices ? 11. : 6.) * left);
+            break;
         case QuickLook:
             painter->setRenderHint(QPainter::SmoothPixmapTransform);
             painter->translate(area.center());
@@ -61,7 +67,7 @@ protected:
             painter->translate(-area.center());
             break;
         case NextFile: case PreviousFile:
-            painter->translate((parentWidgetRTL != (kind == PreviousFile) ? -1 : 1) * 6. * left, 0.);
+            painter->translate((parentWidgetRTL != (kind == PreviousFile) ? -1 : 1) * 10. * left, 0.);
             break;
         case Actions: painter->translate(0, 4. * left); break;
         case Empty: painter->translate(0, 10. * left); break;

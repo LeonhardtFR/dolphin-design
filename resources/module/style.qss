@@ -1022,27 +1022,9 @@ QWidget#DolphinPreviewHandle:focus {
     border-radius: 3px;
 }
 /* Design settings are scoped to this dialog. Leave native KDE dialogs alone. */
-QTabBar#DesignPages {
-    background: palette(base);
-    border-radius: 9px;
-}
-QTabBar#DesignPages::tab {
-    background: transparent;
-    border-radius: 7px;
-    margin: 3px;
-    padding: 7px 14px;
-    color: palette(text);
-}
-QTabBar#DesignPages::tab:hover { background: palette(button); color: palette(button-text); }
-QTabBar#DesignPages::tab:selected {
-    background: palette(highlight);
-    color: palette(highlighted-text);
-    font-weight: 600;
-}
-QTabBar#DesignPages[dolphinKeyboardFocus="true"]::tab:selected:focus { border: 1px solid palette(link); }
 QLabel#DesignNote, QLabel#DesignDestination { color: palette(placeholder-text); }
 QLabel#DesignDestination { padding-left: 3px; }
-QFrame#DesignPanel QComboBox { min-width: 194px; min-height: 34px; }
+QFrame#DesignPanel QComboBox { min-width: 172px; min-height: 34px; }
 QFrame#DesignPanel QComboBox::drop-down {
     width: 36px;
     background: transparent;
@@ -1064,7 +1046,8 @@ QFrame#DesignPanel QComboBox QAbstractItemView::item:selected {
     background: palette(highlight);
     color: palette(highlighted-text);
 }
-QPushButton#DesignIncrease, QPushButton#DesignDecrease { font-size: 17px; }
+QPushButton#DesignIncrease, QPushButton#DesignDecrease,
+QPushButton#DesignRadiusIncrease, QPushButton#DesignRadiusDecrease { font-size: 17px; padding: 0; }
 QFrame#DesignPanel QComboBox,
 QFrame#DesignPanel QSpinBox {
     padding: 0 9px;

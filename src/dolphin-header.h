@@ -77,7 +77,7 @@ public:
             if (!knownPages.isEmpty() && count() < native->count() && !knownPages.contains(page))
                 incoming = i;
         }
-        if (pages.size() < knownPages.size() && !movingTab && dolphinMotionEnabled(this)) {
+        if (pages.size() < knownPages.size() && !movingTab && designFlag("fxTabs") && dolphinMotionEnabled(this)) {
             for (int i = 0; i < knownPages.size() && i < count(); ++i) {
                 if (!pages.contains(knownPages.at(i)) && isTabVisible(i)) {
                     depart(i);
@@ -214,7 +214,7 @@ public:
         if (incoming >= 0 && isTabVisible(incoming) && !movingTab) {
             arriving = pages.at(incoming);
             tabArrival.move(0., false);
-            tabArrival.move(1.);
+            tabArrival.move(1., designFlag("fxTabs"));
         }
         const QRectF target(tabSurface(current, true));
         if (activePage != pages.at(current)) {
@@ -223,7 +223,7 @@ public:
             slideTo = target;
             activePage = pages.at(current);
             activation.move(0., false);
-            activation.move(1., switched);
+            activation.move(1., switched && designFlag("fxTabs"));
         } else {
             slideTo = target;
         }
@@ -1082,7 +1082,7 @@ private:
         if (!(buttons & Qt::MiddleButton))
             middlePage.clear();
         const auto *close = index >= 0 ? closeButton(index) : nullptr;
-        if (buttons || !native || !designFlag("tabs") || movingTab || pressedTab || index < 0 ||
+        if (buttons || !native || !designFlag("tabPeek") || !designFlag("tabs") || movingTab || pressedTab || index < 0 ||
             groupTarget(index, pos) || (close && close->rect().contains(close->mapFrom(this, pos)))) {
             dismissPreview();
             return;

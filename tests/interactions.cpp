@@ -1,3 +1,5 @@
+#include <QListWidget>
+#include <QPixmapCache>
 // Test-only Qt startup callback. CMake does not install this target.
 // Keep all events inside the offscreen process and its disposable home.
 #include <QApplication>
@@ -20,6 +22,8 @@
 #include <QGraphicsEffect>
 #include <QGraphicsOpacityEffect>
 #include <QDockWidget>
+#include <QScrollArea>
+#include <QSet>
 #include <QScrollBar>
 #include <QSpinBox>
 #include <QGraphicsWidget>
@@ -943,6 +947,7 @@ void testDetailsSelection(QMainWindow *window, QTabWidget *pages)
     };
     const auto changeUnits = [&](int from, int to) {
         auto *prefs = openDesignSettings(window);
+        part<QListWidget>(prefs, "DesignPages")->setCurrentRow(0);
         auto *combo = part<QComboBox>(prefs, "DesignFileSize");
         require(combo->isVisible() && combo->currentIndex() == from, "reopen current file size preference");
         combo->setCurrentIndex(to);
@@ -1340,8 +1345,13 @@ void run()
             until([&] { return command->isVisible() && source->size().isEmpty() &&
                 command->x() > appearance->geometry().right() && command->isEnabled() == source->isEnabled();
             }, "native Empty Trash follows View without occupying the address bar");
+            auto *summary = part<QLabel>(bar, "DolphinTrashSummary");
+            auto *restore = part<QToolButton>(bar, "DolphinRestoreTrash");
+            until([&] { return summary->isVisible() && !summary->text().isEmpty() && restore->isVisible()
+                    && restore->geometry().left()>command->geometry().right(); }, "trash summary and restore");
             window->resize(545, 600);
             wait(150);
+            require(!summary->isVisible(), "summary yields to actions at narrow widths");
             // Short translations still fit at this width. Follow View's mode
             // and keep both controls reachable in either presentation.
             until([&] { return command->isVisible() && command->toolButtonStyle() == appearance->toolButtonStyle()
@@ -1353,7 +1363,8 @@ void run()
             require(!command->isVisible(), "no synthetic destructive action");
         }
         pages->setCurrentIndex(0);
-        until([&] { return !command->isVisible(); }, "no trash command in regular folders");
+        until([&] { return !command->isVisible() && !part<QToolButton>(bar, "DolphinRestoreTrash")->isVisible()
+            && !part<QLabel>(bar, "DolphinTrashSummary")->isVisible(); }, "no trash command in regular folders");
         return finish();
     }
     if (pages && qEnvironmentVariable("DOLPHIN_QA_WINDOW") == "motion")
@@ -1421,7 +1432,146 @@ void run()
     auto *fileSize = part<QComboBox>(prefs, "DesignFileSize");
     require(fileSize->currentIndex() == 0, "automatic file sizes by default");
     fileSize->setCurrentIndex(1);
-    auto *pagesBar = part<QTabBar>(prefs, "DesignPages");
+    auto *pagesBar = part<QListWidget>(prefs, "DesignPages");
+    require(pagesBar->count()==8 && pagesBar->currentRow()==1,"Design opens on Appearance");
+    const QSize normalSize = prefs->size();
+    auto *query=part<QLineEdit>(prefs,"DesignSearch");
+    auto *designHits=part<QListWidget>(prefs,"DesignResults");
+    auto *banner=part<QPushButton>(prefs,"DesignHero");
+    const auto selectSection = [&](int row) {
+        const auto area=pagesBar->visualItemRect(pagesBar->item(row));
+        require(area.height()>=42 && area.width()>=30, "usable settings navigation target");
+        gesture(pagesBar->viewport(),area.center(),true);
+        require(pagesBar->currentRow()==row && !designHits->isVisible(),"navigate by icon or caption");
+    };
+    query->setText(pagesBar->item(1)->toolTip());
+    require(designHits->isVisible() && designHits->count()>0, "settings search");
+    selectSection(1);
+    require(query->text().isEmpty() && banner->isVisible(),"same section leaves search");
+    for (int width : {590,954}) {
+        prefs->resize(width,545);
+        wait(75);
+        QSet<int> icons;
+        for (int row=0;row<pagesBar->count();++row) {
+            const auto *entry=pagesBar->item(row);
+            icons.insert(entry->data(Qt::UserRole).toInt());
+            require(!entry->toolTip().isEmpty() && entry->data(Qt::AccessibleTextRole).toString()==entry->toolTip(),
+                    "icon-only navigation keeps a readable name");
+            require(entry->text().isEmpty()==(width==590),"compact labels");
+        }
+        require(icons.size()==pagesBar->count(),"one symbol per section");
+        selectSection(2);
+        key(pagesBar,Qt::Key_Up);
+        require(pagesBar->currentRow()==1 && banner->isVisible(),"keyboard returns to Appearance");
+    }
+    const auto checkGrid = [prefs] {
+        int n=0;
+        QPoint columns;
+        for (auto *play : prefs->findChildren<QPushButton *>()) {
+            if (!play->objectName().startsWith("DesignTest_")) continue;
+            const auto id = play->objectName().mid(11);
+            auto *box = prefs->findChild<QCheckBox *>("Design_"+id);
+            auto *time = prefs->findChild<QLabel *>("DesignTime_"+id);
+            require(box && time && box->isVisible() && time->isVisible(), "visible effect row");
+            const QPoint rightEdges(box->mapTo(prefs,box->rect().topRight()).x(),
+                                    time->mapTo(prefs,time->rect().topRight()).x());
+            const auto center = [prefs](QWidget *w) {return w->mapTo(prefs,w->rect().center()).y();};
+            require(qAbs(center(box)-center(time))<=1 && qAbs(center(play)-center(time))<=1, "vertical centering");
+            require(time->width()>=time->fontMetrics().horizontalAdvance(time->text()), "duration fits");
+            if (!n++) columns = rightEdges;
+            require(columns==rightEdges, "shared columns for switches and durations");
+        }
+        require(n==8, "eight animation controls");
+        return columns;
+    };
+    for (int width : {590,790,954}) {
+        prefs->resize(width,545);
+        for (int page : {0,1,2,3,4,5,6,7}) {
+            pagesBar->setCurrentRow(page);
+            wait(25);
+            for (auto *area : prefs->findChildren<QScrollArea *>())
+                require(!area->isVisible() || !area->horizontalScrollBar()->maximum(), "no horizontal scrolling in settings");
+            if (page==4) {
+                const auto columns = checkGrid();
+                auto *hover = part<QCheckBox>(prefs,"Design_fxHover");
+                auto *speed = part<QComboBox>(prefs,"DesignMotionSpeed");
+                hover->click();
+                wait(25);
+                require(columns==checkGrid(), "no jump when duration becomes a dash");
+                hover->click();
+                for (int index : {3,0,2,1}) {
+                    speed->setCurrentIndex(index);
+                    wait(25);
+                    require(columns==checkGrid(), "no jump when timing changes");
+                }
+            }
+        }
+    }
+    prefs->resize(normalSize);
+    pagesBar->setCurrentRow(2);
+    wait(70);
+    auto *radius = part<QSpinBox>(prefs,"DesignRadius");
+    auto *moreRadius = part<QPushButton>(prefs,"DesignRadiusIncrease");
+    auto *lessRadius = part<QPushButton>(prefs,"DesignRadiusDecrease");
+    const int originalRadius = radius->value();
+    moreRadius->click();
+    require(radius->value()==originalRadius+1 && radius->buttonSymbols()==QAbstractSpinBox::NoButtons,
+            "radius uses the same stepper as row spacing");
+    lessRadius->click();
+    require(radius->value()==originalRadius, "radius decremented once");
+    pagesBar->setCurrentRow(1);
+
+    auto *tools = part<QListWidget>(prefs,"DesignTools");
+    require(tools->count()==13 && tools->item(8)->checkState()==Qt::Checked, "toolbar defaults");
+    tools->item(8)->setCheckState(Qt::Unchecked);
+    wait(180);
+    require(!part<QToolButton>(window,"DolphinDesignButton")->isVisible(), "hide Design in live preview");
+    part<QPushButton>(prefs,"DesignUndo")->click();
+    wait(180);
+    require(part<QToolButton>(window,"DolphinDesignButton")->isVisible(), "undo restores Design");
+    auto *savedProfiles = part<QListWidget>(prefs,"DesignProfiles");
+    const int countBefore = savedProfiles->count();
+    part<QLineEdit>(prefs,"DesignProfileName")->setText("Navigation");
+    part<QPushButton>(prefs,"DesignProfileCreate")->click();
+    require(savedProfiles->count()==countBefore+1,"create profile");
+    part<QLineEdit>(prefs,"DesignProfileName")->setText("navigation");
+    part<QPushButton>(prefs,"DesignProfileCreate")->click();
+    require(savedProfiles->count()==countBefore+1,"reject duplicate profile");
+    part<QPushButton>(prefs,"DesignProfileRemove")->click();
+    require(savedProfiles->count()==countBefore,"remove profile");
+    part<QPushButton>(prefs,"DesignUndo")->click();
+    require(savedProfiles->count()==countBefore+1,"undo removal");
+    part<QPushButton>(prefs,"DesignRedo")->click();
+    require(savedProfiles->count()==countBefore,"redo removal");
+    auto *hero = part<QPushButton>(prefs,"DesignHero");
+    require(hero->isVisible(), "live theme sample");
+    // Returning to Appearance must not rely on the global Qt icon cache.
+    pagesBar->setFocus();
+    wait(200);
+    const auto originalScene=hero->grab().toImage();
+    require(!originalScene.isNull(),"hero rendered");
+    const int originalCacheLimit=QPixmapCache::cacheLimit();
+    pagesBar->setCurrentRow(0);
+    QPixmapCache::clear();
+    pagesBar->setCurrentRow(1);
+    wait(210);
+    require(hero->grab().toImage()==originalScene,"appearance survives global pixmap eviction");
+    require(QPixmapCache::cacheLimit()==originalCacheLimit,"global cache budget unchanged");
+    part<QPushButton>(prefs,"DesignColor_Mint")->click();
+    wait(210);
+    require(hero->grab().toImage()!=originalScene,"new accent repaints the cached preview");
+    part<QPushButton>(prefs,"DesignUndo")->click();
+    wait(210);
+    require(hero->grab().toImage()==originalScene,"undo restores the original preview");
+    for (int page : {2,1,3,1,4,1}) {
+        pagesBar->setCurrentRow(page);
+        wait(18);
+    }
+    wait(210);
+    require(hero->isVisible() && hero->grab().toImage()==originalScene,"rapid navigation keeps the current preview");
+    hero->click();
+    require(pagesBar->currentRow()==2,"customization shortcut");
+    pagesBar->setCurrentRow(0);
     auto *computerChoice = part<QRadioButton>(prefs, "DesignStart_computer");
     auto *homeChoice = part<QRadioButton>(prefs, "DesignStart_home");
     auto *folderChoice = part<QRadioButton>(prefs, "DesignStart_folder");
@@ -1460,16 +1610,21 @@ void run()
     require(height->value() == 11 && increase->isEnabled(), "decrease row padding");
     height->setValue(0);
     motion->setCurrentIndex(0);
-    pagesBar->setCurrentIndex(1);
+    pagesBar->setCurrentRow(4);
     auto *animations = part<QCheckBox>(prefs, "Design_animations");
     require(animations->isVisible() && !computerChoice->isVisible(), "features have their own settings page");
     const auto switches = prefs->findChildren<QCheckBox *>();
-    require(switches.size() == 12, "all feature switches are present");
-    for (auto *feature : switches)
-        require(feature->isVisible() && feature->width() >= feature->fontMetrics().horizontalAdvance(feature->accessibleName()) + 66,
-                "switch has space for its label and control");
+    require(switches.size()==27, "all settings switches are present");
+    for (int row : {0,2,4,5,7}) {
+        pagesBar->setCurrentRow(row);
+        for (auto *feature : switches)
+            if (feature->isVisible())
+                require(feature->width()>=feature->fontMetrics().horizontalAdvance(feature->accessibleName())+66,
+                        "switch has space for its label and control");
+    }
+    pagesBar->setCurrentRow(4);
     animations->click();
-    pagesBar->setCurrentIndex(0);
+    pagesBar->setCurrentRow(0);
     require(!motion->isEnabled(), "master switch disables speed");
     QTimer::singleShot(60, [] {
         auto *picker = qobject_cast<QColorDialog *>(QApplication::activeModalWidget());
@@ -1487,8 +1642,8 @@ void run()
     auto *reopened = openDesignSettings(window);
     auto *choice = part<QRadioButton>(reopened, "DesignStart_folder");
     require(choice->isChecked() && choice->toolTip() == documents, "custom startup folder survives reopening settings");
-    auto *profileTabs = part<QTabBar>(reopened, "DesignPages");
-    profileTabs->setCurrentIndex(2);
+    auto *profileTabs = part<QListWidget>(reopened, "DesignPages");
+    profileTabs->setCurrentRow(6);
     require(part<QPushButton>(reopened, "DesignExport")->isVisible(), "profile actions grouped together");
     const auto presetPath = QDir::homePath() + "/shared.json";
     const auto selectPreset = [presetPath] {
@@ -1518,15 +1673,15 @@ void run()
     part<QPushButton>(reopened, "DesignImport")->click();
     require(part<QComboBox>(reopened, "DesignDensity")->currentIndex() == 2 && choice->isChecked() && choice->toolTip() == documents,
             "import affects appearance but cannot redirect startup");
-    require(profileTabs->currentIndex() == 0, "import returns to general settings");
+    require(profileTabs->currentRow() == 0, "import returns to general settings");
     require(part<QComboBox>(reopened, "DesignFileSize")->currentIndex() == 0,
             "older profile without file size preference defaults to automatic");
     auto *dolphinStart = part<QRadioButton>(reopened, "DesignStart_dolphin");
     dolphinStart->click();
     require(dolphinStart->isChecked(), "can use native startup settings");
-    profileTabs->setCurrentIndex(2);
+    profileTabs->setCurrentRow(6);
     part<QPushButton>(reopened, "DesignDefaults")->click();
-    require(profileTabs->currentIndex() == 0 && part<QRadioButton>(reopened, "DesignStart_computer")->isChecked(),
+    require(profileTabs->currentRow() == 0 && part<QRadioButton>(reopened, "DesignStart_computer")->isChecked(),
             "defaults reset startup and show the result");
     reopened->reject();
     wait();

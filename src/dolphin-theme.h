@@ -108,11 +108,13 @@ void refreshDolphinStyle()
     static std::optional<QPalette> paintedPalette;
     static QPalette basePalette;
     static QString lastColor;
+    static int lastRadius = -1;
     static bool lastExplorer = false;
     const auto native = qApp->palette();
     const auto requested = designPreferences().value("accent").toString();
     const bool explorer = explorerTheme();
-    if (native == paintedPalette && lastColor == requested && lastExplorer == explorer)
+    const int radius = designPreferences().value("radius").toInt(8);
+    if (native == paintedPalette && lastColor == requested && lastExplorer == explorer && lastRadius == radius)
         return;
     if (native != paintedPalette)
         basePalette = native;
@@ -129,6 +131,7 @@ void refreshDolphinStyle()
             palette.setColor(group, QPalette::HighlightedText, foreground);
         }
     }
+    lastRadius = radius;
     lastColor = requested;
     if (palette != native)
         qApp->setPalette(palette);
@@ -175,7 +178,9 @@ void refreshDolphinStyle()
     paintedPalette = palette;
     lastExplorer = explorer;
     qApp->setStyleSheet(base + marker + hover + panel + dolphinAccentStyle(palette)
-                        + (explorer ? explorerStyle(palette) : QString()));
+                        + (explorer ? explorerStyle(palette) : QString())
+                        + QStringLiteral("QToolBar#DolphinCommands > QToolButton, QWidget#DolphinLocationTrail,"
+                          "QLineEdit#DolphinSearchInput, QMenu, QMenu::item { border-radius: %1px; }").arg(radius));
 }
 
 class DolphinPaletteWatcher final : public QObject
@@ -207,6 +212,32 @@ private:
     QTimer update;
 };
 
+static bool designActivateScheme(const QString &id, bool commit)
+{
+    static const auto activate = symbol<void (*)(QObject *, const QString &)>(
+        "_ZN19KColorSchemeManager16activateSchemeIdERK7QString");
+    static const auto save = symbol<void (*)(QObject *, bool)>("_ZN19KColorSchemeManager18setAutosaveChangesEb");
+    static const auto write = symbol<void (*)(const QObject *, const QString &)>(
+        "_ZNK19KColorSchemeManager24saveSchemeIdToConfigFileERK7QString");
+    auto *manager = dolphinThemeManager();
+    if (!manager || !activate || !save || !write) return false;
+    if (activeDolphinTheme() != id) {
+        save(manager, false);
+        activate(manager, id);
+        save(manager, true);
+        refreshDolphinStyle();
+        for (auto *w : QApplication::topLevelWidgets())
+            if (w->inherits("DolphinMainWindow") && w->isVisible()) {
+                auto *center = static_cast<QMainWindow *>(w)->centralWidget();
+                if (center && !center->graphicsEffect())
+                    DolphinReveal::play(center, DolphinReveal::Scheme, 240);
+            }
+    }
+    if (activeDolphinTheme() != id) return false;
+    if (commit) write(manager, id);
+    return true;
+}
+
 void addDolphinThemeMenu(QMenu *appearance)
 {
     static const auto *watcher = new DolphinPaletteWatcher;
@@ -235,7 +266,8 @@ void addDolphinThemeMenu(QMenu *appearance)
         group->addAction(choice);
     }
     QObject::connect(group, &QActionGroup::triggered, menu, [manager](QAction *choice) {
-        activate(manager, choice->data().toString());
+        if (!designActivateScheme(choice->data().toString(), true))
+            activate(manager, choice->data().toString());
         refreshDolphinStyle();
     });
     QObject::connect(menu, &QMenu::aboutToShow, menu, [group] {

@@ -305,6 +305,19 @@ private:
     bool copy = false;
 };
 
+// Only opt the file controller into single-click. Retain its native value
+// so cancelling the preview never changes KDE's global click policy.
+static void dolphinClickPolicy(QWidget *container)
+{
+    static const auto controller = symbol<QObject *(*)(const void *)>("_ZNK18KItemListContainer10controllerEv");
+    static const auto get = symbol<bool (*)(const void *)>("_ZNK19KItemListController29singleClickActivationEnforcedEv");
+    static const auto set = symbol<void (*)(void *,bool)>("_ZN19KItemListController32setSingleClickActivationEnforcedEb");
+    auto *target=controller?controller(container):nullptr;
+    if (!target || !get || !set) return;
+    if (!target->property("designNativeClick").isValid()) target->setProperty("designNativeClick",get(target));
+    set(target, designFlag("singleClick",false) || target->property("designNativeClick").toBool());
+}
+
 static void dolphinAttachFileMotion(QWidget *view)
 {
     static const auto manager = symbol<QObject *(*)(const void *)>("_ZNK18KItemListContainer10controllerEv");
@@ -314,6 +327,7 @@ static void dolphinAttachFileMotion(QWidget *view)
     for (auto *container : view->findChildren<QWidget *>()) {
         if (!container->inherits("KItemListContainer"))
             continue;
+        dolphinClickPolicy(container);
         auto *controller = manager(container);
         auto *list = controller ? contents(controller) : nullptr;
         if (!list || !list->inherits("DolphinItemListView") || !list->scene())

@@ -1,3 +1,5 @@
+#include "dolphin-studio-options.h"
+
 // Store only the design's preferences. Never export recent paths, credentials,
 // bookmarks or the native Dolphin configuration in a shareable preset.
 struct DesignToggle { const char *key; const char *title; };
@@ -46,7 +48,7 @@ const QStringList motionSpeeds{QStringLiteral("fast"), QStringLiteral("normal"),
 
 bool designValidPreset(const QJsonObject &preset)
 {
-    if (preset.value("format") != QJsonValue("dolphin-design-2"))
+    if (!validStudioOptions(preset) || preset.value("format") != QJsonValue("dolphin-design-2"))
         return false;
     const auto density = preset.value("density").toString();
     if (density != "auto" && density != "compact" && density != "comfortable")

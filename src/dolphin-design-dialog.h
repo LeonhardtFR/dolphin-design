@@ -95,70 +95,112 @@ protected:
 class DolphinDesignDialog final : public QDialog
 {
 public:
-    explicit DolphinDesignDialog(QWidget *parent) : QDialog(parent)
+    explicit DolphinDesignDialog(QWidget *parent, QAction *hiddenAction) : QDialog(parent), hiddenFiles(hiddenAction)
     {
         setObjectName(QStringLiteral("DolphinDesignSettings"));
         setWindowTitle(label("Dolphin Design"));
         setWindowModality(Qt::WindowModal);
-        const auto base = palette().window().color();
-        const auto text = palette().windowText().color();
-        const auto panelColor = base.lightnessF() < .5 ? dolphinMixColor(base, text, .046) : QColor(Qt::white);
-        setStyleSheet(QStringLiteral(
-            "QFrame#DesignPanel { background: %1; border: 1px solid %2; border-radius: 12px; }"
-            "QFrame#DesignDivider { background: %2; margin: 0 10px; }"
-            "QTabBar#DesignPages { background: %3; }"
-            "QTabBar#DesignPages::tab:selected { background: %4; color: palette(window-text); }"
-            "QDialogButtonBox#DesignActions { border-top: 1px solid %2; }")
-            .arg(panelColor.name(), dolphinMixColor(base, text, .112).name(),
-                 dolphinMixColor(base, Qt::black, base.lightnessF() < .5 ? .22 : .058).name(),
-                 dolphinMixColor(base, palette().link().color(), .21).name()));
-        auto *column = new QVBoxLayout(this);
-        column->setContentsMargins(0, 0, 0, 0);
-        column->setSpacing(0);
-        auto *header = new QHBoxLayout;
-        header->setContentsMargins(24, 17, 24, 15);
-        header->setSpacing(10);
-        const auto kit = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
-            + QStringLiteral("/dolphin-design-kit");
+        setMinimumWidth(590);
+
+        original = designPreferences();
+        originalScheme = activeDolphinTheme();
+        profiles = original.value("profiles").toObject();
+        auto *shell = new QVBoxLayout(this);
+        shell->setContentsMargins(0,0,0,0);
+        shell->setSpacing(0);
+        auto *top = new QHBoxLayout;
+        top->setContentsMargins(20,15,14,15);
+        top->setSpacing(10);
         auto *brand = new QLabel(this);
-        const auto logo = QIcon(kit + "/resources/manager-icon.svg").pixmap(QSize(40, 34), devicePixelRatioF());
-        brand->setPixmap(logo.isNull() ? dolphinSidebarComputerIcon().pixmap(32) : logo);
-        header->addWidget(brand);
-        header->addWidget(heading(label("Dolphin Design"), 21));
-        header->addStretch();
-        auto *tabs = new QTabBar(this);
-        tabs->setObjectName("DesignPages");
-        tabs->setDrawBase(false);
-        tabs->setExpanding(false);
-        tabs->setUsesScrollButtons(false);
-        tabs->addTab(label("General"));
-        tabs->addTab(label("Features"));
-        tabs->addTab(label("Profiles"));
-        header->addWidget(tabs);
-        column->addLayout(header);
-
-        auto *scroll = new QScrollArea(this);
-        scroll->setFrameShape(QFrame::NoFrame);
-        scroll->setWidgetResizable(true);
-        auto *contents = new QWidget;
-        auto *pages = new QStackedLayout(contents);
-        pages->setContentsMargins(0, 0, 0, 0);
-        auto *general = page(pages);
-        auto *features = page(pages);
-        auto *profiles = page(pages);
-        scroll->setWidget(contents);
-        scroll->setBackgroundRole(QPalette::Window);
-        column->addWidget(scroll, 1);
-        connect(tabs, &QTabBar::currentChanged, pages, &QStackedLayout::setCurrentIndex);
-        connect(tabs, &QTabBar::currentChanged, this, [scroll] { scroll->verticalScrollBar()->setValue(0); });
-
+        brand->setPixmap(designBrand().pixmap(QSize(38,34),devicePixelRatioF()));
+        top->addWidget(brand);
+        top->addWidget(heading("Dolphin Design",19));
+        top->addStretch();
+        search = new QLineEdit(this);
+        search->setObjectName("DesignSearch");
+        search->setPlaceholderText(label("Search settings…"));
+        search->setAccessibleName(search->placeholderText());
+        searchIcon=search->addAction(QIcon(),QLineEdit::LeadingPosition);
+        connect(searchIcon,&QAction::triggered,this,[this]{ search->setFocus(); search->selectAll(); });
+        search->setClearButtonEnabled(true);
+        search->setMaximumWidth(294);
+        auto *find = new QShortcut(QKeySequence::Find,this);
+        connect(find,&QShortcut::activated,this,[this]{search->setFocus();search->selectAll();});
+        top->addWidget(search,1);
+        shell->addLayout(top);
+        auto *body = new QHBoxLayout;
+        body->setSpacing(0);
+        body->setContentsMargins(0,0,14,0);
+        nav = new QListWidget(this);
+        nav->setObjectName("DesignPages");
+        nav->setItemDelegate(pageDelegate = new StudioPageDelegate(nav));
+        nav->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+        nav->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        nav->setSpacing(0);
+        nav->setAccessibleName(label("Settings"));
+        body->addWidget(nav);
+        auto *center = new QFrame(this);
+        center->setObjectName("DesignCenter");
+        auto *column = new QVBoxLayout(center);
+        column->setContentsMargins(1,1,1,10);
+        column->setSpacing(0);
+        auto *head = new QHBoxLayout;
+        head->setContentsMargins(22,15,20,9);
+        head->setSpacing(3);
+        pageTitle = heading({},22);
+        head->addWidget(pageTitle,1);
+        undo = small("DesignUndo","edit-undo","Undo");
+        redo = small("DesignRedo","edit-redo","Redo");
+        head->addWidget(undo);
+        head->addWidget(redo);
+        column->addLayout(head);
+        pages = new QStackedWidget(center);
+        column->addWidget(pages);
+        body->addWidget(center,1);
+        shell->addLayout(body,1);
+        auto *general = page("General",StudioGlyph::Home);
+        auto *look = page("Appearance",StudioGlyph::Palette);
+        auto *customize = page("Customization",StudioGlyph::Sliders);
+        auto *bar = page("Toolbar",StudioGlyph::Toolbar);
+        auto *motion = page("Animations",StudioGlyph::Motion);
+        auto *features = page("Features",StudioGlyph::Modules);
+        auto *library = page("Profiles",StudioGlyph::Layers);
+        auto *about = page("About",StudioGlyph::Info);
+        auto *results = page(nullptr);
+        hits = new QListWidget(this);
+        hits->setObjectName("DesignResults");
+        results->addWidget(hits);
+        for (const auto &item : designToggles) toggle(item.key,label(item.title));
+        toggle("unifiedHeader",label("Unified toolbar"));
+        toggle("classicMenus",label("Classic KDE menus"));
+        toggle("singleClick",label("Always open files with one click"));
+        toggle("largeText",label("Larger interface text"));
+        toggle("navigationHistory",label("Right-click Back or Forward for history"));
+        toggle("trashSummary",label("Trash summary and quick restore"));
+        hiddenChoice = new DolphinFeatureSwitch(label("Show hidden files in this folder"),this);
+        hiddenChoice->setObjectName("DesignHiddenFiles");
+        hiddenChoice->setEnabled(hiddenFiles && hiddenFiles->isCheckable() && hiddenFiles->isEnabled());
+        hiddenChoice->setChecked(hiddenFiles && hiddenFiles->isChecked());
+        connect(hiddenChoice,&QCheckBox::toggled,this,[this]{edited();});
+        toggle("tabPeek",label("Tab previews"));
+        toggle("updateBadge",label("Show available updates on Design"));
+        for (const auto &effect : designEffects) toggle(effect.key,label(effect.caption));
+        hiddenChoice->setFixedHeight(qMax(42,fontMetrics().height()+18));
+        hiddenChoice->setToolTip(hiddenChoice->accessibleName());
+        hiddenChoice->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
+        for (auto *box : boxes) {
+            box->setFixedHeight(qMax(42,fontMetrics().height()+18));
+            box->setMinimumWidth(0);
+            box->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
+            box->setToolTip(box->accessibleName());
+        }
         general->addWidget(heading(label("On startup")));
-        auto *options = new QHBoxLayout;
+        options = new QGridLayout;
         options->setSpacing(7);
         const auto option = [&](const char *key, const QString &name, const QIcon &icon) {
             auto *choice = new DolphinStartupChoice(name, icon, general->parentWidget());
             choice->setObjectName(QStringLiteral("DesignStart_") + key);
-            options->addWidget(choice, 1);
+            options->addWidget(choice,0,options->count());
             connect(choice, &QRadioButton::clicked, this, [this, key] {
                 if (QLatin1String(key) != "folder")
                     return setStartup(QString::fromLatin1(key));
@@ -167,30 +209,42 @@ public:
                     QFileDialog::ShowDirsOnly | QFileDialog::DontResolveSymlinks);
                 setStartup(folder.isEmpty() ? startupLocation : folder);
             });
+            connect(choice,&QRadioButton::clicked,this,[this]{ edited(); });
             return choice;
         };
         computer = option("computer", label("This PC"), dolphinSidebarComputerIcon());
         home = option("home", label("Home"), QIcon::fromTheme("user-home"));
-        native = option("dolphin", label("Dolphin settings"), dolphinDeviceIcon("startup-settings", "preferences-system"));
+        native = option("dolphin", label("Follow Dolphin"), dolphinDeviceIcon("startup-settings", "preferences-system"));
         custom = option("folder", label("Choose a folder…"), dolphinDeviceIcon("startup-folder", "folder-open"));
         general->addLayout(options);
+        auto *documents = new QPushButton(QIcon::fromTheme("folder-documents"),label("Use Documents"),this);
+        documents->setObjectName("DesignDocuments");
+        const auto folder=QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+        documents->setEnabled(QFileInfo(folder).isDir());
+        connect(documents,&QPushButton::clicked,this,[this,folder]{ setStartup(folder);edited(); });
         destination = new DolphinElidedLabel(Qt::ElideMiddle, this);
         destination->setObjectName("DesignDestination");
         destination->setMinimumHeight(fontMetrics().height() + 2);
-        general->addWidget(destination);
-        general->addSpacing(6);
-        general->addWidget(heading(label("Appearance")));
-        auto *surface = panel(general);
-        auto *form = new QGridLayout(surface);
-        form->setContentsMargins(16, 11, 14, 12);
-        form->setHorizontalSpacing(12);
-        form->setVerticalSpacing(8);
-        form->setColumnStretch(1, 1);
-        const auto row = [&](int index, const char *glyph, const QString &text, QWidget *control) {
-            auto *symbol = new QLabel(surface);
-            symbol->setPixmap(QIcon::fromTheme(QString::fromLatin1(glyph)).pixmap(QSize(18, 18), devicePixelRatioF()));
+        auto *pathRow = new QHBoxLayout;
+        pathRow->addWidget(destination,1);
+        pathRow->addWidget(documents);
+        general->addLayout(pathRow);
+
+        auto *surface = panel(customize);
+        const auto formFor = [](QWidget *host) {
+            auto *form = new QGridLayout(host);
+            form->setContentsMargins(15,10,15,10);
+            form->setColumnStretch(1,1);
+            form->setHorizontalSpacing(12);
+            form->setVerticalSpacing(8);
+            return form;
+        };
+        auto *form = formFor(surface);
+        const auto row = [&](int index, StudioGlyph glyph, const QString &text, QWidget *control) {
+            auto *symbol = new StudioSymbol(glyph,surface);
             form->addWidget(symbol, index, 0, Qt::AlignCenter);
             auto *caption = new QLabel(text, surface);
+            caption->setWordWrap(true);
             caption->setBuddy(control);
             form->addWidget(caption, index, 1);
             form->addWidget(control, index, 2);
@@ -198,168 +252,267 @@ public:
         density = new DolphinDesignCombo(surface);
         density->setObjectName("DesignDensity");
         density->addItems({label("Automatic"), label("Compact"), label("Comfortable")});
-        row(0, "view-list-details-symbolic", label("Toolbar density"), density);
-        auto *spacing = new QWidget(surface);
-        auto *stepper = new QHBoxLayout(spacing);
-        stepper->setContentsMargins(0, 0, 0, 0);
-        stepper->setSpacing(5);
-        padding = new QSpinBox(spacing);
-        padding->setObjectName("DesignRowPadding");
-        padding->setRange(0, 12);
-        padding->setSuffix(QStringLiteral(" px"));
-        padding->setButtonSymbols(QAbstractSpinBox::NoButtons);
-        padding->setAlignment(Qt::AlignCenter);
-        padding->setAccessibleName(label("Extra height per row"));
-        padding->setFixedHeight(qMax(36, fontMetrics().height() + 14));
-        spacing->setFocusProxy(padding);
-        const auto step = [&](const QString &text, const QString &name, int change) {
-            auto *button = new QPushButton(text, spacing);
-            button->setObjectName(change > 0 ? "DesignIncrease" : "DesignDecrease");
-            button->setAccessibleName(name);
-            button->setToolTip(name);
-            button->setFixedWidth(36);
-            button->setAutoDefault(false);
-            connect(button, &QPushButton::clicked, padding, [this, change] { padding->stepBy(change); });
-            const auto updateStep = [button, this, change](int value) {
-                button->setEnabled(change > 0 ? value < padding->maximum() : value > padding->minimum());
+        row(0, StudioGlyph::Density, label("Toolbar density"), density);
+        const auto pixels = [&](int index, StudioGlyph icon, const QString &title, int maximum,
+                                const char *id, const char *minus, const char *plus) {
+            auto *editor = new QWidget(surface);
+            auto *line = new QHBoxLayout(editor);
+            line->setContentsMargins(0, 0, 0, 0);
+            line->setSpacing(5);
+            auto *value = new QSpinBox(editor);
+            value->setObjectName(id);
+            value->setRange(0, maximum);
+            value->setSuffix(QStringLiteral(" px"));
+            value->setButtonSymbols(QAbstractSpinBox::NoButtons);
+            value->setAlignment(Qt::AlignCenter);
+            value->setAccessibleName(title);
+            const int height = qMax(36, fontMetrics().height() + 14);
+            value->setFixedHeight(height);
+            editor->setFocusProxy(value);
+            const auto step = [&](const char *name, int delta) {
+                auto *button = new QPushButton(delta < 0 ? QStringLiteral("−") : QStringLiteral("+"), editor);
+                button->setObjectName(name);
+                const auto caption = (delta < 0 ? label("Decrease %1") : label("Increase %1")).arg(title.toLower());
+                button->setAccessibleName(caption);
+                button->setToolTip(caption);
+                button->setFixedSize(height,height);
+                connect(button,&QPushButton::clicked,value,[value,delta]{ value->stepBy(delta); });
+                const auto updateStep = [button, value, delta](int n) {
+                    button->setEnabled(delta < 0 ? n > value->minimum() : n < value->maximum());
+                };
+                connect(value,&QSpinBox::valueChanged,button,updateStep);
+                updateStep(value->value());
+                line->addWidget(button);
             };
-            connect(padding, &QSpinBox::valueChanged, button, updateStep);
-            updateStep(padding->value());
-            stepper->addWidget(button);
+            step(minus, -1);
+            line->addWidget(value, 1);
+            step(plus, 1);
+            row(index,icon,title,editor);
+            return value;
         };
-        step(QStringLiteral("−"), label("Decrease row height"), -1);
-        stepper->addWidget(padding, 1);
-        step(QStringLiteral("+"), label("Increase row height"), 1);
-        row(1, "format-line-spacing-normal", label("Extra height per row"), spacing);
+        padding = pixels(1,StudioGlyph::Height,label("Extra height per row"),12,
+                         "DesignRowPadding","DesignDecrease","DesignIncrease");
+        radius = pixels(2,StudioGlyph::Radius,label("Corner radius"),16,
+                        "DesignRadius","DesignRadiusDecrease","DesignRadiusIncrease");
+        customize->addWidget(boxes["largeText"]);
+        customize->addStretch();
+        general->addWidget(heading(label("Navigation"),16));
+        surface = panel(general);
+        form = formFor(surface);
         fileSize = new DolphinDesignCombo(surface);
         fileSize->setObjectName("DesignFileSize");
         fileSize->addItems({label("Automatic (KB, MB, GB, TB)"), label("Always in KB")});
         fileSize->setAccessibleName(label("File sizes"));
         fileSize->setToolTip(label("Details view. Automatic uses decimal units. Always in KB rounds up to the next 1,024 bytes."));
-        row(2, "document-properties", label("File sizes"), fileSize);
+        row(0, StudioGlyph::Size, label("File sizes"), fileSize);
+
+        auto *clicks = switchGroup(general);
+        const auto addOption = [&](const char *key,const char *help) {
+            clicks->addWidget(boxes[key]);
+            auto *description=note(label(help));
+            description->setContentsMargins(10,0,10,7);
+            clicks->addWidget(description);
+        };
+        addOption("singleClick","When off, use the KDE click preference.");
+        addOption("unifiedHeader","Always on in Explorer 11. Optional in other themes.");
+        general->addStretch();
+        motion->setSpacing(6);
+        for (const auto &fx : designEffects) boxes[fx.key]->setFixedHeight(qMax(37,fontMetrics().height()+13));
+        motion->addWidget(boxes["animations"]);
+        surface = panel(motion);
+        form = formFor(surface);
         speed = new DolphinDesignCombo(surface);
         speed->setObjectName("DesignMotionSpeed");
         speed->addItems({label("Fast"), label("Balanced"), label("Smooth"), label("Slow motion ×3")});
-        row(3, "speedometer", label("Animation speed"), speed);
-        auto *colors = new QWidget(surface);
-        auto *line = new QHBoxLayout(colors);
-        line->setContentsMargins(0, 0, 0, 0);
+        row(0, StudioGlyph::Speed, label("Animation speed"), speed);
+
+        feedback = note({});
+        motion->addWidget(feedback);
+        // All rows share the same switch edge, duration column and playback column.
+        // Reserve four digits even when disabled, including KDE's longest 1440 ms transition.
+        auto *effects = new QGridLayout(panel(motion));
+        effects->setContentsMargins(5,5,10,5);
+        effects->setColumnStretch(0,1);
+        effects->setVerticalSpacing(2);
+        effects->setHorizontalSpacing(7);
+        int effectRow = 0;
+        for (const auto &fx : designEffects) {
+            auto *play = small(QByteArray("DesignTest_")+fx.key,"media-playback-start","Test effect");
+            play->setAccessibleName(label("Test effect")+" · "+label(fx.caption));
+            play->setToolTip(play->accessibleName());
+            auto *duration = times[fx.key] = new QLabel(this);
+            duration->setObjectName(QStringLiteral("DesignTime_")+fx.key);
+            duration->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+            duration->setMinimumWidth(duration->fontMetrics().horizontalAdvance(QStringLiteral("8888 ms")));
+            effects->addWidget(boxes[fx.key],effectRow,0);
+            effects->addWidget(duration,effectRow,1);
+            effects->addWidget(trials[fx.key]=play,effectRow,2,Qt::AlignCenter);
+            connect(play,&QPushButton::clicked,this,[this,fx]{testEffect(fx);});
+            ++effectRow;
+        }
+        motion->addStretch();
+        hero = new DesignScene(artwork,0,true,this);
+        hero->setObjectName("DesignHero");
+        look->addWidget(hero);
+        connect(hero,&QPushButton::clicked,this,[this]{nav->setCurrentRow(2);});
+        look->setSpacing(13);
+        look->addWidget(heading(label("Theme"),16));
+        samples = new QGridLayout;
+        samples->setSpacing(10);
+        for (int i=0;i<4;++i) {
+            auto *sample = scenes[i] = new DesignScene(artwork,i,false,this);
+            sample->setObjectName("DesignTheme_"+QString::fromLatin1(studioSchemes[i].id));
+            samples->addWidget(sample,0,i);
+            connect(sample,&QPushButton::clicked,this,[this,i] {
+                scheme = studioSchemes[i].id;
+                edited();
+            });
+        }
+        look->addLayout(samples);
+        auto *colors = panel(look);
+        auto *line = accentLayout = new QBoxLayout(QBoxLayout::LeftToRight,colors);
+        line->setContentsMargins(14,11,14,11);
+        line->setSpacing(9);
+        accentTitle=heading(label("Accent color"),15);
+        line->addWidget(accentTitle);
         accent = new QPushButton(colors);
         accent->setObjectName("DesignAccent");
-        line->addWidget(accent, 1);
-        reset = new QPushButton(QIcon::fromTheme("edit-undo-symbolic"), {}, colors);
-        reset->setAccessibleName(label("Use theme color"));
-        reset->setToolTip(reset->accessibleName());
-        reset->setFixedWidth(36);
-        line->addWidget(reset);
-        row(4, "color-management", label("Accent color"), colors);
-        connect(reset, &QPushButton::clicked, this, [this] { updateAccent({}); });
+        accent->setToolTip(label("Custom color…"));
+        line->addStretch();
+        paletteRow = new QHBoxLayout;
+        paletteRow->setSpacing(9);
+        line->addLayout(paletteRow);
+        reset = small("DesignThemeAccent","edit-undo-symbolic","Use theme color");
+        paletteRow->addWidget(accent);
+        for (const auto &[title,hex] : std::array<std::pair<const char *,const char *>,5>{{
+                {"Sky","#76bcff"},{"Iris","#b3a5ff"},{"Mint","#66d8bf"},{"Rose","#ff9ead"},{"Honey","#ffca78"}}}) {
+            auto *b = new QPushButton(colors);
+            b->setFixedSize(28,28);
+            b->setObjectName(QStringLiteral("DesignColor_")+title);
+            b->setToolTip(label(title));
+            b->setAccessibleName(label(title));
+            b->setCheckable(true);
+            b->setStyleSheet(QStringLiteral("QPushButton{background:%1;border-radius:14px;border:none;padding:0;min-height:0;color:#172131;font-weight:bold;}QPushButton:hover,QPushButton:focus{border:2px solid palette(window-text);}").arg(hex));
+            connect(b,&QPushButton::clicked,this,[this,hex]{updateAccent(QColor(hex));edited();});
+            swatches.insert(hex,b);
+            paletteRow->addWidget(b);
+        }
+        paletteRow->addWidget(reset);
+        connect(reset, &QPushButton::clicked, this, [this] { updateAccent({});edited(); });
         connect(accent, &QPushButton::clicked, this, [this] {
             auto result = QColorDialog::getColor(tint.isValid() ? tint : palette().link().color(), this,
                 label("Accent color"), QColorDialog::DontUseNativeDialog);
             if (result.isValid())
                 updateAccent(result);
+            edited();
         });
-        general->addStretch();
 
-        auto *groups = new QHBoxLayout;
-        groups->setSpacing(16);
-        features->addLayout(groups, 1);
-        for (const auto &item : designToggles)
-            toggle(item.key, label(item.title));
-        auto *shared = toggle("unifiedHeader", explorerTheme() ? label("Unified toolbar in other themes")
-                                                             : label("Unified toolbar"));
-        shared->setToolTip(label("Same toolbar in This PC and folders") + "\n" +
-                           label("Always on in Explorer 11. Optional in other themes."));
-        toggle("classicMenus", label("Classic KDE menus"));
-        const auto group = [&](const QString &title, bool files, std::initializer_list<const char *> keys) {
-            auto *frame = new QFrame;
-            frame->setObjectName("DesignPanel");
-            frame->setAccessibleName(title);
-            groups->addWidget(frame, 1);
-            auto *stack = new QVBoxLayout(frame);
-            stack->setContentsMargins(9, 12, 9, 8);
-            stack->setSpacing(0);
-            auto *caption = new QHBoxLayout;
-            caption->setContentsMargins(10, 5, 10, 14);
-            caption->setSpacing(11);
-            auto *badge = new QLabel(frame);
-            badge->setPixmap(sectionIcon(files));
-            caption->addWidget(badge);
-            caption->addWidget(heading(title, 16), 1);
-            stack->addLayout(caption);
-            for (const auto *key : keys) {
-                auto *line = new QFrame(frame);
-                line->setObjectName("DesignDivider");
-                line->setFixedHeight(1);
-                stack->addWidget(line);
-                stack->addWidget(boxes.value(QLatin1String(key)), 1);
-            }
-        };
-        group(label("Navigation and files"), true,
-              {"tabs", "recents", "search", "swipe", "unifiedHeader", "classicMenus"});
-        group(label("Previews and effects"), false,
-              {"quickLook", "pdf", "images", "durations", "folderColors", "animations"});
-        connect(boxes.value("animations"), &QCheckBox::toggled, speed, &QComboBox::setEnabled);
-        auto *info = new QHBoxLayout;
-        info->setContentsMargins(2, 5, 0, 0);
-        auto *hintIcon = new QLabel(this);
-        hintIcon->setPixmap(QIcon::fromTheme("help-about-symbolic").pixmap(QSize(16, 16), devicePixelRatioF()));
-        info->addWidget(hintIcon);
-        info->addWidget(note(label("Reopen Dolphin to apply all feature changes.")), 1);
-        features->addLayout(info);
-
-        profiles->addWidget(heading(label("Appearance profiles")));
-        auto *load = action(profiles, "DesignImport", "document-open", label("Import…"),
+        look->addStretch();
+        toolbarPage(bar);
+        features->addWidget(heading(label("Navigation and files"),16));
+        auto *navigation=switchGroup(features);
+        for (const auto &id : {"tabs","tabPeek","recents","navigationHistory","search","swipe","trashSummary","classicMenus"}) {
+            navigation->addWidget(boxes[id]);
+            if (QLatin1String(id)=="navigationHistory") navigation->addWidget(hiddenChoice);
+        }
+        features->addWidget(heading(label("Previews and effects"),16));
+        auto *previews=switchGroup(features);
+        for (const auto &id : {"quickLook","pdf","images","durations","folderColors"})
+            previews->addWidget(boxes[id]);
+        features->addWidget(note(label("Reopen Dolphin to apply all feature changes.")));
+        features->addStretch();
+        profilePage(library);
+        const auto kit = studioKit();
+        library->addWidget(heading(label("Import and export"),16));
+        auto *load = action(library, "DesignImport", "document-open", label("Import…"),
                             label("Review a profile before applying it."));
-        auto *save = action(profiles, "DesignExport", "document-save-as", label("Export…"),
+        auto *save = action(library, "DesignExport", "document-save-as", label("Export…"),
                             label("Save your appearance and features without personal paths."));
-        profiles->addSpacing(10);
-        profiles->addWidget(heading(label("Restore")));
-        auto *defaults = action(profiles, "DesignDefaults", "edit-undo", label("Defaults"),
+        library->addSpacing(10);
+        library->addWidget(heading(label("Restore")));
+        auto *defaults = action(library, "DesignDefaults", "edit-undo", label("Defaults"),
                                 label("Reset these settings and start on This PC."));
         if (QFileInfo::exists(kit + "/installer.py")) {
-            auto *safe = action(profiles, "DesignNative", "system-reboot-symbolic", label("Switch to native Dolphin"),
+            auto *safe = action(library, "DesignNative", "system-reboot-symbolic", label("Switch to native Dolphin"),
                                 label("Turn off Dolphin Design without uninstalling it."));
             connect(safe, &QPushButton::clicked, this, [this] { nativeMode(); });
         }
-        profiles->addStretch();
+        library->addStretch();
 
-        auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+
+        auto *identity=new QHBoxLayout(panel(about));
+        identity->setContentsMargins(14,16,16,16);
+        identity->setSpacing(16);
+        auto *logo=new QLabel(this);
+        logo->setPixmap(designBrand().pixmap(QSize(62,58),devicePixelRatioF()));
+        identity->addWidget(logo);
+        auto *details=new QVBoxLayout;
+        details->addWidget(heading("Dolphin Design 2.9.3",18));
+        details->addWidget(note(label("Settings are saved for this account. Manage updates and backups in Dolphin Design.")));
+        identity->addLayout(details,1);
+        about->addWidget(boxes["updateBadge"]);
+        auto *manage = action(about,"DesignManager","system-software-update",label("Open manager"),label("Updates and backups"));
+        manage->setEnabled(QFileInfo::exists(kit+"/installer.py"));
+        connect(manage,&QPushButton::clicked,this,[this,kit] {
+            auto env = QProcessEnvironment::systemEnvironment();
+            for (auto key : {"LD_PRELOAD","DOLPHIN_DESIGN_TERMINAL","DOLPHIN_DESIGN_TRANSLATIONS"}) env.remove(key);
+            QProcess manager;
+            manager.setProcessEnvironment(env);
+            manager.setProgram("python3");
+            manager.setArguments({"-B",kit+"/installer.py"});
+            if (!manager.startDetached()) reportError();
+        });
+        about->addStretch();
+        auto *foot = new QHBoxLayout;
+        foot->setContentsMargins(21,12,14,12);
+        peek = new QPushButton(label("View window"),this);
+        peek->setObjectName("DesignPeek");
+        foot->addWidget(peek);
+        foot->addStretch();
+        status = note({});
+        foot->addWidget(status);
+        auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel,this);
         buttons->setObjectName("DesignActions");
-        buttons->setContentsMargins(24, 13, 24, 14);
-        auto *ok = buttons->button(QDialogButtonBox::Ok);
+        ok = buttons->button(QDialogButtonBox::Ok);
         ok->setText(label("Save"));
         ok->setIcon({});
-        ok->setDefault(true);
         buttons->button(QDialogButtonBox::Cancel)->setIcon({});
-        const auto customAccent = designPreferences().value("accent").toString();
-        const auto fill = customAccent.isEmpty() ? palette().link().color() : QColor(customAccent);
-        ok->setStyleSheet(QStringLiteral(
-            "QPushButton { background: %1; color: %2; border-color: transparent; font-weight: 600; }"
-            "QPushButton:hover { background: %3; } QPushButton:focus { border-color: %2; }")
-            .arg(fill.name(), dolphinCommandInk(palette()).name(),
-                 dolphinMixColor(fill, dolphinCommandInk(palette()), .08).name()));
-        column->addWidget(buttons);
-        scroll->setMinimumSize(360, 180);
-        ensurePolished();
-        const auto bounds = parent->screen()->availableGeometry().size() - QSize(36, 76);
-        resize(QSize(qMax(710, contents->sizeHint().width()), contents->sizeHint().height() +
-                     header->sizeHint().height() + buttons->sizeHint().height() + 6).boundedTo(bounds));
-        connect(buttons, &QDialogButtonBox::accepted, this, [this] {
-            auto next = values();
-            next["startupLocation"] = startupLocation;
-            if (!designWriteJson(designConfigPath("dolphin-design.json"), next))
-                return reportError();
-            designPreferences() = next;
-            refreshDolphinStyle();
-            accept();
+        foot->addWidget(buttons);
+        shell->addLayout(foot);
+        for (auto *b : findChildren<QPushButton *>()) {
+            b->setAutoDefault(false);
+            b->setDefault(false);
+            b->setCursor(Qt::PointingHandCursor);
+        }
+        for (auto *box : boxes)
+            connect(box,&QCheckBox::toggled,this,[this,box](bool on){
+                if (!loading && box==boxes["unifiedHeader"]) optionalBar=on;
+                edited();
+            });
+        for (auto *control : findChildren<QComboBox *>())
+            connect(control,&QComboBox::currentIndexChanged,this,[this]{edited();});
+        for (auto *n : {radius,padding})
+            connect(n,&QSpinBox::valueChanged,this,[this]{edited();});
+        connect(buttons,&QDialogButtonBox::accepted,this,[this]{saveSettings();});
+        connect(buttons,&QDialogButtonBox::rejected,this,&QDialog::reject);
+        connect(peek,&QPushButton::clicked,this,[this]{previewWindow();});
+        connect(nav,&QListWidget::itemClicked,this,[this](QListWidgetItem *i){
+            if (pages->currentIndex()==nav->count()) navigate(nav->row(i));
         });
-        connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-        connect(defaults, &QPushButton::clicked, this, [this, tabs] {
-            display(designDefaults());
+        connect(nav,&QListWidget::currentRowChanged,this,[this](int page){navigate(page);});
+        connect(undo,&QPushButton::clicked,this,[this]{this->step(true);});
+        connect(redo,&QPushButton::clicked,this,[this]{this->step(false);});
+        connect(search,&QLineEdit::textChanged,this,[this]{findOptions();});
+        connect(search,&QLineEdit::returnPressed,this,[this]{jump(hits->currentItem());});
+        connect(hits,&QListWidget::itemClicked,this,[this](auto *hit){jump(hit);});
+        connect(hits,&QListWidget::itemActivated,this,[this](auto *hit){jump(hit);});
+        connect(defaults, &QPushButton::clicked, this, [this] {
+            auto values = designDefaults();
+            values["scheme"] = "DolphinExplorer11";
+            restore(values);
             setStartup("computer");
-            tabs->setCurrentIndex(0);
+            edited();
+            nav->setCurrentRow(0);
         });
         connect(save, &QPushButton::clicked, this, [this] {
             auto path = QFileDialog::getSaveFileName(this, label("Export design preferences"),
@@ -369,24 +522,37 @@ public:
             if (!designWriteJson(path, values()))
                 reportError();
         });
-        connect(load, &QPushButton::clicked, this, [this, tabs] {
+        connect(load, &QPushButton::clicked, this, [this] {
             const auto path = QFileDialog::getOpenFileName(this, label("Import design preferences"),
                 QString(), QStringLiteral("JSON (*.json)"));
             if (path.isEmpty())
                 return;
             const auto preset = designReadJson(path);
             if (designValidPreset(preset)) {
-                display(preset);
-                tabs->setCurrentIndex(0);
+                restore(preset); edited();
+                nav->setCurrentRow(0);
             } else
                 QMessageBox::warning(this, windowTitle(), label("Invalid or incompatible Dolphin Design preset."));
         });
-        const auto saved = designReadJson(designConfigPath("dolphin-design.json"));
-        display(designValidPreset(saved) ? saved : designPreferences());
-        setStartup(saved.value("startupLocation").toString());
+
+        original.remove("scheme");
+        restore(original);
+        setStartup(original.value("startupLocation").toString());
+        nav->setCurrentRow(1);
+        nav->setFocus();
+        loading=false;
+        initial=previous=snapshot();
+        updateUi();
+        resize(QSize(954,690).boundedTo(parent->screen()->availableGeometry().size()-QSize(36,76)));
     }
 
+    ~DolphinDesignDialog() override
+    {
+        if (!settled && !QCoreApplication::closingDown()) revert();
+    }
 private:
+    QPointer<QAction> hiddenFiles;
+    QCheckBox *hiddenChoice;
     QHash<QString, QCheckBox *> boxes;
     QColor tint;
     DolphinStartupChoice *computer, *home, *native, *custom;
@@ -399,48 +565,60 @@ private:
     QPushButton *accent;
     QPushButton *reset;
 
-    QPixmap sectionIcon(bool files) const
-    {
-        const auto scale = devicePixelRatioF();
-        QPixmap glyph(QSize(34, 34) * scale);
-        glyph.setDevicePixelRatio(scale);
-        glyph.fill(Qt::transparent);
-        QPainter p(&glyph);
-        p.setRenderHint(QPainter::Antialiasing);
-        const bool dark = palette().window().color().lightnessF() < .5;
-        const QColor ink = files ? (dark ? "#94caff" : "#1665af") : (dark ? "#80e3ce" : "#087561");
-        auto wash = ink;
-        wash.setAlphaF(dark ? .14 : .1);
-        p.setPen(Qt::NoPen);
-        p.setBrush(wash);
-        p.drawRoundedRect(QRectF(0, 0, 34, 34), 10, 10);
-        p.setPen(QPen(ink, 1.65, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        if (files) {
-            QPainterPath folder;
-            folder.moveTo(20, 24);
-            folder.lineTo(10, 24);
-            folder.quadTo(8, 24, 8, 22);
-            folder.lineTo(8, 12);
-            folder.quadTo(8, 10, 10, 10);
-            folder.lineTo(15, 10);
-            folder.lineTo(17.5, 12.5);
-            folder.lineTo(24, 12.5);
-            folder.quadTo(26, 12.5, 26, 14.5);
-            folder.lineTo(26, 16);
-            p.drawPath(folder);
-            p.drawLine(QPointF(16, 20), QPointF(26, 20));
-            p.drawPolyline(QPolygonF{{23, 17}, {26, 20}, {23, 23}});
-        } else {
-            QPainterPath eye;
-            eye.moveTo(7, 17);
-            eye.cubicTo(12, 8, 22, 8, 27, 17);
-            eye.cubicTo(22, 26, 12, 26, 7, 17);
-            p.drawPath(eye);
-            p.drawEllipse(QPointF(17, 17), 3, 3);
-        }
-        return glyph;
-    }
 
+    QGridLayout *options, *samples;
+    QBoxLayout *accentLayout;
+    QHBoxLayout *paletteRow;
+    QLabel *accentTitle;
+    int cardColumns = 0;
+    QStackedWidget *pages;
+    QListWidget *nav,*hits,*tools,*names;
+    StudioPageDelegate *pageDelegate;
+    QAction *searchIcon;
+    QLineEdit *search,*nameEdit;
+    QComboBox *toolStyle;
+    QSpinBox *radius;
+    QPushButton *undo,*redo,*peek,*ok;
+    QLabel *pageTitle,*status,*feedback,*profileStatus;
+    StudioArtwork artwork;
+    DesignScene *hero,*scenes[4];
+    QHash<QString,QPushButton *> swatches,trials;
+    QHash<QString,QLabel *> times;
+    QList<QPointer<QWidget>> targets;
+    QString scheme,originalScheme;
+    QJsonObject original,initial,previous,profiles;
+    QList<QJsonObject> past,future;
+    bool loading=true, settled=false, optionalBar=false;
+    QPushButton *small(QByteArray id,const char *icon,const char *title)
+    {
+        auto *button = new QPushButton(QIcon::fromTheme(icon),{},this);
+        button->setObjectName(QString::fromLatin1(id));
+        button->setAccessibleName(label(title));
+        button->setToolTip(label(title));
+        button->setFixedSize(32,32);
+        return button;
+    }
+    QVBoxLayout *page(const char *name,StudioGlyph icon = StudioGlyph::Search)
+    {
+        auto *scroll = new QScrollArea(this);
+        scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
+        auto *widget = new QWidget;
+        widget->setObjectName("DesignPaper");
+        auto *stack = new QVBoxLayout(widget);
+        stack->setContentsMargins(22,6,22,10);
+        stack->setSpacing(10);
+        scroll->setWidget(widget);
+        pages->addWidget(scroll);
+        if (name) {
+            auto *item=new QListWidgetItem(label(name),nav);
+            item->setData(Qt::UserRole,int(icon));
+            item->setData(Qt::AccessibleTextRole,label(name));
+            item->setToolTip(label(name));
+            item->setSizeHint(QSize(0,qMax(48,nav->fontMetrics().height()+18)));
+        }
+        return stack;
+    }
     QLabel *heading(const QString &title, int size = 17)
     {
         auto *label = new QLabel(title, this);
@@ -448,6 +626,7 @@ private:
         font.setPixelSize(qMax(size, label->fontMetrics().height()));
         font.setWeight(QFont::DemiBold);
         label->setFont(font);
+        label->setMinimumWidth(0);
         return label;
     }
 
@@ -459,16 +638,6 @@ private:
         return message;
     }
 
-    QVBoxLayout *page(QStackedLayout *pages)
-    {
-        auto *widget = new QWidget;
-        auto *layout = new QVBoxLayout(widget);
-        layout->setContentsMargins(24, 6, 24, 16);
-        layout->setSpacing(10);
-        pages->addWidget(widget);
-        return layout;
-    }
-
     QFrame *panel(QVBoxLayout *layout)
     {
         auto *frame = new QFrame;
@@ -477,17 +646,25 @@ private:
         return frame;
     }
 
+    QVBoxLayout *switchGroup(QVBoxLayout *layout)
+    {
+        auto *rows=new QVBoxLayout(panel(layout));
+        rows->setContentsMargins(5,4,5,4);
+        rows->setSpacing(0);
+        return rows;
+    }
+
     QPushButton *action(QVBoxLayout *page, const char *name, const char *icon, const QString &text,
                         const QString &description)
     {
         auto *frame = panel(page);
         auto *layout = new QHBoxLayout(frame);
-        layout->setContentsMargins(16, 19, 16, 19);
+        layout->setContentsMargins(14, 11, 14, 11);
         layout->setSpacing(20);
         auto *button = new QPushButton(QIcon::fromTheme(QString::fromLatin1(icon)), text, frame);
         button->setObjectName(QString::fromLatin1(name));
         button->setAutoDefault(false);
-        button->setFixedWidth(fontMetrics().horizontalAdvance(label("Switch to native Dolphin")) + 56);
+        button->setMinimumWidth(155);
         layout->addWidget(note(description), 1);
         layout->addWidget(button);
         return button;
@@ -512,16 +689,19 @@ private:
             : selected == home ? label("Open your personal folder.")
             : selected == native ? label("Use Dolphin’s startup folder or restore its previous tabs.")
             : label("Show drives and network locations.");
+        destination->setWordWrap(!folder);
         destination->setText(description);
         destination->setToolTip(folder ? value : QString());
         custom->setToolTip(folder ? value : label("Choose a folder"));
-        selected->setAccessibleDescription(description);
+        for (auto *choice : {computer,home,native,custom})
+            choice->setAccessibleDescription(choice == selected ? description : QString());
     }
 
     void updateAccent(QColor color)
     {
         tint = color;
-        QPixmap swatch(16, 16);
+        QPixmap swatch(QSize(16,16)*devicePixelRatioF());
+        swatch.setDevicePixelRatio(devicePixelRatioF());
         reset->setEnabled(color.isValid());
         swatch.fill(Qt::transparent);
         QPainter painter(&swatch);
@@ -533,30 +713,8 @@ private:
         accent->setIcon(QIcon(swatch));
         accent->setText(color.isValid() ? color.name().toUpper() : label("Theme accent"));
     }
-    void display(const QJsonObject &obj)
-    {
-        const auto mode = obj.value("density").toString();
-        density->setCurrentIndex(mode == "compact" ? 1 : mode == "comfortable" ? 2 : 0);
-        fileSize->setCurrentIndex(obj.value("fileSizeFormat").toString() == "kilobytes" ? 1 : 0);
-        padding->setValue(obj.value("padding").toInt());
-        for (auto it = boxes.cbegin(); it != boxes.cend(); ++it)
-            it.value()->setChecked(obj.value(it.key()).toBool());
-        speed->setCurrentIndex(motionSpeeds.indexOf(obj.value("motionSpeed").toString(QStringLiteral("normal"))));
-        speed->setEnabled(obj.value("animations").toBool());
-        updateAccent(QColor(obj.value("accent").toString()));
-    }
-    QJsonObject values() const
-    {
-        auto obj = designDefaults();
-        obj["density"] = density->currentIndex() == 1 ? "compact" : density->currentIndex() == 2 ? "comfortable" : "auto";
-        obj["fileSizeFormat"] = fileSize->currentIndex() == 1 ? "kilobytes" : "auto";
-        obj["motionSpeed"] = motionSpeeds.value(speed->currentIndex(), QStringLiteral("normal"));
-        obj["padding"] = padding->value();
-        obj["accent"] = tint.isValid() ? tint.name() : QString();
-        for (auto it = boxes.cbegin(); it != boxes.cend(); ++it)
-            obj.insert(it.key(), it.value()->isChecked());
-        return obj;
-    }
+
+#include "dolphin-studio-controls.h"
     void reportError()
     {
         QMessageBox::warning(this, windowTitle(), label("Could not save these preferences."));

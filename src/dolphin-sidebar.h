@@ -1092,7 +1092,7 @@ private:
         origins = from;
         destinations = to;
         shift.move(0., false);
-        shift.move(1.);
+        shift.move(1., designFlag("fxSection"));
     }
 
     void paintPositions(qreal progress)

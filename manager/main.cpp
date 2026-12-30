@@ -375,7 +375,7 @@ class Manager final : public QWidget {
         logo->setPixmap(QIcon(asset("manager-icon.svg")).pixmap(34,28));
         h->addWidget(logo);
         h->addWidget(text("Dolphin Design","strong"));
-        if (side->width()>=210) h->addWidget(text("2.8.3","tag"));
+        if (side->width()>=210) h->addWidget(text("2.9.3","tag"));
         h->addStretch();
         rail->addWidget(brand);
         rail->addSpacing(17);
@@ -729,8 +729,8 @@ class Manager final : public QWidget {
         panel->addLayout(notes);
         QString body=release.value("notes").toString();
         if (!available)
-            body=english?QStringLiteral("•  The toolbar menu no longer shows two blank entries.\n•  Choose automatic file sizes or always show KB in Details view."):
-                QStringLiteral("•  Les deux lignes vides du menu des barres d’outils ont disparu.\n•  En vue Détails, choisis les unités automatiques ou un affichage en Ko.");
+            body=english?QStringLiteral("•  Open Design next to View to preview themes and search settings.\n•  Rearrange toolbar buttons and test eight animations individually.\n•  Appearance opens faster. All eight sections now use matching icons."):
+                QStringLiteral("•  Ouvre Design à côté d’Affichage pour essayer les thèmes et rechercher un réglage.\n•  Réorganise les commandes et teste les huit animations une par une.\n•  Apparence s’ouvre plus vite. Les huit rubriques ont des icônes harmonisées.");
         else {
             auto re=QRegularExpression("(?ims)^#{1,4}[ \\t]*"+QString(english?"(?:EN|English)":"(?:FR|Français)")+
                                        "[ \\t]*\\n(.*?)(?=^#{1,4}[ \\t]*(?:EN|English|FR|Français)[ \\t]*$|\\z)");
@@ -1138,7 +1138,7 @@ public:
         });
         auto *help=new QShortcut(QKeySequence::HelpContents,this);
         connect(help,&QShortcut::activated,this,[this]{
-            info("Dolphin Design 2.8.3",t("Alt+1 to Alt+4 switch sections. Select a theme to preview it, then apply it. "
+            info("Dolphin Design 2.9.3",t("Alt+1 to Alt+4 switch sections. Select a theme to preview it, then apply it. "
                 "Choose an update mode in Preferences. Pin a backup to keep it outside automatic rotation.",
                 "Alt+1 à Alt+4 permettent de changer de section. Sélectionne un thème pour le prévisualiser puis applique-le. "
                 "Choisis le mode de mise à jour dans Préférences. Épingle une copie pour la conserver sans limite de durée."));

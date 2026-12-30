@@ -8,8 +8,11 @@ public:
     }
 
 protected:
-    void paintEvent(QPaintEvent *) override
+    void paintEvent(QPaintEvent *event) override
     {
+        // Allow descriptions to wrap, while keeping filesystem paths on one line.
+        if (wordWrap())
+            return QLabel::paintEvent(event);
         QPainter painter(this);
         const auto bounds = contentsRect();
         const auto elided = fontMetrics().elidedText(text(), elideMode, bounds.width());
