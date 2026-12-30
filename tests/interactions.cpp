@@ -53,6 +53,7 @@
 #include <QToolButton>
 #include <dlfcn.h>
 #include <cstdio>
+#include <memory>
 
 namespace {
 void require(bool ok, const char *test)
@@ -441,6 +442,23 @@ QDialog *openDesignSettings(QMainWindow *window)
     return dialog;
 }
 
+void checkToolbarMenu(QMainWindow *window)
+{
+    std::unique_ptr<QMenu> menu(window->createPopupMenu());
+    require(menu != nullptr, "native toolbar menu available");
+    const auto actions = menu->actions();
+    auto *main = part<QToolBar>(window, "mainToolBar")->toggleViewAction();
+    require(actions.contains(main) && main->isVisible() && main->isEnabled() && !main->text().isEmpty(),
+            "native main toolbar remains configurable");
+    for (const auto *name : {"DolphinTabBand", "DolphinCommands"}) {
+        auto *toggle = part<QToolBar>(window, name)->toggleViewAction();
+        require(!actions.contains(toggle) || !toggle->isVisible(), "internal row absent from visible toolbar menu");
+    }
+    for (auto *action : actions)
+        if (action->isVisible() && action->isCheckable())
+            require(!action->text().trimmed().isEmpty(), "visible panel and toolbar toggles are labelled");
+}
+
 void testExplorer11(QMainWindow *window, QTabWidget *pages, QToolBar *commands)
 {
     // Locate the actual Documents tab. Pinning and restoring tabs may change its index.
@@ -552,6 +570,15 @@ void testExplorer11(QMainWindow *window, QTabWidget *pages, QToolBar *commands)
     testDriveMotion(window, page, filter, true);
     checkRestoredRows();
     const auto driveHeader = header(filter);
+    tabs->hide();
+    commands->hide();
+    const auto hiddenRows = window->saveState();
+    tabs->show();
+    commands->show();
+    require(window->restoreState(hiddenRows), "load session with previously unchecked internal rows");
+    until([&] { return tabs->isVisible() && commands->isVisible(); }, "recover both internal rows");
+    require(header(filter) == driveHeader, "restored header retains normal geometry");
+    checkToolbarMenu(window);
     const auto canSplit = [window] {
         for (auto *action : window->actions())
             if (action->objectName() == QLatin1String("split_view_menu"))
@@ -881,7 +908,7 @@ void testConnectButton(QMainWindow *window)
     }
 }
 
-void testDetailsSelection(QTabWidget *pages)
+void testDetailsSelection(QMainWindow *window, QTabWidget *pages)
 {
     QWidget *folder = nullptr;
     for (auto *view : pages->currentWidget()->findChildren<QWidget *>())
@@ -904,6 +931,32 @@ void testDetailsSelection(QTabWidget *pages)
         if (view->isVisible() && view->scene())
             files = view;
     require(files && mode(folder) == 1, "Details view");
+    const auto sizeLabels = [&] {
+        QMap<int, QString> values;
+        for (auto *item : files->scene()->items()) {
+            auto *cell = dynamic_cast<QGraphicsWidget *>(item);
+            if (cell && cell->isVisible() && cell->inherits("KFileItemListWidget"))
+                values.insert(files->mapFromScene(cell->sceneBoundingRect().center()).y(),
+                              cell->property("dolphinSizeLabel").toString().simplified());
+        }
+        return values.values();
+    };
+    const auto changeUnits = [&](int from, int to) {
+        auto *prefs = openDesignSettings(window);
+        auto *combo = part<QComboBox>(prefs, "DesignFileSize");
+        require(combo->isVisible() && combo->currentIndex() == from, "reopen current file size preference");
+        combo->setCurrentIndex(to);
+        prefs->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+    };
+    const QStringList automatic{"0 B", "1.03 KB", "1.5 MB"};
+    until([&] { return sizeLabels().mid(2) == automatic; }, "automatic byte, KB and MB labels");
+    changeUnits(0, 1);
+    until([&] { return sizeLabels().mid(2) == QStringList{"0 KB", "2 KB", "1465 KB"}; },
+          "round up nonempty files to whole KB without reopening the folder");
+    require(!sizeLabels().value(0).contains("KB") && !sizeLabels().value(1).contains("KB"),
+            "folder counts keep their native format");
+    changeUnits(1, 0);
+    until([&] { return sizeLabels().mid(2) == automatic; }, "live return to automatic sizes");
     QMap<int, QGraphicsWidget *> rows;
     for (auto *item : files->scene()->items()) {
         auto *cell = dynamic_cast<QGraphicsWidget *>(item);
@@ -1059,8 +1112,9 @@ void testMotion(QMainWindow *window, QTabWidget *pages)
         wait(250);
         menu->aboutToShow();
         require(theme->isChecked(), *id ? id : "System palette");
+        checkToolbarMenu(window);
         if (details) {
-            testDetailsSelection(pages);
+            testDetailsSelection(window, pages);
             continue;
         }
         if (sidebar) {
@@ -1364,6 +1418,9 @@ void run()
 
     auto *prefs = openDesignSettings(window);
     part<QComboBox>(prefs, "DesignDensity")->setCurrentIndex(1);
+    auto *fileSize = part<QComboBox>(prefs, "DesignFileSize");
+    require(fileSize->currentIndex() == 0, "automatic file sizes by default");
+    fileSize->setCurrentIndex(1);
     auto *pagesBar = part<QTabBar>(prefs, "DesignPages");
     auto *computerChoice = part<QRadioButton>(prefs, "DesignStart_computer");
     auto *homeChoice = part<QRadioButton>(prefs, "DesignStart_home");
@@ -1451,6 +1508,7 @@ void run()
     preset.close();
     require(shared.value("density") == "compact" && !shared.contains("startupLocation"),
             "shareable preset excludes startup folder");
+    require(shared.take("fileSizeFormat") == "kilobytes", "file size preference in shared profile");
     shared["startupLocation"] = "home";
     shared["density"] = "comfortable";
     require(preset.open(QIODevice::WriteOnly), "prepare external preset");
@@ -1461,6 +1519,8 @@ void run()
     require(part<QComboBox>(reopened, "DesignDensity")->currentIndex() == 2 && choice->isChecked() && choice->toolTip() == documents,
             "import affects appearance but cannot redirect startup");
     require(profileTabs->currentIndex() == 0, "import returns to general settings");
+    require(part<QComboBox>(reopened, "DesignFileSize")->currentIndex() == 0,
+            "older profile without file size preference defaults to automatic");
     auto *dolphinStart = part<QRadioButton>(reopened, "DesignStart_dolphin");
     dolphinStart->click();
     require(dolphinStart->isChecked(), "can use native startup settings");

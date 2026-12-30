@@ -60,6 +60,7 @@ void testDrivePanel(QMainWindow *window, QTabWidget *pages)
         auto *section = part<QToolButton>(part<QWidget>(window,"DolphinComputerHeader"),"DolphinSectionToggle");
         if (section->isChecked()) section->click();
         until([&] { return tree->isVisible() && row("Studio"); }, "expanded tree synchronized");
+        checkToolbarMenu(window);
         require(unified->isVisible() != classic->isVisible(), "one visible manager button");
         auto *toggle = unified->isVisible() ? unified : classic;
         require(toggle->visibleRegion().contains(toggle->rect().center()), "toolbar button not clipped");

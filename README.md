@@ -2,7 +2,7 @@
   <strong>English</strong> &nbsp;·&nbsp; <a href="README.fr.md" lang="fr">Français</a>
 </p>
 
-<h1 align="center"><img src="docs/2.8.2/banner.svg" width="100%" alt="Dolphin Design 2.8.2 for KDE Plasma on Linux"></h1>
+<h1 align="center"><img src="docs/2.8.3/banner.svg" width="100%" alt="Dolphin Design 2.8.3 for KDE Plasma on Linux"></h1>
 
 <p align="center">
   <strong>Four themes for Dolphin, the KDE file manager.</strong><br>
@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.8.2"><strong>Release 2.8.2</strong></a> &nbsp;·&nbsp;
+  <a href="https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.8.3"><strong>Release 2.8.3</strong></a> &nbsp;·&nbsp;
   <a href="#quick-start">Quick start</a> &nbsp;·&nbsp;
   <a href="#the-manager">Manager</a> &nbsp;·&nbsp;
   <a href="#themes">Themes</a> &nbsp;·&nbsp;
@@ -19,26 +19,38 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/dolphin-design-2.8.2-kde.desktop"><strong>Download the KDE Plasma 6 installer (.desktop)</strong></a> &nbsp;·&nbsp; <a href="#quick-start">Verify and install</a>
+  <a href="https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.3/dolphin-design-2.8.3-kde.desktop"><strong>Download the KDE Plasma 6 installer (.desktop)</strong></a> &nbsp;·&nbsp; <a href="#quick-start">Verify and install</a>
 </p>
 
-## What’s new in 2.8.2
+## What’s new in 2.8.3
 
-**Keep the drives you use in view.** In **This PC**, unplugged USB drives and offline phones disappear automatically. Right-click a drive to hide it, then use **Manage drives → Show again** to bring it back.
+**Right-click the tab bar.** The two blank entries below **Main Toolbar** are gone. You can still show or hide Dolphin’s main toolbar and panels.
 
-**Close the panel without losing your place.** In all four themes, drive cards move back into place as the panel slides away. The transition follows your animation speed and can be turned off.
+| Graphite | Explorer 11 | Slate | Porcelain |
+| :---: | :---: | :---: | :---: |
+| [![Toolbar menu in Graphite](docs/2.8.3/menu-graphite-en.png)](docs/2.8.3/menu-graphite-en.png) | [![Toolbar menu in Explorer 11](docs/2.8.3/menu-explorer-en.png)](docs/2.8.3/menu-explorer-en.png) | [![Toolbar menu in Slate](docs/2.8.3/menu-slate-en.png)](docs/2.8.3/menu-slate-en.png) | [![Toolbar menu in Porcelain](docs/2.8.3/menu-porcelain-en.png)](docs/2.8.3/menu-porcelain-en.png) |
+
+**Missing tabs or commands?** Dolphin Design restores rows hidden by mistake in an earlier session. The compact layout for **This PC** is still available.
+
+**File sizes.** In **Details** view, Dolphin Design picks a unit for each file automatically (B, KB, MB, GB, TB). To display the whole column in KB, open **View → Dolphin Design settings… → General → File sizes**, select **Always in KB** and save.
+
+| Automatic · default | Always in KB |
+| :---: | :---: |
+| [![Automatic · default](docs/2.8.3/automatic-en.png)](docs/2.8.3/automatic-en.png) | [![Always in KB](docs/2.8.3/kilobytes-en.png)](docs/2.8.3/kilobytes-en.png) |
+
+Automatic uses decimal units (1 KB = 1,000 bytes). **Always in KB** rounds up to whole 1,024-byte blocks. Empty files show 0 KB. Sorting uses exact sizes and folders keep their item counts.
 
 **Already installed?** Open **Dolphin Design → Updates → Check now**. Finish file transfers and close Dolphin before applying the update.
 
-[![This PC and Manage drives in Explorer 11](docs/2.8.2/explorer-en.png)](docs/2.8.2/explorer-en.png)
+[![This PC and Manage drives in Explorer 11](docs/2.8.3/explorer-en.png)](docs/2.8.3/explorer-en.png)
 
 <p align="center"><sub>Explorer 11 · Screenshots use sample drives, files and backups.</sub></p>
 
 ## Quick start
 
-**[Download the KDE Plasma 6 installer (.desktop)](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/dolphin-design-2.8.2-kde.desktop)** &nbsp;·&nbsp; [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/dolphin-design-2.8.2-kde.desktop.sig) &nbsp;·&nbsp; [Public key](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/release.pub) &nbsp;·&nbsp; [All 2.8.2 downloads](https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.8.2)
+**[Download the KDE Plasma 6 installer (.desktop)](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.3/dolphin-design-2.8.3-kde.desktop)** &nbsp;·&nbsp; [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.3/dolphin-design-2.8.3-kde.desktop.sig) &nbsp;·&nbsp; [Public key](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.3/release.pub) &nbsp;·&nbsp; [All 2.8.3 downloads](https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.8.3)
 
-**One launcher for Linux distributions running KDE Plasma 6.** Download `dolphin-design-2.8.2-kde.desktop` regardless of your distribution. It checks the session, Dolphin, CPU architecture and libraries offline.
+**One launcher for Linux distributions running KDE Plasma 6.** Download `dolphin-design-2.8.3-kde.desktop` regardless of your distribution. It checks the session, Dolphin, CPU architecture and libraries offline.
 
 - **If the binaries are compatible**, the manager opens directly. The bundled kit was built on Fedora Kinoite 45 x86_64 with Dolphin 26.12.
 - **If a local build is needed**, including on ARM64, the launcher uses the bundled sources. You’ll need the [development tools](#build-from-source). Building and testing takes a few minutes. The launcher installs no system packages.
@@ -52,18 +64,18 @@
 
 | 1 · Launch | 2 · Continue |
 | :---: | :---: |
-| [![Dolphin offers to open or launch the desktop entry](docs/2.8.2/choose-en.png)](docs/2.8.2/choose-en.png) | [![KDE asks for confirmation before starting Install Dolphin Design](docs/2.8.2/trust-en.png)](docs/2.8.2/trust-en.png) |
+| [![Dolphin offers to open or launch the desktop entry](docs/2.8.3/choose-en.png)](docs/2.8.3/choose-en.png) | [![KDE asks for confirmation before starting Install Dolphin Design](docs/2.8.3/trust-en.png)](docs/2.8.3/trust-en.png) |
 
 KDE may modify the file when you mark it as trusted. Keep an untouched copy if you want to verify it again. The repository’s `install.desktop` needs the other project files alongside it.
 
 <details>
 <summary><strong>The manager says Dolphin is open</strong></summary>
 
-[![The manager offers to finish checks once Dolphin is closed](docs/2.8.2/open-en.png)](docs/2.8.2/open-en.png)
+[![The manager offers to finish checks once Dolphin is closed](docs/2.8.3/open-en.png)](docs/2.8.3/open-en.png)
 
 </details>
 
-[![Dolphin Design 2.8.2 on first launch with four themes, compatibility checks and the Install button](docs/2.8.2/start-en.png)](docs/2.8.2/start-en.png)
+[![Dolphin Design 2.8.3 on first launch with four themes, compatibility checks and the Install button](docs/2.8.3/start-en.png)](docs/2.8.3/start-en.png)
 
 <p align="center"><sub>First launch · Graphite selected · Compatibility checks passed</sub></p>
 
@@ -76,12 +88,12 @@ Updates are **Manual** by default. To check the result, reopen Dolphin from the 
 <details>
 <summary><strong>Verify the .desktop signature before opening it</strong></summary>
 
-[KDE launcher checksums](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/SHA256SUMS)
+[KDE launcher checksums](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.3/SHA256SUMS)
 
 Save the launcher, signature and public key in one folder. Run these commands there to check the key fingerprint and verify the launcher signature.
 
 ```bash
-kit=dolphin-design-2.8.2-kde.desktop
+kit=dolphin-design-2.8.3-kde.desktop
 echo '367d786e962449360dbf53e4c7dfe44ee4dfef0ef9d4a14273987b5216c09fc5  release.pub' | sha256sum --check - &&
 openssl pkeyutl -verify -rawin -pubin -inkey release.pub -sigfile "$kit.sig" -in "$kit"
 ```
@@ -95,13 +107,13 @@ Stop if verification fails. To verify either archive, use the same OpenSSL comma
 
 | File | When to use it |
 | --- | --- |
-| [Fedora 45 x86_64 launcher](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/dolphin-design-2.8.2-fedora45-x86_64.desktop) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/dolphin-design-2.8.2-fedora45-x86_64.desktop.sig) | Identical copy of the KDE launcher for Fedora-specific links. |
-| [Terminal option · .run](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/dolphin-design-2.8.2-fedora45-x86_64.run) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/dolphin-design-2.8.2-fedora45-x86_64.run.sig) | If KDE cannot launch the `.desktop` file, set `kit` to the `.run` filename in the verification commands above. After verifying it, run `python3 -I "$kit" --check && python3 -I "$kit"`. |
-| [2.8.2 source code](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/dolphin-design-2.8.2-source.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/dolphin-design-2.8.2-source.tar.gz.sig) | For another distribution, architecture or Dolphin series, [build locally](#build-from-source). |
-| [Fedora 45 archive](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/dolphin-design-2.8.2-fedora45-x86_64.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/dolphin-design-2.8.2-fedora45-x86_64.tar.gz.sig) | To inspect the files or use the terminal, extract the verified kit and run `python3 installer.py gui`. |
-| [Linux x86_64](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/dolphin-design-2.8.2-linux-x86_64.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/dolphin-design-2.8.2-linux-x86_64.tar.gz.sig) | Fedora kit with source fallback. The manager checks local libraries and builds from source when needed. |
-| [Linux aarch64](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/dolphin-design-2.8.2-linux-aarch64.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/dolphin-design-2.8.2-linux-aarch64.tar.gz.sig) | Signed sources for ARM64. Building on the target machine requires the development tools. |
-| [SHA-256 checksums](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/SHA256SUMS) | Save the file next to the downloads and run `sha256sum --check --ignore-missing SHA256SUMS`. Check that the output includes the expected file. |
+| [Fedora 45 x86_64 launcher](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.3/dolphin-design-2.8.3-fedora45-x86_64.desktop) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.3/dolphin-design-2.8.3-fedora45-x86_64.desktop.sig) | Identical copy of the KDE launcher for Fedora-specific links. |
+| [Terminal option · .run](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.3/dolphin-design-2.8.3-fedora45-x86_64.run) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.3/dolphin-design-2.8.3-fedora45-x86_64.run.sig) | If KDE cannot launch the `.desktop` file, set `kit` to the `.run` filename in the verification commands above. After verifying it, run `python3 -I "$kit" --check && python3 -I "$kit"`. |
+| [2.8.3 source code](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.3/dolphin-design-2.8.3-source.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.3/dolphin-design-2.8.3-source.tar.gz.sig) | For another distribution, architecture or Dolphin series, [build locally](#build-from-source). |
+| [Fedora 45 archive](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.3/dolphin-design-2.8.3-fedora45-x86_64.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.3/dolphin-design-2.8.3-fedora45-x86_64.tar.gz.sig) | To inspect the files or use the terminal, extract the verified kit and run `python3 installer.py gui`. |
+| [Linux x86_64](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.3/dolphin-design-2.8.3-linux-x86_64.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.3/dolphin-design-2.8.3-linux-x86_64.tar.gz.sig) | Fedora kit with source fallback. The manager checks local libraries and builds from source when needed. |
+| [Linux aarch64](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.3/dolphin-design-2.8.3-linux-aarch64.tar.gz) · [Signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.3/dolphin-design-2.8.3-linux-aarch64.tar.gz.sig) | Signed sources for ARM64. Building on the target machine requires the development tools. |
+| [SHA-256 checksums](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.3/SHA256SUMS) | Save the file next to the downloads and run `sha256sum --check --ignore-missing SHA256SUMS`. Check that the output includes the expected file. |
 
 Extract the verified kit before running the following commands. For a source archive, [build it](#build-from-source) before opening the manager.
 
@@ -138,7 +150,7 @@ On first installation, pass `--theme graphite`, `--theme slate`, `--theme porcel
 
 ## The manager
 
-![Dolphin Design Home with the Explorer 11 preview, four theme choices and a local restore point](docs/2.8.2/manager-en.png)
+![Dolphin Design Home with the Explorer 11 preview, four theme choices and a local restore point](docs/2.8.3/manager-en.png)
 
 <p align="center"><sub>Manager home · Explorer 11 active · Demo profile</sub></p>
 
@@ -146,7 +158,7 @@ Press <kbd>Alt</kbd> + <kbd>1</kbd> for **Home**. Select a theme to preview it, 
 
 | Updates · Alt + 2 | Backups · Alt + 3 | Maintenance · Alt + 4 |
 | :---: | :---: | :---: |
-| [![Manual updates on the stable channel with English release notes](docs/2.8.2/updates-en.png)](docs/2.8.2/updates-en.png) | [![Two local backups with the Studio copy pinned](docs/2.8.2/backups-en.png)](docs/2.8.2/backups-en.png) | [![Installation checks, repair and return to native Dolphin](docs/2.8.2/maintenance-en.png)](docs/2.8.2/maintenance-en.png) |
+| [![Manual updates on the stable channel with English release notes](docs/2.8.3/updates-en.png)](docs/2.8.3/updates-en.png) | [![Two local backups with the Studio copy pinned](docs/2.8.3/backups-en.png)](docs/2.8.3/backups-en.png) | [![Installation checks, repair and return to native Dolphin](docs/2.8.3/maintenance-en.png)](docs/2.8.3/maintenance-en.png) |
 | Choose an update mode and read release notes in English or French. | Name a copy and pin it to keep it outside the retention limit. | Check the modules, preview a local diagnostic report or repair the design. |
 
 ### Choose how to update
@@ -155,7 +167,7 @@ During installation or in **Updates → Preferences**, select a stable or beta c
 
 | Manual · default | Check and notify | Install automatically |
 | :---: | :---: | :---: |
-| [![Manual installation on the stable channel](docs/2.8.2/install-en.png)](docs/2.8.2/install-en.png) | [![Daily notifications in Plasma](docs/2.8.2/notify-en.png)](docs/2.8.2/notify-en.png) | [![Weekly automatic installation](docs/2.8.2/auto-en.png)](docs/2.8.2/auto-en.png) |
+| [![Manual installation on the stable channel](docs/2.8.3/install-en.png)](docs/2.8.3/install-en.png) | [![Daily notifications in Plasma](docs/2.8.3/notify-en.png)](docs/2.8.3/notify-en.png) | [![Weekly automatic installation](docs/2.8.3/auto-en.png)](docs/2.8.3/auto-en.png) |
 | No background task. Select **Check now** to contact GitHub. | Plasma notifies you when a release is available. You choose when to install it. | The manager waits for Dolphin to close, verifies the kit, backs up the design and installs the update. |
 
 Both scheduled modes support **daily** and **weekly** checks and require `notify-send` or KDialog. The first check runs shortly after you opt in or log into Plasma. A failed check may retry after one hour. If you are signed out, the next check waits until you sign in. Switching to manual removes the autostart entry. Restoring a backup or uninstalling the design resets updates to manual.
@@ -168,7 +180,7 @@ If the startup test fails, the manager restores the previous installation. It ch
 2. Once Dolphin closes, the kit checks the libraries, Dolphin series, module startup and manager. When required, a local build and tests run before backup and installation, including in automatic mode. Damaged files are rejected.
 3. For missing tools, see **Updates** and [Build from source](#build-from-source). Install the appropriate dependencies for your distribution and select **Check now** again. The manager leaves system packages untouched. Incompatibility or a failed test stops the update.
 
-If your manager only offers a GitHub link, select the stable channel and check again. If no kit matches, download the [signed sources](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.2/dolphin-design-2.8.2-source.tar.gz) and follow the [build instructions](#build-from-source).
+If your manager only offers a GitHub link, select the stable channel and check again. If no kit matches, download the [signed sources](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.8.3/dolphin-design-2.8.3-source.tar.gz) and follow the [build instructions](#build-from-source).
 
 Right-clicking the folder background opens a menu without the color strip. Use **View → Folder color** or right-click a folder icon if the KDE plugin is enabled.
 
@@ -178,9 +190,9 @@ Compare **Manage drives** across the four themes. Click any screenshot for a lar
 
 | Graphite · default | Explorer 11 |
 | :---: | :---: |
-| [![Manage drives in Graphite](docs/2.8.2/graphite-en.png)](docs/2.8.2/graphite-en.png) | [![Manage drives in Explorer 11](docs/2.8.2/explorer-en.png)](docs/2.8.2/explorer-en.png) |
+| [![Manage drives in Graphite](docs/2.8.3/graphite-en.png)](docs/2.8.3/graphite-en.png) | [![Manage drives in Explorer 11](docs/2.8.3/explorer-en.png)](docs/2.8.3/explorer-en.png) |
 | **Slate** | **Porcelain** |
-| [![Manage drives in Slate](docs/2.8.2/slate-en.png)](docs/2.8.2/slate-en.png) | [![Manage drives in Porcelain](docs/2.8.2/porcelain-en.png)](docs/2.8.2/porcelain-en.png) |
+| [![Manage drives in Slate](docs/2.8.3/slate-en.png)](docs/2.8.3/slate-en.png) | [![Manage drives in Porcelain](docs/2.8.3/porcelain-en.png)](docs/2.8.3/porcelain-en.png) |
 
 Choose **View → Theme**. Explorer 11 keeps the tabs, address bar, search box and commands in place as you switch between folders and **This PC**. To use the shared layout in the other themes, enable **View → Dolphin Design settings… → Features → Unified toolbar**.
 
@@ -194,7 +206,7 @@ If the folder is unavailable, Dolphin opens **This PC** and keeps your choice fo
 
 | Startup folder preferences | Documents in Icons view |
 | :---: | :---: |
-| [![Startup folder preferences](docs/2.8.2/startup-en.png)](docs/2.8.2/startup-en.png) | [![Documents in Icons view](docs/2.8.2/documents-en.png)](docs/2.8.2/documents-en.png) |
+| [![Startup folder preferences](docs/2.8.3/startup-en.png)](docs/2.8.3/startup-en.png) | [![Documents in Icons view](docs/2.8.3/documents-en.png)](docs/2.8.3/documents-en.png) |
 
 ### Manage drives
 
@@ -210,7 +222,7 @@ In all four themes, close **Manage drives** with the close button, the toolbar b
 
 | This PC with the panel closed | Panel in a narrow window |
 | :---: | :---: |
-| [![This PC with the panel closed](docs/2.8.2/overview-en.png)](docs/2.8.2/overview-en.png) | [![Panel in a narrow window](docs/2.8.2/compact-en.png)](docs/2.8.2/compact-en.png) |
+| [![This PC with the panel closed](docs/2.8.3/overview-en.png)](docs/2.8.3/overview-en.png) | [![Panel in a narrow window](docs/2.8.3/compact-en.png)](docs/2.8.3/compact-en.png) |
 
 ## Selecting files
 

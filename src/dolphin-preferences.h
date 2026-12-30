@@ -61,6 +61,9 @@ bool designValidPreset(const QJsonObject &preset)
         return false;
     if (preset.contains("motionSpeed") && !motionSpeeds.contains(preset.value("motionSpeed").toString()))
         return false;
+    if (preset.contains("fileSizeFormat") && preset.value("fileSizeFormat") != QJsonValue("auto")
+        && preset.value("fileSizeFormat") != QJsonValue("kilobytes"))
+        return false;
     const int padding = preset.value("padding").toInt(-1);
     if (padding < 0 || padding > 12)
         return false;
@@ -76,6 +79,7 @@ QJsonObject designDefaults()
     QJsonObject settings{{"format", "dolphin-design-2"}, {"density", "auto"}, {"padding", 0}, {"accent", ""}};
     settings.insert("unifiedHeader", false);
     settings.insert("classicMenus", false);
+    settings.insert("fileSizeFormat", "auto");
     settings.insert("motionSpeed", "normal");
     for (const auto &toggle : designToggles)
         settings.insert(QLatin1String(toggle.key), true);
@@ -94,6 +98,11 @@ QJsonObject &designPreferences()
 bool designFlag(const char *key, bool fallback = true)
 {
     return designPreferences().value(QLatin1String(key)).toBool(fallback);
+}
+
+bool designSizeInKB()
+{
+    return designPreferences().value("fileSizeFormat").toString() == QLatin1String("kilobytes");
 }
 
 bool designCompact()

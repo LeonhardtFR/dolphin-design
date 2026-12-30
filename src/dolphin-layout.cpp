@@ -6,6 +6,7 @@
 #include <QtDBus/QDBusError>
 #include <KFilePlacesView>
 #include <KFileCopyToMenu>
+#include <KIO/UDSEntry>
 #include <KFormat>
 #include <Solid/Block>
 #include <Solid/Device>
@@ -192,6 +193,9 @@ QString dolphin_byte_size(const KFormat *formatter, double bytes, int digits, KF
     return format(formatter, bytes, digits, dialect, units);
 }
 
+extern "C" __attribute__((visibility("default"))) void dolphin_apply_column_widths(QGraphicsWidget *)
+    asm("_ZN13KItemListView26applyAutomaticColumnWidthsEv");
+
 namespace {
 
 struct CompactColumns {
@@ -204,6 +208,7 @@ struct CompactColumns {
 constexpr int navigationFieldHeight = 36;
 constexpr int compactListWidth = 560;
 thread_local const CompactColumns *compactColumns = nullptr;
+thread_local qreal sizeColumnFloor = 0;
 
 
 #include "dolphin-preferences.h"
@@ -596,7 +601,8 @@ protected:
         if (watched == tabBand || watched == toolbar || watched == commands) {
             // A saved QMainWindow state can move whole rows after setupTabs().
             // Wait for all three geometries to settle before changing the layout.
-            if ((event->type() == QEvent::Move || event->type() == QEvent::Show) && !headerCheck.isActive())
+            if ((event->type() == QEvent::Move || event->type() == QEvent::Show ||
+                 event->type() == QEvent::Hide) && !headerCheck.isActive())
                 headerCheck.start(0);
             return false;
         }
@@ -1261,7 +1267,15 @@ private:
 
     void restoreHeaderOrder()
     {
-        if (!tabBand || !toolbar || !commands || !window->isVisible() || !toolbar->isVisible())
+        if (!tabBand || !toolbar || !commands || !window->isVisible())
+            return;
+        // Older saved layouts can have either internal row unchecked.
+        // Leave the native toolbar and the compact This PC layout alone.
+        if (tabBand->isHidden())
+            tabBand->show();
+        if (commands->isHidden() && (!inComputer || sharedChrome))
+            commands->show();
+        if (!toolbar->isVisible())
             return;
         // Keep the native navigation widget and all user docks. Only repair
         // misplaced rows, including a command bar revealed on leaving This PC.
@@ -1283,14 +1297,23 @@ private:
         }
     }
 
+    QToolBar *createHeaderBar(const QString &name)
+    {
+        auto *bar = new QToolBar(window);
+        bar->setObjectName(name);
+        bar->setMovable(false);
+        bar->setFloatable(false);
+        // Qt lists toolbars in the window popup. These two rows belong to
+        // the layout, so only expose the native toolbar and panel toggles.
+        bar->toggleViewAction()->setVisible(false);
+        return bar;
+    }
+
     void setupTabs()
     {
         if (!tabs || !toolbar)
             return;
-        auto *band = new QToolBar(window);
-        band->setObjectName(QStringLiteral("DolphinTabBand"));
-        band->setMovable(false);
-        band->setFloatable(false);
+        auto *band = createHeaderBar(QStringLiteral("DolphinTabBand"));
         tabBand = band;
         auto *header = new QWidget(band);
         header->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -1402,10 +1425,7 @@ private:
         toolbar->setFloatable(false);
         toolbar->setIconSize(QSize(16, 16));
         toolbar->setFixedHeight(navigationFieldHeight + 16);
-        commands = new QToolBar(window);
-        commands->setObjectName(QStringLiteral("DolphinCommands"));
-        commands->setMovable(false);
-        commands->setFloatable(false);
+        commands = createHeaderBar(QStringLiteral("DolphinCommands"));
         commands->setIconSize(QSize(16, 16));
         commands->setFixedHeight(49);
         commands->setContentsMargins(4, 0, 4, 0);
@@ -1784,6 +1804,35 @@ private:
         return here.isLocalFile() && here != dolphinComputerUrl() ? here : QUrl();
     }
 
+    // Dolphin caches role text in the visible and recycled file cells.
+    // Invalidate that cache only when the preference actually changes.
+    static void refreshSizeLabels(QWidget *window)
+    {
+        static const auto invalidate = symbol<void (*)(void *)>("_ZN23KStandardItemListWidget15invalidateCacheEv");
+        static const auto headerOf = symbol<const void *(*)(const QGraphicsWidget *)>("_ZNK13KItemListView6headerEv");
+        static const auto automatic = symbol<bool (*)(const void *)>("_ZNK15KItemListHeader23automaticColumnResizingEv");
+        if (!invalidate)
+            return;
+        for (auto *view : window->findChildren<QGraphicsView *>()) {
+            if (!view->scene())
+                continue;
+            QSet<QGraphicsWidget *> lists;
+            for (auto *item : view->scene()->items()) {
+                auto *cell = item->toGraphicsObject();
+                if (cell && cell->inherits("KFileItemListWidget") && dolphinItemLayout(cell->parentWidget()) == 2) {
+                    lists.insert(cell->parentWidget());
+                    invalidate(cell);
+                    cell->update();
+                }
+            }
+            for (auto *list : std::as_const(lists)) {
+                const auto *header = headerOf ? headerOf(list) : nullptr;
+                if (header && automatic && automatic(header))
+                    dolphin_apply_column_widths(list);
+            }
+        }
+    }
+
     void addDesignActions(QMenu *menu)
     {
         auto *colors = menu->addMenu(QIcon::fromTheme(QStringLiteral("folder")), label("Folder color"));
@@ -1839,12 +1888,14 @@ private:
         connect(settings, &QAction::triggered, this, [this] {
             auto *dialog = new DolphinDesignDialog(window);
             dialog->setAttribute(Qt::WA_DeleteOnClose);
-            connect(dialog, &QDialog::accepted, this, [this] {
+            connect(dialog, &QDialog::accepted, this, [this, wasKB = designSizeInKB()] {
                 lastPreviewedUrl.clear();
                 if (favoriteRows)
                     buildFavorites();
                 for (auto *top : QApplication::topLevelWidgets()) {
                     if (top->inherits("DolphinMainWindow")) {
+                        if (wasKB != designSizeInKB())
+                            refreshSizeLabels(top);
                         QEvent change(QEvent::LayoutRequest);
                         QApplication::sendEvent(top, &change);
                         top->update();
@@ -4317,8 +4368,6 @@ void dolphin_hide_place_row(QListView *view, int row, bool hidden)
 
 #include "dolphin-gallery.h"
 
-extern "C" __attribute__((visibility("default"))) void dolphin_apply_column_widths(QGraphicsWidget *)
-    asm("_ZN13KItemListView26applyAutomaticColumnWidthsEv");
 void dolphin_apply_column_widths(QGraphicsWidget *list)
 {
     static const auto apply = symbol<void (*)(QGraphicsWidget *)>("_ZN13KItemListView26applyAutomaticColumnWidthsEv", RTLD_NEXT);
@@ -4330,6 +4379,14 @@ void dolphin_apply_column_widths(QGraphicsWidget *list)
     if (!apply)
         return;
     const auto width = list->size().width();
+    // KIO estimates the width from its own short, automatic labels. Reserve
+    // room for grouped KB values only during automatic Details layout.
+    constexpr qreal metadataSpace = 2 * comfortablePadding + 8;
+    const bool details = layoutEnabled && width >= 260 && dolphinItemLayout(list) == 2;
+    const auto sizeSample = details && designSizeInKB() ? QLocale().toString(999999999999LL) + QChar::Nbsp + label("KB")
+                                                        : QStringLiteral("999.99 MB");
+    const qreal sizeFloor = details ? QFontMetrics(list->font()).horizontalAdvance(sizeSample) + metadataSpace : 0;
+    const QScopedValueRollback sizeScope(sizeColumnFloor, sizeFloor);
     if (!layoutEnabled || width < 260 || width >= compactListWidth || !list->inherits("DolphinItemListView") ||
         !rolesOf || !headerOf || !left || !right) {
         if (layoutEnabled)
@@ -4365,14 +4422,11 @@ void dolphin_apply_column_widths(QGraphicsWidget *list)
     const auto sample = locale.toString(QDate(2088, 12, 28), format);
     // Include the comfortable row's two insets and a gap between adjacent
     // metadata columns, even when the header has a smaller native minimum.
-    constexpr qreal metadataSpace = 2 * comfortablePadding + 8;
     // Folders display an item count in this column. The localized count can
     // be wider than a size, especially in French. Keep a one-digit count in
     // the narrowest split instead of taking away the filename extension.
     const auto countSample = available < 340 ? label("1 item") : label("99 items");
-    const auto sizeTextWidth = qMax(metrics.horizontalAdvance(locale.formattedDataSize(99990000000LL, 1, QLocale::DataSizeSIFormat)),
-                                    metrics.horizontalAdvance(countSample));
-    qreal sizeWidth = size ? qMax(minimumWidth, sizeTextWidth + metadataSpace) : 0;
+    qreal sizeWidth = size ? qMax(minimumWidth, qMax(sizeFloor, metrics.horizontalAdvance(countSample) + metadataSpace)) : 0;
     qreal dateWidth = date ? qMax(minimumWidth, metrics.horizontalAdvance(sample) + metadataSpace) : 0;
     // Leave room for the disclosure, icon, extension and a readable name.
     // Collapse the last metadata column only in the default automatic layout.
@@ -4412,7 +4466,8 @@ qreal dolphin_preferred_column_width(const void *header, const QByteArray &role)
         if (role == "modificationtime")
             return compactColumns->date;
     }
-    return preferred ? preferred(header, role) : 0;
+    const auto width = preferred ? preferred(header, role) : 0;
+    return role == "size" ? qMax(width, sizeColumnFloor) : width;
 }
 
 // Allow only our automatic layout pass to collapse a column. Keep Dolphin's
@@ -4429,6 +4484,29 @@ qreal dolphin_column_minimum(const void *header)
 }
 
 namespace {
+// Only the Details label changes. Sorting and file operations use the original byte count.
+QString detailsSizeText(qint64 bytes)
+{
+    const QLocale locale;
+    if (designSizeInKB())
+        return locale.toString(bytes / 1024 + (bytes % 1024 != 0)) + QChar::Nbsp + label("KB");
+    if (bytes < 1000)
+        return locale.toString(bytes) + QChar::Nbsp + label("B");
+    static const QStringList units{label("KB"), label("MB"), label("GB"), label("TB"), label("PB"), label("EB")};
+    // Round in integer hundredths before localizing. Carry 1000 KB to
+    // 1 MB without losing half-way values to binary floating point.
+    quint64 step = 10;
+    int unit = 0;
+    auto scaled = (quint64(bytes) + step / 2) / step;
+    while (scaled >= 100000 && unit + 1 < units.size()) {
+        step *= 1000;
+        scaled = (quint64(bytes) + step / 2) / step;
+        ++unit;
+    }
+    const int decimals = scaled % 100 == 0 ? 0 : scaled % 10 == 0 ? 1 : 2;
+    return locale.toString(double(scaled) / 100., 'f', decimals) + QChar::Nbsp + units.at(unit);
+}
+
 // Only read metadata from the file already held by Dolphin. The data hash
 // itself changed in 26.12 and is deliberately treated as opaque here.
 using ItemRoleText = QString (*)(const QGraphicsWidget *, const QByteArray &, const void *);
@@ -4436,9 +4514,10 @@ QString dolphinRoleText(const QGraphicsWidget *item, const QByteArray &role, con
 {
     const auto *list = item->parentWidget();
     if (layoutEnabled && role == "size" && fileItemLayout(item) == 2) {
-        // Keep Dolphin's localized size (including item counts for folders)
-        // with the display cache. Painting never needs to query the file.
-        const auto text = native ? native(item, role, values) : QString();
+        // Preserve folder counts and unknown sizes. Use cached metadata even on remote shares.
+        const auto file = dolphinItemFile(item);
+        const auto bytes = file.isNull() || file.isDir() ? -1 : file.entry().numberValue(KIO::UDSEntry::UDS_SIZE, -1);
+        const auto text = bytes >= 0 ? detailsSizeText(bytes) : (native ? native(item, role, values) : QString());
         const_cast<QGraphicsWidget *>(item)->setProperty(sizeLabelKey, text);
         return text;
     }

@@ -31,6 +31,9 @@ def main():
             if os.getenv("DOLPHIN_QA_REDUCED"):
                 (home / ".config/kdeglobals").write_text("[KDE]\nAnimationDurationFactor=0\n")
             if os.getenv("DOLPHIN_QA_DETAILS"):
+                for letter, size in zip("ABC", (0, 1025, 1_500_000)):
+                    with (home / "Documents" / f"Demo {letter}.txt").open("wb") as file:
+                        file.truncate(size)
                 # Only a folder with children gets Dolphin's expansion hit area.
                 for folder in ("AppImages", "Applications"):
                     (home / "Documents" / folder / "Child").mkdir(parents=True)

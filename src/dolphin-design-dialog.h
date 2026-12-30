@@ -231,10 +231,16 @@ public:
         stepper->addWidget(padding, 1);
         step(QStringLiteral("+"), label("Increase row height"), 1);
         row(1, "format-line-spacing-normal", label("Extra height per row"), spacing);
+        fileSize = new DolphinDesignCombo(surface);
+        fileSize->setObjectName("DesignFileSize");
+        fileSize->addItems({label("Automatic (KB, MB, GB, TB)"), label("Always in KB")});
+        fileSize->setAccessibleName(label("File sizes"));
+        fileSize->setToolTip(label("Details view. Automatic uses decimal units. Always in KB rounds up to the next 1,024 bytes."));
+        row(2, "document-properties", label("File sizes"), fileSize);
         speed = new DolphinDesignCombo(surface);
         speed->setObjectName("DesignMotionSpeed");
         speed->addItems({label("Fast"), label("Balanced"), label("Smooth"), label("Slow motion ×3")});
-        row(2, "speedometer", label("Animation speed"), speed);
+        row(3, "speedometer", label("Animation speed"), speed);
         auto *colors = new QWidget(surface);
         auto *line = new QHBoxLayout(colors);
         line->setContentsMargins(0, 0, 0, 0);
@@ -246,7 +252,7 @@ public:
         reset->setToolTip(reset->accessibleName());
         reset->setFixedWidth(36);
         line->addWidget(reset);
-        row(3, "color-management", label("Accent color"), colors);
+        row(4, "color-management", label("Accent color"), colors);
         connect(reset, &QPushButton::clicked, this, [this] { updateAccent({}); });
         connect(accent, &QPushButton::clicked, this, [this] {
             auto result = QColorDialog::getColor(tint.isValid() ? tint : palette().link().color(), this,
@@ -387,6 +393,7 @@ private:
     DolphinElidedLabel *destination;
     QString startupLocation;
     QComboBox *density;
+    QComboBox *fileSize;
     QComboBox *speed;
     QSpinBox *padding;
     QPushButton *accent;
@@ -530,6 +537,7 @@ private:
     {
         const auto mode = obj.value("density").toString();
         density->setCurrentIndex(mode == "compact" ? 1 : mode == "comfortable" ? 2 : 0);
+        fileSize->setCurrentIndex(obj.value("fileSizeFormat").toString() == "kilobytes" ? 1 : 0);
         padding->setValue(obj.value("padding").toInt());
         for (auto it = boxes.cbegin(); it != boxes.cend(); ++it)
             it.value()->setChecked(obj.value(it.key()).toBool());
@@ -541,6 +549,7 @@ private:
     {
         auto obj = designDefaults();
         obj["density"] = density->currentIndex() == 1 ? "compact" : density->currentIndex() == 2 ? "comfortable" : "auto";
+        obj["fileSizeFormat"] = fileSize->currentIndex() == 1 ? "kilobytes" : "auto";
         obj["motionSpeed"] = motionSpeeds.value(speed->currentIndex(), QStringLiteral("normal"));
         obj["padding"] = padding->value();
         obj["accent"] = tint.isValid() ? tint.name() : QString();
