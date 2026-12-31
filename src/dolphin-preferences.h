@@ -62,9 +62,16 @@ QJsonObject designDefaults()
     QJsonObject settings{{"format", "dolphin-design-2"}, {"density", "auto"}, {"padding", 0}, {"accent", ""}};
     settings.insert("unifiedHeader", false);
     settings.insert("classicMenus", false);
+    settings.insert("quickActionColors", true);
+    settings.insert("selectionBubble", true);
+    settings.insert("clipboardFeedback", true);
+    settings.insert("removalFeedback", true);
     settings.insert("fileSizeFormat", "auto");
     settings.insert("transferPosition", "bottom");
+    settings.insert("transferTransparency", defaultTransferTransparency);
     settings.insert("transferGraph", true);
+    settings.insert("transferPinned", true);
+    settings.insert("transferAutoFold", false);
     settings.insert("iconStyle", "fluent");
     settings.insert("folderPreviews", true);
     settings.insert("gridIconSize", 0);

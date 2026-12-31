@@ -77,6 +77,122 @@ static QIcon designSymbol(const QString &name, const QIcon &fallback)
     return icon.isNull() ? fallback : icon;
 }
 
+// Only the two compact action rows use this palette. Keep the main toolbar,
+// system actions and the user's desktop icon theme independent.
+static bool coloredQuickActions()
+{
+    return designIconStyle()=="fluent" && designFlag("quickActionColors");
+}
+
+enum class QuickGlyph { Cut, Copy, Paste, Rename, Trash };
+
+static QColor quickInk(QuickGlyph glyph, bool light)
+{
+    switch (glyph) {
+    case QuickGlyph::Cut:    return light ? QColor("#7142ba") : QColor("#c5a5ff");
+    case QuickGlyph::Copy:   return light ? QColor("#135fb4") : QColor("#7abdff");
+    case QuickGlyph::Paste:  return light ? QColor("#007563") : QColor("#62d9bc");
+    case QuickGlyph::Rename: return light ? QColor("#935405") : QColor("#ffca70");
+    case QuickGlyph::Trash:  return light ? QColor("#bf3444") : QColor("#ff8995");
+    }
+    return {};
+}
+
+// Draw once at the requested scale, including fractional Wayland scales.
+// Both sizes use the same silhouettes and subdued fill behind each stroke.
+class QuickGlyphEngine final : public QIconEngine
+{
+    const QuickGlyph glyph;
+    const bool light, colored;
+public:
+    QuickGlyphEngine(QuickGlyph glyph, bool light, bool colored) : glyph(glyph), light(light), colored(colored) {}
+    QIconEngine *clone() const override { return new QuickGlyphEngine(glyph,light,colored); }
+
+    void paint(QPainter *p, const QRect &box, QIcon::Mode mode, QIcon::State) override
+    {
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing);
+        const auto side=qMin(box.width(),box.height());
+        p->translate(box.x()+(box.width()-side)*.5,box.y()+(box.height()-side)*.5);
+        p->scale(side/20.,side/20.);
+        const auto ink=mode==QIcon::Disabled ? (light?QColor("#9599a3"):QColor("#767d8b")) :
+            colored ? quickInk(glyph,light) : (light?QColor("#313844"):QColor("#e4e9f2"));
+        QColor wash=ink;
+        wash.setAlpha(mode==QIcon::Disabled?15:light?33:47);
+        p->setPen(QPen(ink,1.65,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+        p->setBrush(wash);
+        const auto line=[p](double x,double y,double u,double v){p->drawLine(QLineF(x,y,u,v));};
+        switch (glyph) {
+        case QuickGlyph::Cut:
+            p->drawEllipse(QPointF(5,5),2.65,2.65);
+            p->drawEllipse(QPointF(5,15),2.65,2.65);
+            line(7,6.8,17.4,17);
+            line(7,13.2,17.4,3);
+            break;
+        case QuickGlyph::Copy: {
+            QPainterPath back;
+            back.moveTo(4,13.6);back.quadTo(2.5,13,2.5,11.4);
+            back.lineTo(2.5,4.7);back.quadTo(2.5,2.5,4.7,2.5);
+            back.lineTo(11.4,2.5);back.quadTo(13,2.5,13.6,4);
+            p->strokePath(back,p->pen());
+            p->drawRoundedRect(QRectF(6.5,6.5,11,11),2.2,2.2);
+            break;
+        }
+        case QuickGlyph::Paste:
+            p->drawRoundedRect(QRectF(3.5,4,13,13.8),2.1,2.1);
+            line(7,10,13,10);
+            line(7,13.4,11.5,13.4);
+            p->setBrush(ink);
+            p->drawRoundedRect(QRectF(7,2,6,3.8),1.2,1.2);
+            break;
+        case QuickGlyph::Rename:
+            p->drawRoundedRect(QRectF(2,5.5,16,9),1.6,1.6);
+            line(10,2.5,10,17.5);
+            line(7.7,2.5,12.3,2.5);
+            line(7.7,17.5,12.3,17.5);
+            break;
+        case QuickGlyph::Trash: {
+            QPainterPath bin;
+            bin.moveTo(4,5.5);bin.lineTo(4.9,15.8);bin.quadTo(5,17.5,6.8,17.5);
+            bin.lineTo(13.2,17.5);bin.quadTo(15,17.5,15.1,15.8);bin.lineTo(16,5.5);
+            p->drawPath(bin);
+            line(2.5,5.4,17.5,5.4);
+            line(7.6,2.5,12.4,2.5);
+            line(8,8.7,8.25,14);
+            line(12,8.7,11.75,14);
+            break;
+        }
+        }
+        p->restore();
+    }
+    QPixmap pixmap(const QSize &size,QIcon::Mode mode,QIcon::State state) override
+    {
+        QPixmap icon(size);
+        icon.fill(Qt::transparent);
+        QPainter painter(&icon);
+        paint(&painter,icon.rect(),mode,state);
+        return icon;
+    }
+    QPixmap scaledPixmap(const QSize &size,QIcon::Mode mode,QIcon::State state,qreal scale) override
+    {
+        auto result=pixmap(size*scale,mode,state);
+        result.setDevicePixelRatio(scale);
+        return result;
+    }
+};
+
+static QIcon quickSymbol(QuickGlyph glyph, const QIcon &fallback)
+{
+    if (designIconStyle()!="fluent") return fallback;
+    // Keep Fluent silhouettes even on systems without KDE symbolic icons.
+    const bool colored=designFlag("quickActionColors");
+    const bool light=designLightIcons();
+    static QHash<int,QIcon> icons;
+    const int key=4*static_cast<int>(glyph)+2*int(light)+int(colored);
+    if (const auto it=icons.constFind(key);it!=icons.cend()) return *it;
+    return *icons.insert(key,QIcon(new QuickGlyphEngine(glyph,light,colored)));
+}
+
 // No stat, MIME sniffing or content reads during a paint. Retain the native
 // icon for application launchers, special entries and unsupported formats.
 static QIcon designFileIcon(const QString &name, const QString &iconName = {})

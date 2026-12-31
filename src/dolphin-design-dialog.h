@@ -215,6 +215,10 @@ public:
         for (const auto &item : designToggles) toggle(item.key,label(item.title));
         toggle("unifiedHeader",label("Unified toolbar"));
         toggle("classicMenus",label("Classic KDE menus"));
+        toggle("quickActionColors",label("Color quick actions (Fluent)"));
+        toggle("selectionBubble",label("Show the selection bubble"));
+        toggle("clipboardFeedback",label("Show copy and cut feedback"));
+        toggle("removalFeedback",label("Show deletion feedback for 3 seconds"));
         toggle("singleClick",label("Always open files with one click"));
         toggle("largeText",label("Larger interface text"));
         toggle("navigationHistory",label("Right-click Back or Forward for history"));
@@ -225,6 +229,8 @@ public:
         hiddenChoice->setChecked(hiddenFiles && hiddenFiles->isChecked());
         connect(hiddenChoice,&QCheckBox::toggled,this,[this]{edited();});
         toggle("tabPeek",label("Tab previews"));
+        toggle("transferPinned",label("Always show the transfer indicator"));
+        toggle("transferAutoFold",label("Collapse after completion"));
         toggle("transferGraph",label("Transfer speed graph"));
         toggle("folderPreviews",label("Folder previews"));
         toggle("updateBadge",label("Show available updates on Design"));
@@ -348,6 +354,10 @@ public:
         fileSize->addItems({label("Automatic (KB, MB, GB, TB)"), label("Always in KB")});
         fileSize->setAccessibleName(label("File sizes"));
         fileSize->setToolTip(label("Details view. Automatic uses decimal units. Always in KB rounds up to the next 1,024 bytes."));
+        if (!dolphinItemStyleObserved) {
+            fileSize->setEnabled(false);
+            fileSize->setToolTip(label("This Dolphin build uses native file rendering."));
+        }
         row(0, StudioGlyph::Size, label("File sizes"), fileSize);
 
         auto *clicks = switchGroup(general);
@@ -358,7 +368,7 @@ public:
             clicks->addWidget(description);
         };
         addOption("singleClick","When off, use the KDE click preference.");
-        addOption("unifiedHeader","Always on in Explorer 11. Optional in other themes.");
+        addOption("unifiedHeader","Always on in Onyx. Optional in other themes.");
         general->addStretch();
         motion->setSpacing(6);
         for (const auto &fx : designEffects) boxes[fx.key]->setFixedHeight(qMax(37,fontMetrics().height()+13));
@@ -541,9 +551,13 @@ public:
 
         look->addStretch();
         toolbarPage(bar);
+        features->addWidget(heading(label("Selection and right-click"),16));
+        auto *selection=switchGroup(features);
+        for (const auto &id : {"selectionBubble","clipboardFeedback","removalFeedback","quickActionColors","classicMenus"})
+            selection->addWidget(boxes[id]);
         features->addWidget(heading(label("Navigation and files"),16));
         auto *navigation=switchGroup(features);
-        for (const auto &id : {"tabs","tabPeek","recents","navigationHistory","search","swipe","trashSummary","classicMenus"}) {
+        for (const auto &id : {"tabs","tabPeek","recents","navigationHistory","search","swipe","trashSummary"}) {
             navigation->addWidget(boxes[id]);
             if (QLatin1String(id)=="navigationHistory") navigation->addWidget(hiddenChoice);
         }
@@ -640,7 +654,7 @@ public:
         connect(hits,&QListWidget::itemActivated,this,[this](auto *hit){jump(hit);});
         connect(defaults, &QPushButton::clicked, this, [this] {
             auto values = designDefaults();
-            values["scheme"] = "DolphinExplorer11";
+            values["scheme"] = studioSchemes[0].id;
             restore(values);
             setStartup("computer");
             edited();
@@ -713,6 +727,7 @@ private:
     QLineEdit *search,*nameEdit;
     QComboBox *toolStyle;
     QComboBox *transferPosition;
+    QSlider *transferTransparency;
     QSpinBox *radius;
     QPushButton *undo,*redo,*peek,*ok;
     QLabel *pageTitle,*status,*feedback,*profileStatus;

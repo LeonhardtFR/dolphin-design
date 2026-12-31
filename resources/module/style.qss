@@ -242,20 +242,21 @@ QWidget#DolphinSelectionBar {
 
 QWidget#DolphinFileArea { background: palette(base); }
 
-QWidget#DolphinBatchBar {
+QWidget#DolphinBatchBar, QWidget#DolphinClipboardNotice {
     background: palette(window);
     border: 1px solid palette(mid);
     border-radius: 12px;
 }
-QWidget#DolphinBatchBar > QLabel { background: transparent; font-weight: 600; }
-QWidget#DolphinBatchBar > QToolButton {
+QWidget#DolphinClipboardNotice > QLabel { background: transparent; }
+QWidget#DolphinClipboardNotice > QLabel#DolphinClipboardStatus, QWidget#DolphinBatchBar > QLabel { background: transparent; font-weight: 600; }
+QWidget#DolphinBatchBar > QToolButton, QWidget#DolphinClipboardNotice > QToolButton {
     background: transparent;
     border-radius: 7px;
     border: 1px solid transparent;
     padding: 0;
 }
-QWidget#DolphinBatchBar > QToolButton:enabled:hover { background: palette(midlight); }
-QWidget#DolphinBatchBar > QToolButton:focus { border-color: palette(link); }
+QWidget#DolphinBatchBar > QToolButton:enabled:hover, QWidget#DolphinClipboardNotice > QToolButton:enabled:hover { background: palette(midlight); }
+QWidget#DolphinBatchBar > QToolButton:focus, QWidget#DolphinClipboardNotice > QToolButton:focus { border-color: palette(link); }
 
 QWidget#DolphinSelectionBar > QToolButton {
     border: 1px solid palette(mid);
@@ -705,7 +706,7 @@ QLabel#DolphinComputerName {
     color: palette(window-text);
     font-weight: 600;
 }
-QLabel#DolphinComputerHeading { padding-left: 4px; }
+QLabel#DolphinComputerHeading { padding-left: 4px; background: transparent; border: 0; }
 QFrame#DolphinComputerRule { background: palette(button); border: 0; }
 QLabel#DolphinComputerTotal, QLabel#DolphinComputerCount, QLabel#DolphinComputerPercent,
 QLabel#DolphinComputerDevice, QLabel#DolphinComputerUnmounted,

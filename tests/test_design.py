@@ -37,10 +37,19 @@ class PaletteTests(unittest.TestCase):
 
 
 class TranslationTests(unittest.TestCase):
-    def test_explorer_label(self):
-        for language, title in (("en", "Explorer 11"), ("fr", "Explorateur 11")):
+    def test_onyx_default(self):
+        self.assertEqual(next(iter(installer.THEMES)), "onyx")
+        palette = installer.THEMES["onyx"]
+        self.assertEqual(palette, "DolphinExplorer11")
+        profile = json.loads((installer.PAYLOAD / "profile.json").read_text())
+        self.assertIn({"groups": ["UiSettings"], "key": "ColorScheme", "value": palette}, profile["settings"])
+        values = ConfigParser(interpolation=None)
+        values.read(installer.PAYLOAD / (palette + ".colors"))
+        for key in ("Name", "Name[fr]"):
+            self.assertEqual(values["General"][key], "Dolphin — Onyx")
+        for language in ("en", "fr"):
             with patch.dict(os.environ, {"DOLPHIN_DESIGN_LANGUAGE": language}):
-                self.assertEqual(installer.tr("Explorer 11"), title)
+                self.assertEqual(installer.tr("Onyx"), "Onyx")
 
     def test_language_priority(self):
         for env, expected in [

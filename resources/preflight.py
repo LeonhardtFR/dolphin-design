@@ -116,7 +116,7 @@ def elf(path):
     return header[4:6], header[18:20]
 
 
-def modules(binary, folder, data, series):
+def modules(binary, folder, data, series, report=None):
     # Distinguish a missing build or different architecture from a corrupted kit.
     for name in runtime.MODULES:
         f = folder / name
@@ -130,7 +130,7 @@ def modules(binary, folder, data, series):
         raise Blocked("build", "Different Dolphin series. Rebuild and test locally.",
                       "Autre série de Dolphin. Recompile et teste les modules localement.")
     try:
-        return runtime.validate(binary, folder, data, force=True)
+        return runtime.validate(binary, folder, data, force=True, report=report)
     except runtime.ERRORS as e:
         raise Blocked("build", "Dolphin startup or library check failed. A local build may be necessary.",
                       "Échec du test de démarrage ou des bibliothèques. Une compilation locale peut être nécessaire.", e) from e

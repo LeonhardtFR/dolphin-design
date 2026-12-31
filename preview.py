@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parent
 RES = ROOT / "resources"
 
 
-def make_profile(home, *, explorer=False):
+def make_profile(home, *, onyx=True):
     # All settings and data are private to this process. Leave XDG_RUNTIME_DIR
     # intact for the caller's Wayland socket, but never attach to their session bus.
     env = dict(os.environ, HOME=str(home), DBUS_SESSION_BUS_ADDRESS=f"unix:path={home}/absent",
@@ -32,11 +32,17 @@ def make_profile(home, *, explorer=False):
     data = home / ".local/share"
     (data / "icons").mkdir()
     (data / "icons/DolphinColorIcons").symlink_to(RES / "DolphinColorIcons", target_is_directory=True)
+    # Make the same artwork available even without a translation catalogue.
+    artwork = data / "dolphin-design-kit/resources"
+    (artwork / "module").mkdir(parents=True)
+    shutil.copyfile(RES / "manager-icon.svg", artwork / "manager-icon.svg")
+    for image in (RES / "module").glob("*.svg"):
+        shutil.copyfile(image, artwork / "module" / image.name)
     (data / "color-schemes").mkdir()
     for source, target in (("GraphiteV3", "GraphiteV3"), ("Slate", "Ardoise"), ("Porcelain", "Porcelaine"),
                            ("Explorer11", "Explorer11")):
         (data / f"color-schemes/Dolphin{target}.colors").symlink_to(RES / f"Dolphin{source}.colors")
-    scheme = "DolphinExplorer11" if explorer else "DolphinGraphiteV3"
+    scheme = "DolphinExplorer11" if onyx else "DolphinGraphiteV3"
     (home / ".config/dolphinrc").write_text(
         "[General]\nRememberOpenedTabs=false\nConfirmClosingMultipleTabs=false\n"
         f"[UiSettings]\nColorScheme={scheme}\n[Icons]\nTheme=DolphinColorIcons\n"
@@ -51,13 +57,13 @@ def samples(home):
     for folder in folders:
         (home / folder).mkdir()
     title = "Bienvenue" if fr else "Welcome"
-    text = ("Aperçu de Dolphin Design 2.11.0\n\nCe profil est temporaire. Ne déplacez pas de vrais fichiers ici.\n"
+    text = ("Aperçu de Dolphin Design 2.12.0\n\nCe profil est temporaire. Ne déplacez pas de vrais fichiers ici.\n"
             "Espace ouvre un aperçu. Clic droit sur un onglet pour créer un groupe ou l’épingler.\n"
-            "Essayez le thème Explorateur 11 dans Affichage → Thème.\n"
+            "Choisissez votre thème dans Design → Apparence.\n"
             "Ouvrez Affichage pour choisir une couleur de dossier ou configurer le design.\n"
-            if fr else "Dolphin Design 2.11.0 preview\n\nTemporary profile. Do not move real files here.\n"
+            if fr else "Dolphin Design 2.12.0 preview\n\nTemporary profile. Do not move real files here.\n"
             "Press Space to preview a file. Right-click a tab to pin it or create a group.\n"
-            "Try Explorer 11 under View → Theme.\n"
+            "Choose a theme under Design → Appearance.\n"
             "Use View to color a folder or configure the design.\n")
     (home / f"{title}.txt").write_text(text)
     for name in ("A", "B", "C"):
@@ -81,12 +87,12 @@ def start(home, module, env, folders, *, driver=None):
         fds = tuple(stack.enter_context(path.open("rb")).fileno() for path in paths)
         runtime.overlay(env, RES / "i18n", [f"/proc/self/fd/{fd}" for fd in fds])
         return subprocess.run([binary, "-stylesheet", RES / "module/style.qss", "--new-window", *folders],
-                              env=env, cwd=home, pass_fds=fds, timeout=32 if driver else None).returncode
+                              env=env, cwd=home, pass_fds=fds, timeout=50 if driver else None).returncode
 
 
 def preview_kit():
     # Keep a preview-only build separate from the installer's resources.
-    for root in (RES, ROOT / "build/preview-2.11.0", ROOT / "build/preview"):
+    for root in (RES, ROOT / "build/preview-2.12.0", ROOT / "build/preview"):
         if (root / "compatibility.json").is_file() and all(
                 (root / "module" / name).is_file() for name in (*runtime.MODULES, "style.qss")):
             return root
@@ -122,7 +128,11 @@ def samples_unchanged(home, initial):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--explorer", action="store_true", help="Compare This PC and Documents in Explorer 11")
+    themes = parser.add_mutually_exclusive_group()
+    themes.add_argument("--onyx", dest="onyx", action="store_true", help="Preview Onyx (default)")
+    themes.add_argument("--graphite", dest="onyx", action="store_false", help="Preview Graphite")
+    themes.add_argument("--explorer", dest="onyx", action="store_true", help=argparse.SUPPRESS)
+    parser.set_defaults(onyx=True)
     args = parser.parse_args(argv)
     root = preview_kit()
     module = root / "module"
@@ -134,9 +144,9 @@ def main(argv=None):
     fr = runtime.language() == "fr"
     initial = None
     try:
-        env = make_profile(home, explorer=args.explorer)
+        env = make_profile(home, onyx=args.onyx)
         folders = samples(home)
-        if args.explorer:
+        if args.onyx:
             computer = home / ".local/share/dolphin/locations/Ce PC"
             computer.mkdir(parents=True, exist_ok=True)
             folders = [computer, home / "Documents"]

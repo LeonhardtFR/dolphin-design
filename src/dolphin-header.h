@@ -144,10 +144,14 @@ public:
         natural.reserve(count());
         widths.reserve(count());
         const int readable = qMax(176, textOffset() + closeReserve + 16 * fontMetrics().averageCharWidth());
+        // Reserve the selected caption width even on inactive tabs. A change
+        // in font weight must not shift the neighbouring tabs or the + button.
+        const QFontMetrics selectedMetrics(titleFont(current));
+        const auto regularMetrics = fontMetrics();
         int total = 0;
         for (int i = 0; i < count(); ++i) {
-            const auto metrics = QFontMetrics(titleFont(i));
-            const int title = metrics.horizontalAdvance(visibleTitle(i));
+            const auto caption = visibleTitle(i);
+            const int title = qMax(regularMetrics.horizontalAdvance(caption), selectedMetrics.horizontalAdvance(caption));
             const int badge = badgeWidth(i);
             natural.append(folded(i) ? qMax(minimumTabWidth, badge + 2) :
                 qMax(minimumTabWidth, textOffset() + title + closeReserve + 2) + badge);
@@ -216,16 +220,14 @@ public:
             tabArrival.move(0., false);
             tabArrival.move(1., designFlag("fxTabs"));
         }
-        const QRectF target(tabSurface(current, true));
         if (activePage != pages.at(current)) {
-            const bool switched = activePage && !movingTab && !slideTo.isEmpty();
-            slideFrom = switched ? activeShape() : target;
-            slideTo = target;
+            const bool switched = activePage && !movingTab && !paintedSurface.isEmpty();
+            // A second opening may interrupt the first slide. Resume at the
+            // last displayed position, not at either tab's nominal position.
+            slideFrom = paintedSurface;
             activePage = pages.at(current);
             activation.move(0., false);
             activation.move(1., switched && designFlag("fxTabs"));
-        } else {
-            slideTo = target;
         }
         updateCloseButtons();
     }
@@ -482,9 +484,14 @@ protected:
 
     QRectF activeShape() const
     {
+        // QTabBar can still have a temporary scroll offset in sync(), before
+        // its parent layout grows and fitVisibleTabs() refits the new tab.
+        const QRectF target(tabSurface(currentIndex(), true));
+        if (activation.state() != QAbstractAnimation::Running)
+            return target;
         const auto step = activation.value();
-        return QRectF(slideFrom.topLeft() * (1. - step) + slideTo.topLeft() * step,
-                      slideFrom.size() * (1. - step) + slideTo.size() * step);
+        return QRectF(slideFrom.topLeft() * (1. - step) + target.topLeft() * step,
+                      slideFrom.size() * (1. - step) + target.size() * step);
     }
 
     void paintEvent(QPaintEvent *event) override
@@ -512,9 +519,8 @@ protected:
             const bool keyboard = hasFocus() && property("dolphinKeyboardFocus").toBool();
             painter.setPen(keyboard ? colors.link().color() : dolphinMixColor(fill, colors.windowText().color(), .08));
             painter.setBrush(fill);
-            const auto shape = activation.state() == QAbstractAnimation::Running
-                ? activeShape() : QRectF(tabSurface(currentIndex(), true));
-            painter.drawRoundedRect(shape.adjusted(.5, .5, -.5, keyboard ? -.5 : 11.), 10, 10);
+            paintedSurface = activeShape();
+            painter.drawRoundedRect(paintedSurface.adjusted(.5, .5, -.5, keyboard ? -.5 : 11.), 10, 10);
             painter.restore();
         }
         for (int index = 0; index < count(); ++index) {
@@ -532,10 +538,7 @@ protected:
                 continue;
             painter.save();
             painter.setClipRect(frame);
-            if (arriving && knownPages.value(index) == arriving && tabArrival.value() < 1.) {
-                painter.translate((rtl ? -10. : 10.) * (1. - tabArrival.value()), 0);
-                painter.setOpacity(.3 + .7 * tabArrival.value());
-            }
+            painter.setOpacity(arrivalOpacity(index));
             const auto hover = index == hoverTab ? hoverProgress : index == previousHover ? 1. - hoverProgress : 0.;
             if (!active && hover > 0) {
                 painter.setPen(Qt::NoPen);
@@ -851,7 +854,21 @@ private:
     QList<QPointer<QWidget>> knownPages;
     QPointer<QWidget> arriving, activePage;
     DolphinTransition activation{this, 160, [this](qreal) { update(); }};
-    DolphinTransition tabArrival{this, 160, [this](qreal) { update(); }};
+    DolphinTransition tabArrival{this, 160, [this](qreal) {
+        const int index = arriving ? knownPages.indexOf(arriving) : -1;
+        if (index >= 0 && index < count()) {
+            // The close button is a child widget, outside the tab painter.
+            if (auto *close = closeButton(index); close && !close->parentWidget()->testAttribute(Qt::WA_TransparentForMouseEvents))
+                if (auto *effect = qobject_cast<QGraphicsOpacityEffect *>(close->graphicsEffect()))
+                    effect->setOpacity(arrivalOpacity(index));
+            update(tabRect(index));
+        }
+    }};
+
+    qreal arrivalOpacity(int index) const
+    {
+        return arriving && knownPages.value(index) == arriving ? .3 + .7 * tabArrival.value() : 1.;
+    }
 
     // The native page is already closed. Keep only a temporary
     // elided caption, with no tab contents, focus or mouse interaction.
@@ -894,7 +911,7 @@ private:
     QPointer<QWidget> draggedPage;
     const std::function<void(const QUrl &)> openTab;
     QRectF slideFrom;
-    QRectF slideTo;
+    QRectF paintedSurface;
     QPointer<QFrame> preview;
     QTimer peekTimer;
     int previewTab = -1;
@@ -1650,7 +1667,7 @@ private:
                 auto *effect = qobject_cast<QGraphicsOpacityEffect *>(close->graphicsEffect());
                 if (effect) {
                     const bool reveal = isTabVisible(i) && !folded(i) && (i == currentIndex() || i == hovered || isPinned(i) || close->hasFocus());
-                    effect->setOpacity(reveal ? 1 : 0);
+                    effect->setOpacity(reveal ? arrivalOpacity(i) : 0.);
                     close->parentWidget()->setAttribute(Qt::WA_TransparentForMouseEvents, !reveal);
                 }
             }

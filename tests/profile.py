@@ -54,7 +54,7 @@ def main(root, build):
     assert "ColorScheme=DolphinArdoise" in (config / "dolphinrc").read_text()
     state = home / "state/dolphin-design/installation/etat.json"
     data = json.loads(state.read_text())
-    assert data["version"] == "2.11.0"
+    assert data["version"] == "2.12.0"
     # Model a previous installation without having to distribute a second binary.
     data["version"] = "2.4.4"
     state.write_text(json.dumps(data))
@@ -72,7 +72,7 @@ def main(root, build):
     contents = backup.read_bytes()
     backup.write_bytes(b"damaged")
     assert subprocess.run([sys.executable, script, "rollback"], capture_output=True, timeout=30).returncode
-    assert json.loads(state.read_text())["version"] == "2.11.0"
+    assert json.loads(state.read_text())["version"] == "2.12.0"
     backup.write_bytes(contents)
     run(sys.executable, script, "rollback")
     assert json.loads(state.read_text())["version"] == "2.4.4"
@@ -145,14 +145,16 @@ def main(root, build):
     assert point["pinned"] and point["name"] == "My design" and point["theme"] == "slate"
     key = point["id"]
     op("verify-backup", "--id", key)
-    op("theme", "--theme", "explorer")
-    assert status()["theme"] == "explorer"
+    op("theme", "--theme", "onyx")
+    assert status()["theme"] == "onyx"
+    op("theme", "--theme", "explorer")  # CLI alias from earlier installations
+    assert status()["theme"] == "onyx"
     design.write_text('{"density":"auto"}')
     bad = home / "state/dolphin-design/snapshots" / key / "design"
     original_bytes = bad.read_bytes()
     bad.write_text("invalid")
     reject("restore", "--id", key)
-    assert status()["theme"] == "explorer"
+    assert status()["theme"] == "onyx"
     bad.write_bytes(original_bytes)
     op("restore", "--id", key)
     assert status()["theme"] == "slate" and design.read_bytes() == original_bytes

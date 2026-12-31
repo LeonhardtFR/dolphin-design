@@ -1,13 +1,13 @@
 // Included in the layout module's anonymous namespace. The original two-row
 // drive dashboard remains available in every pre-existing color scheme.
-bool explorerTheme();
+bool onyxTheme();
 
 bool unifiedNavigation()
 {
-    return explorerTheme() || designFlag("unifiedHeader", false);
+    return onyxTheme() || designFlag("unifiedHeader", false);
 }
 
-QIcon explorerNewIcon(const QColor &ink, qreal scale)
+QIcon onyxNewIcon(const QColor &ink, qreal scale)
 {
     const int size = qRound(scale * 16);
     QPixmap icon(size, size);
@@ -25,7 +25,7 @@ QIcon explorerNewIcon(const QColor &ink, qreal scale)
 
 // Use a single logical layout for the icon, label and menu indicator.
 // The original action still owns the mnemonic, tooltip and popup.
-class ExplorerMenuButton final : public QToolButton
+class OnyxMenuButton final : public QToolButton
 {
 public:
     using QToolButton::QToolButton;
@@ -33,7 +33,7 @@ public:
     QSize sizeHint() const override
     {
         auto size = QToolButton::sizeHint();
-        if (explorerTheme())
+        if (onyxTheme())
             size.setWidth(contentWidth() + 2 * margin);
         return size;
     }
@@ -41,7 +41,7 @@ public:
 protected:
     void paintEvent(QPaintEvent *event) override
     {
-        if (!explorerTheme()) {
+        if (!onyxTheme()) {
             QToolButton::paintEvent(event);
             return;
         }
@@ -93,7 +93,7 @@ private:
 
 // Replaced with the rest of the palette feedback on every scheme change.
 // These are opaque Qt surfaces, independent of the compositor or wallpaper.
-QString explorerStyle(const QPalette &palette)
+QString onyxStyle(const QPalette &palette)
 {
     return QStringLiteral(R"QSS(
 QToolBar#DolphinTabBand {

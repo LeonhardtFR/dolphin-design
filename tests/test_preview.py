@@ -19,6 +19,13 @@ class PreviewTests(unittest.TestCase):
         preview.samples(self.home)
         self.before = preview.sample_files(self.home)
 
+    def test_theme_artwork_needs_no_translation_catalogue(self):
+        kit = self.home / ".local/share/dolphin-design-kit"
+        self.assertFalse((kit / "installer.py").exists())
+        for image in ("manager-icon", "module/fjord", "module/aurora", "module/dunes", "module/coast"):
+            name = image + ".svg"
+            self.assertEqual((kit / "resources" / name).read_bytes(), (preview.RES / name).read_bytes())
+
     def test_preference_writes_allow_cleanup(self):
         (self.home / ".config/dolphinrc").write_text("new settings")
         self.assertTrue(preview.samples_unchanged(self.home, self.before))
@@ -39,9 +46,9 @@ class PreviewTests(unittest.TestCase):
                 self.assertIn(name, installer.SCHEMES)
         settings = ConfigParser()
         settings.read(self.home / ".config/dolphinrc")
-        self.assertEqual(settings["UiSettings"]["ColorScheme"], "DolphinGraphiteV3")
+        self.assertEqual(settings["UiSettings"]["ColorScheme"], "DolphinExplorer11")
 
-    def test_explorer_sample_is_opt_in(self):
+    def test_onyx_sample_and_legacy_flag(self):
         def inspect(home, module, env, folders):
             self.assertEqual(folders, [home / ".local/share/dolphin/locations/Ce PC", home / "Documents"])
             self.assertTrue(all(path.is_dir() for path in folders))
@@ -52,8 +59,16 @@ class PreviewTests(unittest.TestCase):
                 patch.object(preview.runtime, "validate"), patch.object(preview.runtime, "executable"), \
                 patch.object(preview, "start", side_effect=inspect) as launch:
             (self.home / "compatibility.json").write_text("{}")
-            self.assertEqual(preview.main(["--explorer"]), 0)
-            launch.assert_called_once()
+            for args in ([], ["--onyx"], ["--explorer"]):
+                with self.subTest(args=args):
+                    self.assertEqual(preview.main(args), 0)
+            self.assertEqual(launch.call_count, 3)
+
+    def test_graphite_sample_is_opt_in(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            preview.make_profile(home, onyx=False)
+            self.assertIn("ColorScheme=DolphinGraphiteV3", (home / ".config/dolphinrc").read_text())
 
     def test_new_document_keeps_profile(self):
         (self.home / "Documents/important.txt").write_text("keep me")

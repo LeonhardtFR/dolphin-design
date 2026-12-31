@@ -13,6 +13,7 @@ QLabel#notes, QLabel#warning { background: @surface; padding: 18px; border-radiu
 QLabel#warning { color: @red; }
 QLabel#chip { background: @button; border-radius: 10px; }
 QLabel#strong { font-size: 14px; font-weight: 600; }
+QLabel#recommended { font-size: 11px; font-weight: 600; color: @accent; background: @rail; border-radius: 6px; padding: 3px 6px; }
 QLabel#tag { font-size: 11px; color: @sub; background: @button; border-radius: 5px; padding: 2px 4px; }
 QPushButton, QComboBox { background: @button; border: 1px solid @edge; border-radius: 8px; padding: 8px 13px; }
 QPushButton:hover, QPushButton#row:hover, QPushButton#flat:hover, QPushButton#nav:hover, QPushButton#theme:hover { background: @hover; }
@@ -38,3 +39,18 @@ QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
 QComboBox::drop-down { border: none; width: 31px; }
 QComboBox::down-arrow { image: none; width: 0; height: 0; }
 QComboBox:focus, QComboBox:hover { border-color: @sub; }
+QFrame#editorBar { background: @rail; border-top: 1px solid @edge; }
+QFrame#segments { background: @rail; border: 1px solid @edge; border-radius: 11px; }
+QPushButton#segment { font-size: 13px; font-weight: 570; color: @sub; border-radius: 7px; background: transparent; padding: 7px 10px; border: 1px solid transparent; }
+QPushButton#segment:hover { background: @hover; color: @ink; }
+QPushButton#segment:checked { background: @chosen; color: @ink; }
+QPushButton#segment:focus { border-color: @sub; }
+QFrame#rule { background: @edge; }
+QLabel#setting { font-weight: 540; }
+QPushButton:disabled, QPushButton#primary:disabled, QPushButton#flat:disabled { background: @button; color: @sub; border-color: transparent; }
+QPushButton#flat:disabled { background: transparent; }
+QListWidget#setting-tools { background: @base; padding: 4px; border: 1px solid @edge; border-radius: 8px; outline: none; }
+QListWidget#setting-tools::item { padding: 7px; border-radius: 5px; }
+QListWidget#setting-tools::item:selected { background: @chosen; color: @ink; }
+QListWidget#setting-tools::item:hover:!selected { background: @hover; }
+QLabel#brand { font-size: 13px; font-weight: 640; }

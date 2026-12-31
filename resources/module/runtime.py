@@ -2,6 +2,9 @@
 
 from contextlib import ExitStack
 import hashlib
+import fcntl
+import signal
+import time
 import json
 import os
 from pathlib import Path
@@ -74,7 +77,7 @@ def dependencies(binary, module):
     for target in (binary, module / "layout.so", module / "folder-icons.so"):
         lines = subprocess.check_output(["ldd", target], env=clean_environment(), text=True, timeout=6)
         if "=> not found" in lines:
-            raise RuntimeError("Missing runtime libraries.")
+            raise Incompatible("Missing runtime libraries.")
         for name, file in re.findall(r"^\s*(\S+) => (/.+?) \(0x", lines, re.M):
             if name.startswith(("libQt6", "libKF6", "libdolphin", "libstdc++", "libc.so")):
                 paths[name] = Path(file)
@@ -138,7 +141,9 @@ def probe(binary, module, style):
                                     env=env, cwd=home, capture_output=True, timeout=10, pass_fds=fds)
         if (result.returncode or b"DOLPHIN_DESIGN_OK" not in result.stdout.splitlines()
                 or b"cannot be preloaded" in result.stderr):
-            raise RuntimeError("Dolphin startup check failed.")
+            raise Incompatible("Dolphin startup check failed.")
+        return [name for name in ("search", "selection", "preview", "items")
+                if ("DOLPHIN_DESIGN_LIMIT=" + name).encode() in result.stdout.splitlines()]
 
 
 def manifest(module):
@@ -147,7 +152,11 @@ def manifest(module):
             "libraries": {name: digest(path) for name, path in dependencies(binary, module).items()}}
 
 
-def validate(binary, module, expected, force=False):
+class Incompatible(RuntimeError):
+    """Known system change for which a validated local rebuild may help."""
+
+
+def validate(binary, module, expected, force=False, report=None):
     # Refuse incomplete manifests even when a forced probe would otherwise
     # skip reading the reference library hashes.
     libraries = expected["libraries"]
@@ -161,11 +170,13 @@ def validate(binary, module, expected, force=False):
         if digest(module / name) != expected["modules"][name]:
             raise RuntimeError("Module checksum mismatch.")
     if series(binary) != expected["series"]:
-        raise RuntimeError("Dolphin release series changed.")
+        raise Incompatible("Dolphin release series changed.")
     paths = dependencies(binary, module)
     before.update({path: stamp(path) for path in paths.values() if path not in before})
     if force or libraries != {name: digest(path) for name, path in paths.items()}:
-        probe(binary, module, module / "style.qss")
+        limited = probe(binary, module, module / "style.qss")
+        if report is not None:
+            report["limited"] = limited
     if any(stamp(path) != value for path, value in before.items()):
         raise RuntimeError("Dolphin or its libraries changed during the startup check.")
     return list(paths.values())
@@ -275,15 +286,123 @@ def startup_arguments(args):
     return [*args, str(computer)]
 
 
+def state_dir():
+    return Path(os.getenv("XDG_STATE_HOME") or Path.home() / ".local/state") / "dolphin-design"
+
+
+def generation(binary, module):
+    # No URLs, filenames from the command line, or environment in the report.
+    keys = [stamp(binary), stamp(module / "compatibility.json"), style_context()]
+    if kde_settings().is_file():
+        keys.append(stamp(kde_settings()))
+    if Path("/etc/ld.so.cache").exists():
+        keys.append(stamp(Path("/etc/ld.so.cache")))
+    return hashlib.sha256(json.dumps(keys, sort_keys=True).encode()).hexdigest()
+
+
+def health(key):
+    try:
+        path = state_dir() / "startup.json"
+        if path.stat().st_size <= 4096:
+            record = json.loads(path.read_text())
+            if (isinstance(record, dict) and record.get("generation") == key
+                    and type(record.get("crashes")) is int and type(record.get("when")) is int):
+                return record
+    except ERRORS:
+        pass
+    return {"generation": key, "crashes": 0, "when": 0}
+
+
+def update_health(key, *, status=None, crash=False, reset=False, success=False):
+    # Concurrent launches must neither lose a failure nor clear a newer block.
+    try:
+        root = state_dir()
+        root.mkdir(parents=True, mode=0o700, exist_ok=True)
+        with (root / "startup.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            record = health(key)
+            now = int(time.time())
+            if reset:
+                record.update(crashes=0, when=0, repair="")
+                record.pop("attempted", None)
+            if success:
+                if record["crashes"] != 1:
+                    return
+                record.update(crashes=0, when=0)
+            if crash:
+                count = record["crashes"] if 0 <= now - record["when"] <= 300 else 0
+                record.update(crashes=count + 1, when=now)
+            if status is not None:
+                record.update(repair=status, attempted=now)
+            with tempfile.NamedTemporaryFile(mode="w", dir=root, delete=False) as f:
+                json.dump(record, f)
+            os.replace(f.name, root / "startup.json")
+    except ERRORS:
+        pass  # A read-only profile must still be able to open the native app.
+
+
+def request_repair(binary, module):
+    # Only a local, matching installation can repair itself, never a preview.
+    data = Path(os.getenv("XDG_DATA_HOME") or Path.home() / ".local/share")
+    kit = data / "dolphin-design-kit"
+    if module != data / "dolphin/appearance/design-installe" or not (kit / "build.sh").is_file():
+        return
+    manifest = json.loads((state_dir() / "installation/etat.json").read_text())
+    if (not isinstance(manifest, dict) or not manifest.get("repairKit")
+            or manifest.get("repairInstaller") != digest(kit / "installer.py")):
+        return
+    key = generation(binary, module)
+    record = health(key)
+    if type(record.get("attempted")) is int and 0 <= time.time() - record["attempted"] < 3600:
+        return
+    update_health(key, status="waiting")
+    env = dict(os.environ, DOLPHIN_DESIGN_TERMINAL="1")
+    env.pop("DOLPHIN_MANAGER_PROGRESS", None)
+    subprocess.Popen([sys.executable, "-B", kit / "installer.py", "auto-repair"], cwd=kit, env=env,
+                     start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL)
+
+
+def supervise(command, env, fds, key):
+    # Only early fatal exits count. A normal close, cancellation, SIGTERM or
+    # an OOM kill must not disable the design. Never replay a file operation.
+    start = time.monotonic()
+    child = subprocess.Popen(command, env=env, pass_fds=fds)
+
+    def forward(sig, _frame):
+        try:
+            child.send_signal(sig)
+        except OSError:
+            pass
+
+    # Once started, never fall back to a second launch of the same request.
+    try:
+        for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+            signal.signal(sig, forward)
+        code = child.wait()
+    except ERRORS as error:
+        raise SystemExit(1) from error
+    fatal = (-signal.SIGABRT, -signal.SIGSEGV, -signal.SIGBUS, -signal.SIGILL, -signal.SIGFPE, 127)
+    if code in fatal and time.monotonic() - start < 30:
+        update_health(key, crash=True)
+    elif code == 0 and health(key)["crashes"] == 1:
+        update_health(key, success=True)
+    raise SystemExit(128 - code if code < 0 else code)
+
+
 def launch(args):
     binary = executable()
     if (kde_settings().parent / "dolphin-design-safe-mode").exists() or sys.version_info < (3, 11):
         return os.execv(binary, [binary, *args])
     try:
+        key = generation(binary, MODULE)
+        if health(key)["crashes"] >= 2:
+            return os.execv(binary, [binary, *args])
         compatible(binary, MODULE)
         # If execve fails, close every inherited descriptor before the native
         # retry. In particular a path containing spaces uses /proc/self/fd.
         with ExitStack() as stack:
+            fds = ()
             files = [str(MODULE / name) for name in MODULES]
             if re.search(r"[\s:]", str(MODULE)):
                 fds = [stack.enter_context(open(path, "rb")).fileno() for path in files]
@@ -291,8 +410,16 @@ def launch(args):
                     os.set_inheritable(fd, True)
                 files = [f"/proc/self/fd/{fd}" for fd in fds]
             env = overlay(dict(os.environ), MODULE, files)
-            os.execve(binary, [binary, "-stylesheet", MODULE / "style.qss", *startup_arguments(args)], env)
+            command = [binary, "-stylesheet", MODULE / "style.qss", *startup_arguments(args)]
+            if "--daemon" in args or "--version" in args or "DOLPHIN_DESIGN_PROBE" in env:
+                return os.execve(binary, command, env)
+            supervise(command, env, fds, key)
     except ERRORS as error:
+        if isinstance(error, Incompatible):
+            try:
+                request_repair(binary, MODULE)
+            except ERRORS:
+                pass
         print(f"Dolphin Design: {error}", file=sys.stderr)
         os.execv(binary, [binary, *args])
 

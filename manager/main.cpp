@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <QtWidgets/QtWidgets>
+#include "swatch.h"
 
 namespace {
 QLabel *text(const QString &value, const char *style, bool wrap = false)
@@ -195,11 +196,26 @@ class Manager final : public QWidget {
     const bool fr;
     bool removing, running=false, english;
     int page=0;
-    QString theme="graphite", job, detail, message, log, accent, ink, muted, positive;
+    QString theme="onyx", job, detail, message, log, accent, ink, muted, positive;
     QByteArray pending;
     QStringList retry;
     QJsonObject data, icons, release;
-    const QStringList keys{"graphite","slate","porcelain","explorer"};
+    const QStringList keys{"onyx","graphite","slate","porcelain"};
+    struct ThemeColors {
+        const char *base, *side, *chrome, *panel, *accent;
+    };
+    static ThemeColors colorsFor(const QString &key)
+    {
+        if (key=="onyx") return {"#181818","#283c5a","#252b36","#171819","#82bdff"};
+        if (key=="slate") return {"#171f2b","#435c74","#304458","#182233","#92def3"};
+        if (key=="porcelain") return {"#ffffff","#d5ddef","#e4e9f2","#ffffff","#2365ab"};
+        return {"#1a1b1e","#41454c","#343941","#181a1d","#adcffc"};
+    }
+    QString initialTheme() const
+    {
+        const auto current=field("theme");
+        return keys.contains(current) ? current : installed() ? QStringLiteral("graphite") : keys.first();
+    }
     QVBoxLayout *rail, *panel;
     QScrollArea *scroll=new QScrollArea;
     QFrame *side=new QFrame;
@@ -208,6 +224,9 @@ class Manager final : public QWidget {
     QLabel *status=text({},"status",true);
     QWidget *content=nullptr;
     QTimer toast;
+    QTimer monitor;
+    QProcess *probe=new QProcess(this);
+    #include "customization.h"
 
     QString t(const char *en, const char *french) const { return QString::fromUtf8(fr ? french : en); }
     QString field(const char *name) const { return data.value(QLatin1String(name)).toString(); }
@@ -236,8 +255,11 @@ class Manager final : public QWidget {
     }
     QString name(const QString &key) const
     {
-        const QStringList names{"Graphite",t("Slate","Ardoise"),t("Porcelain","Porcelaine"),t("Explorer 11","Explorateur 11")};
-        return keys.contains(key) ? names.at(keys.indexOf(key)) : t("System","Système");
+        if (key=="onyx") return "Onyx";
+        if (key=="graphite") return "Graphite";
+        if (key=="slate") return t("Slate","Ardoise");
+        if (key=="porcelain") return t("Porcelain","Porcelaine");
+        return t("System","Système");
     }
     QString read(const QString &p) const
     {
@@ -258,17 +280,15 @@ class Manager final : public QWidget {
     }
     QIcon sample(const QString &key)
     {
-        int i=qMax(0,int(keys.indexOf(key)));
-        const QStringList bases{"#1a1b1e","#171f2b","#ffffff","#181818"};
-        const QStringList sides{"#41454c","#435c74","#d5ddef","#283c5a"};
+        const auto colors=colorsFor(key);
         QPixmap pm(90,60);
         pm.fill(Qt::transparent);
         QPainter p(&pm);
         p.setRenderHint(QPainter::Antialiasing);
-        p.setBrush(QColor(sides[i]));
+        p.setBrush(QColor(colors.side));
         p.setPen(QColor("#737d8e"));
         p.drawRoundedRect(QRectF(1,1,88,58),8,8);
-        p.fillRect(25,14,61,42,QColor(bases[i]));
+        p.fillRect(25,14,61,42,QColor(colors.base));
         const QColor dots[]{"#eac161","#81bdff","#ae93ef","#74d7be","#ef9262","#e989b4"};
         for (int n=0;n<6;n++) p.fillRect(34+n%3*16,22+n/3*15,11,9,dots[n]);
         p.fillRect(9,6,11,3,QColor("#cfd8e9"));
@@ -277,19 +297,23 @@ class Manager final : public QWidget {
     void skin()
     {
         const auto look=prefs()["follow"].toBool(true)?theme:"graphite";
-        const bool light=look=="porcelain", slate=look=="slate", win=look=="explorer";
+        const bool light=look=="porcelain", slate=look=="slate", onyx=look=="onyx";
         ink=light?"#202532":"#f2f5fa";
         muted=light?"#56647a":"#bec9d8";
-        accent=light?"#2365ab":slate?"#9ddcff":win?"#89c4ff":"#abcefb";
+        accent=light?"#2365ab":slate?"#9ddcff":onyx?"#89c4ff":"#abcefb";
         positive=light?"#09764f":"#96e0c3";
+        paper=light?"#fafafa":slate?"#171f2b":onyx?"#191919":"#1b1c20";
+        surface=light?"#ffffff":slate?"#203044":onyx?"#252932":"#25272d";
+        divider=light?"#dce1ea":slate?"#38495d":"#393c44";
+        chosen=light?"#d8e8fd":slate?"#2f5069":onyx?"#34465e":"#334455";
         auto css=read("manager.qss");
         css.replace("@ink",ink).replace("@sub",muted).replace("@accent",accent).replace("@green",positive)
-           .replace("@base",light?"#fafafa":slate?"#171f2b":win?"#191919":"#1b1c20")
-           .replace("@rail",light?"#eff0f3":slate?"#1b2838":win?"#202328":"#212328")
-           .replace("@surface",light?"#ffffff":slate?"#203044":win?"#252932":"#25272d")
-           .replace("@edge",light?"#dce1ea":slate?"#38495d":"#393c44")
+           .replace("@base",paper)
+           .replace("@rail",light?"#eff0f3":slate?"#1b2838":onyx?"#202328":"#212328")
+           .replace("@surface",surface)
+           .replace("@edge",divider)
            .replace("@hover",light?"#e1ebf7":slate?"#384f67":"#393e47")
-           .replace("@chosen",light?"#d8e8fd":slate?"#2f5069":win?"#34465e":"#334455")
+           .replace("@chosen",chosen)
            .replace("@button",light?"#ebeff4":slate?"#2c425c":"#33363e")
            .replace("@contrast",light?"#ffffff":"#11283e").replace("@red",light?"#a93932":"#ffb1b5");
         if (styleSheet()!=css) setStyleSheet(css);
@@ -399,19 +423,19 @@ class Manager final : public QWidget {
     {
         clearBox(rail);
         auto *brand=new QWidget;
-        auto *h=line(9);
+        auto *h=line(6);
         brand->setLayout(h);
         auto *logo=text({},"logo");
         logo->setPixmap(QIcon(asset("manager-icon.svg")).pixmap(34,28));
         h->addWidget(logo);
-        h->addWidget(text("Dolphin Design","strong"));
-        if (side->width()>=210) h->addWidget(text("2.11.0","tag"));
-        h->addStretch();
+        h->addWidget(text("Dolphin Design","brand"),1);
+        if (side->width()>=210) h->addWidget(text("2.12.0","tag"));
         rail->addWidget(brand);
         rail->addSpacing(17);
-        const QStringList titles{t("Home","Accueil"), t("Updates","Mises à jour"),t("Backups","Sauvegardes"),t("Maintenance","Maintenance")};
-        const QStringList symbols{"home","updates","clock","tool"};
-        for (int i=0;i<4;i++) {
+        const QStringList titles{t("Home","Accueil"), t("Updates","Mises à jour"),t("Backups","Sauvegardes"),t("Maintenance","Maintenance"),t("Customize","Personnaliser")};
+        const QStringList symbols{"home","updates","clock","tool","sliders"};
+        // Preserve the established Alt+1…4 shortcuts.
+        for (int i:{0,4,1,2,3}) {
             QString title=titles[i];
             if (i==1 && (localUpdate() || !onlineVersion().isEmpty())) title+="    1";
             if (i==3 && (broken()||blocked())) title+="    !";
@@ -445,12 +469,14 @@ class Manager final : public QWidget {
     {
         if (running) return;
         page=n;
-        if (auto *old=scroll->takeWidget()) old->deleteLater();
+        if (auto *old=scroll->takeWidget()) {old->hide();old->deleteLater();}
+        editorBar->setVisible(n==4 && !flag("pending"));
         skin();
         nav();
         content=new QWidget;
         content->setObjectName("content");
-        panel=column(content,width()<945?16:28,15);
+        panel=column(content,width()<945?16:26,page==4?11:14);
+        if (page==4) panel->setContentsMargins(width()<945?16:26,18,width()<945?16:26,14);
         if (flag("pending")) {
             header(t("Recovery required","Récupération nécessaire"),field("error"));
             panel->addWidget(control(t("Recover transaction","Récupérer l’opération"),"primary","recover",
@@ -458,6 +484,7 @@ class Manager final : public QWidget {
         } else if (page==0) home();
         else if (page==1) updates();
         else if (page==2) backups();
+        else if (page==4) customize();
         else maintenance();
         panel->addStretch();
         scroll->setWidget(content);
@@ -497,10 +524,10 @@ class Manager final : public QWidget {
         auto *box=column(&d,24,14);
         if (installing) {
             box->addWidget(text("Dolphin Design "+field("version")+"  ·  "+field("distribution"),"section"));
-            box->addWidget(text(installed()?t("Your settings will be kept. A restore point is created before upgrading.",
-                                  "Tes réglages seront conservés. Une sauvegarde sera créée avant la mise à jour."):
-                name(theme)+t(" · This account only. Native settings will be saved.",
-                               " · Uniquement pour ce compte. Les réglages natifs seront conservés."),"body",true));
+            auto *summary=copyBlock(name(installed() && !selected?field("theme"):theme)+"  ·  "+styleTitle(),
+                installed()?t("Automatic backup before updating.","Sauvegarde automatique avant la mise à jour."):
+                    t("This account only. Native settings will be saved.","Pour ce compte. Les réglages natifs seront sauvegardés."));
+            box->addWidget(summary);
         }
         box->addWidget(text(t("Updates","Mises à jour"),"section"));
         auto *mode=new Choice;
@@ -525,6 +552,7 @@ class Manager final : public QWidget {
         auto explain=[=,this]{
             int n=mode->currentIndex();
             form->setRowVisible(when,n!=0);
+            form->setRowVisible(channel,!installing || n!=0 || channel->currentIndex()!=0);
             auto message=n==0?t("No background checks. Use Check now in Updates whenever you want.",
                  "Aucune vérification en arrière-plan. Utilise le bouton Vérifier dans Mises à jour quand tu veux."):
                 n==1?t("Check GitHub from Plasma and notify you of new versions. You decide when to install.",
@@ -573,7 +601,8 @@ class Manager final : public QWidget {
         QStringList args{installing?"install":"preferences","--updates",QStringList{"manual","notify","auto"}.at(mode->currentIndex()),
                          "--channel",channel->currentIndex()?"beta":"stable","--frequency",when->currentIndex()?"weekly":"daily"};
         if (installing) {
-            if (!installed()) args<<"--theme"<<theme;
+            if (!installed() || pendingTheme()) args<<"--theme"<<theme;
+            if (!changes.isEmpty()) args<<"--design-stdin";
             act(args);
         } else {
             args<<"--follow"<<(follow->isChecked()?"yes":"no")<<"--reduced"<<(reduce->isChecked()?"yes":"no")
@@ -591,16 +620,19 @@ class Manager final : public QWidget {
     }
     void home()
     {
-        const QString label=blocked()?t("Action required","À vérifier"):broken()?t("Repair needed","À réparer"):
+        const QString label=flag("protected")?t("Protected mode","Mode protégé"):blocked()?t("Action required","À vérifier"):broken()?t("Repair needed","À réparer"):
             !installed()?t("Not installed","À installer"):flag("safe")?t("Native mode","Mode natif"):
             isOpen()?t("Dolphin is open","Dolphin ouvert"):t("Active","Actif");
         QPushButton *cta;
-        if (blocked() || broken())
+        if (blocked() || broken() || flag("protected"))
             cta=control(t("Diagnostics","Diagnostic"),"primary","care",[this]{showPage(3);},"pulse");
-        else if (!installed())
-            cta=control(t("Install","Installer"),"primary","install",[this]{install();},"updates");
-        else if (theme!=field("theme") && (!field("theme").isEmpty() || selected))
-            cta=control(t("Apply theme","Appliquer le thème"),"primary","apply",[this]{act({"theme","--theme",theme});},"palette");
+        else if (outdated())
+            cta=control(t("Review changes","Vérifier les réglages"),"primary","review",[this]{showPage(4);},"sliders");
+        else if (!installed() || localUpdate())
+            cta=control(!installed()?t("Install","Installer"):t("Update","Mettre à jour"),
+                        "primary","install",[this]{install();},"updates");
+        else if (dirty())
+            cta=control(t("Apply","Appliquer"),"primary","apply",[this]{saveDesign();},"check");
         else
             cta=control(t("Open Dolphin","Ouvrir Dolphin"),"primary","open",[this]{
                 const auto launcher=QDir::homePath()+"/.local/bin/dolphin";
@@ -611,9 +643,10 @@ class Manager final : public QWidget {
         auto *showcase=line(22);
         auto *art=new Picture;
         art->setMinimumWidth(224);
-        art->setMinimumHeight(310);
+        art->setMinimumHeight(275);
         art->wallpaper=QPixmap(asset("manager-wall.svg"));
-        art->preview=QPixmap(root+"/docs/2.4.4/"+theme+(fr?"-fr.png":"-en.png"));
+        art->preview=QPixmap(root+"/docs/"+field("version")+"/"+theme+(fr?"-fr.png":"-en.png"));
+        if (art->preview.isNull()) art->preview=sample(theme).pixmap(90,60);
         art->setAccessibleName(t("Enlarge preview","Agrandir l’aperçu"));
         art->setToolTip(art->accessibleName());
         connect(art,&QAbstractButton::clicked,this,[this,art]{
@@ -629,25 +662,33 @@ class Manager final : public QWidget {
         showcase->addWidget(art,2);
         auto *choice=new QWidget;
         auto *stack=column(choice,0,9);
-        choice->setMinimumWidth(223);
+        choice->setMinimumWidth(264);
         choice->setMaximumWidth(305);
         stack->addWidget(text(installed()?t("Appearance","Apparence"):t("Initial theme","Thème de départ"),"section"));
         stack->addSpacing(3);
         for (const auto &key:keys) {
             auto *b=control({},"theme",key,[this,key]{theme=key;selected=true;showPage(0);});
             b->setCheckable(true);
-            b->setChecked(key==theme);
+            b->setChecked(key==theme && (selected || !installed() || !field("theme").isEmpty()));
             b->setAccessibleName(name(key));
-            auto *h=line(11);
-            h->setContentsMargins(12,6,12,6);
+            auto *h=line(6);
+            h->setContentsMargins(10,6,10,6);
             b->setLayout(h);
             auto *swatch=text({},"sample");
             swatch->setPixmap(sample(key).pixmap(45,30));
             auto *check=text({},"green");
             check->setFixedSize(18,18);
-            if (key==theme) check->setPixmap(icon("check",accent).pixmap(18));
+            if (b->isChecked()) check->setPixmap(icon("check",accent).pixmap(18));
             h->addWidget(swatch);
             h->addWidget(text(name(key),"strong"),1);
+            if (key=="onyx") {
+                const auto caption=t("Recommended","Recommandé");
+                b->setAccessibleDescription(caption);
+                auto *badge=text(caption,"recommended");
+                badge->setAlignment(Qt::AlignCenter);
+                badge->setSizePolicy(QSizePolicy::Fixed,QSizePolicy::Fixed);
+                h->addWidget(badge,0,Qt::AlignVCenter);
+            }
             h->addWidget(check);
             b->setFixedHeight(49);
             stack->addWidget(b);
@@ -659,17 +700,22 @@ class Manager final : public QWidget {
         stack->addWidget(match);
         if (selected && installed() && theme!=field("theme"))
             stack->addWidget(text(t("Preview only","Aperçu avant application"),"sub"));
+        else if (installed() && field("theme").isEmpty())
+            stack->addWidget(text(t("Current theme · System","Thème actuel · Système"),"sub"));
         showcase->addWidget(choice,1);
         panel->addLayout(showcase);
-        panel->addSpacing(2);
-        if (blocked() || broken()) {
+        row("sliders",t("Customize Dolphin","Personnaliser Dolphin"),
+            dirty()?t("Preview · changes not applied","Aperçu · modifications en attente"):
+            styleTitle()+t(" icons  ·  Startup, transfers and animations","  ·  Démarrage, transferts et animations"),
+            "customize",[this]{showPage(4);});
+        if (blocked() || broken() || flag("protected")) {
             row("warn",t("Check installation","Vérifier l’installation"),
-                broken()?t("Modified or missing files","Fichiers modifiés ou absents"):field("error").section('\n',0,0),
+                flag("protected")?t("Native mode after repeated crashes","Mode natif après plusieurs plantages"):broken()?t("Modified or missing files","Fichiers modifiés ou absents"):field("error").section('\n',0,0),
                 "diagnostic",[this]{showPage(3);});
         } else if (isOpen() && !installed()) {
             row("refresh",t("Dolphin is open","Dolphin est ouvert"),
-                t("Finish transfers, close Dolphin and click here to finish checks.",
-                  "Termine les transferts, ferme Dolphin et clique ici pour finir les contrôles."),
+                t("Close Dolphin after transfers. The checks will resume automatically.",
+                  "Ferme Dolphin après tes transferts. Les contrôles reprendront automatiquement."),
                 "refresh",[this]{run({"diagnose"});});
         } else if (!installed()) {
             row("shield",t("All checks passed","Tous les contrôles sont passés"),
@@ -678,7 +724,7 @@ class Manager final : public QWidget {
             row("native",t("Enable design","Réactiver le design"),t("Preferences retained","Tes préférences sont conservées"),
                 "enable",[this]{mode("enable");});
         } else if (isOpen()) {
-            row("refresh",t("Dolphin is open","Dolphin ouvert"),t("Check again after closing","Vérifier après fermeture"),
+            row("refresh",t("Dolphin is open","Dolphin ouvert"),t("Automatic check after closing","Vérification automatique à la fermeture"),
                 "refresh",[this]{run({"diagnose"});});
         } else {
             const auto found=onlineVersion();
@@ -687,6 +733,7 @@ class Manager final : public QWidget {
                 available?"Dolphin Design "+(found.isEmpty()?field("version"):found):
                 t("Check GitHub Releases on demand","Vérifier les versions GitHub sur demande"),"news",[this]{showPage(1);});
         }
+        if (!installed() || isOpen() || blocked() || broken()) return;
         auto history=data["backups"].toArray();
         if (!history.isEmpty()) {
             const auto obj=history.first().toObject();
@@ -703,7 +750,17 @@ class Manager final : public QWidget {
     }
     bool selected=false;
 
-    void install() { preferences(true); }
+    QString styleTitle() const
+    {
+        const auto pack=value("iconStyle").toString();
+        return pack=="minimal"?t("Minimal","Minimaliste"):pack=="classic"?t("Classic","Classique"):QString("Fluent");
+    }
+
+    void install()
+    {
+        if (outdated()) {showPage(4);return;}
+        preferences(true);
+    }
 
     void updates()
     {
@@ -969,10 +1026,11 @@ class Manager final : public QWidget {
     {
         // Explicit allowlist. No paths, usernames, environment, logs or backup names.
         QStringList lines{"Dolphin Design "+field("version"),"Qt "+QString(qVersion())};
-        for (auto key:{"installed","session","arch","dolphin","packageManager","stage","code"}) {
+        for (auto key:{"installed","session","arch","dolphin","packageManager","stage","code","style","recovery"}) {
             const auto val=field(key);
             if (QRegularExpression("^[A-Za-z0-9._-]{1,28}$").match(val).hasMatch()) lines<<QString(key)+" = "+val;
         }
+        lines<<QString("protected = ")+(flag("protected")?"yes":"no");
         lines<<QString("safe = ")+(flag("safe")?"yes":"no")<<QString("integrity = ")+
               (broken()?"modified":!installed()||!field("error").isEmpty()?"unchecked":"ok");
         if (!confirm(t("Anonymous report","Rapport anonymisé"),lines.join("\n"),
@@ -985,6 +1043,50 @@ class Manager final : public QWidget {
         if (!f.open(QIODevice::WriteOnly)||f.write(bytes)!=bytes.size()||!f.commit())
             info("Dolphin Design",f.errorString());
     }
+    void compatibilityPanel()
+    {
+        const auto mode = field("style")=="Union" ? QStringLiteral("Union") : t("System style","Style système");
+        QStringList summary;
+        if (!field("dolphin").isEmpty()) summary<<("Dolphin "+field("dolphin"));
+        summary<<("Qt "+QString(qVersion()))<<mode;
+        auto *line = card(t("Compatibility","Compatibilité"),summary.join("  ·  "),"pc");
+        auto *badge=text(flag("protected")?t("Protected","Protégé"):
+            isOpen()?t("To check","À vérifier"):blocked()||broken()?t("Check required","À vérifier"):
+            !data["limited"].toArray().isEmpty()?t("Partial","Partielle"):t("Verified","Vérifiée"),
+            blocked()||broken()||isOpen()||flag("protected")||!data["limited"].toArray().isEmpty()?"warning":"green");
+        badge->setObjectName("compatibilityState");
+        line->addWidget(badge,0,Qt::AlignVCenter);
+        if (flag("protected"))
+            panel->addWidget(text(t("Two startup crashes detected. Dolphin opens in native mode. Use Repair to test and enable the design again.",
+                "Deux plantages au démarrage. Dolphin s’ouvre en mode natif. Utilise Réparer pour tester et réactiver le design."),"warning",true));
+        QStringList limits;
+        for (const auto v:data["limited"].toArray()) {
+            if (v.toString()=="items") limits<<t("custom file sizes and hover effects","tailles de fichiers personnalisées et effets de survol");
+            if (v.toString()=="selection") limits<<t("selection toolbar","barre de sélection");
+            if (v.toString()=="preview") limits<<t("interactive previews","aperçus interactifs");
+            if (v.toString()=="search") limits<<t("filtered search","recherche filtrée");
+        }
+        if (!limits.isEmpty())
+            panel->addWidget(text(t("Unavailable with this Dolphin version — ","Indisponible avec cette version de Dolphin — ")+limits.join(", "),"notes",true));
+        const auto state=field("recovery");
+        QString note;
+        if (state=="tools") note=t("Local build tools are missing. Use a compatible release or install the development packages.",
+            "Outils de compilation manquants. Utilise une version compatible ou installe les paquets de développement.");
+        else if (state=="building") note=t("Rebuilding and testing privately…","Compilation et tests isolés en cours…");
+        else if (state=="waiting" || state=="open") note=t("Close Dolphin after transfers to finish the repair.",
+            "Ferme Dolphin après tes transferts pour terminer la réparation.");
+        else if (state=="failed") note=t("Local repair failed. Your previous files were kept.",
+            "La réparation locale a échoué. Les fichiers précédents sont conservés.");
+        if (!note.isEmpty()) panel->addWidget(text(note,"notes",true));
+        if (flag("canRebuild") && (field("code")=="build" || field("code")=="probe" || state=="failed"))
+            panel->addWidget(control(t("Rebuild and test","Recompiler et tester"),"normal","rebuild",[this]{
+                if (confirm(t("Local repair","Réparation locale"),
+                            t("Rebuild from the installed sources and apply only after all tests pass? No downloads.",
+                              "Recompiler les sources installées et appliquer après validation de tous les tests ? Aucun téléchargement."),
+                            t("Rebuild","Recompiler"))) act({"rebuild"});
+            },"tool"),0,Qt::AlignLeft);
+    }
+
     void maintenance()
     {
         header("Maintenance",t("Diagnostics and recovery","Diagnostic et récupération"),
@@ -993,9 +1095,10 @@ class Manager final : public QWidget {
             blocked()?t("Action required","Intervention nécessaire"):
             broken()?t("Modified or missing files","Fichiers modifiés ou absents"):
             isOpen()?t("Dolphin is running","Dolphin est ouvert"):
-            installed()?t("Design installed","Design installé"):t("Not installed","Non installé"),"pulse");
+            installed()?flag("protected")?t("Native mode","Mode natif"):t("Design installed","Design installé"):t("Not installed","Non installé"),"pulse");
         state->addWidget(control(t("Analyze","Analyser"),"primary","audit",[this]{run({"audit"});},"search"));
         if (!field("error").isEmpty()) panel->addWidget(text(field("error"),"warning",true));
+        compatibilityPanel();
         if (field("code")=="tools") {
             QString pkg=field("package");
             panel->addWidget(text(field("packageManager")+(pkg.isEmpty()?"":"  ·  "+pkg)+
@@ -1081,6 +1184,12 @@ class Manager final : public QWidget {
     void run(QStringList args)
     {
         if (running) return;
+        if (dirty() && QStringList{"uninstall","update","restore","recover","rollback","purge"}.contains(args.first())) {
+            if (!confirm(t("Discard changes?","Abandonner les modifications ?"),
+                    t("The pending customization will be discarded.","La personnalisation en attente sera abandonnée."),
+                    t("Continue","Continuer"))) return;
+            clearDraft();
+        }
         running=true;
         side->setDisabled(true);
         scroll->setDisabled(true);
@@ -1090,12 +1199,19 @@ class Manager final : public QWidget {
         job=args.first();
         toast.stop();
         status->setText(job=="releases"?t("Checking GitHub Releases…","Recherche sur GitHub Releases…"):
-                        job=="build"?t("Building and testing…","Compilation et tests…"):
+                        (job=="build" || job=="rebuild")?t("Building and testing…","Compilation et tests…"):
                         t("Checking…","Vérification en cours…"));
         meter->setRange(0,0);
         meter->show();
         status->show();
+        editorBar->setDisabled(true);
+        monitor.stop();
         process->start(python,QStringList{"-B",script}+args);
+        if (args.contains("--design-stdin")) {
+            const QJsonObject patch{{"revision",editedRevision},{"changes",changes}};
+            process->write(QJsonDocument(patch).toJson(QJsonDocument::Compact));
+            process->closeWriteChannel();
+        }
     }
     void readOutput(bool flush)
     {
@@ -1119,11 +1235,15 @@ class Manager final : public QWidget {
         running=false;
         side->setEnabled(true);
         scroll->setEnabled(true);
+        editorBar->setEnabled(true);
         const bool restored=meter->maximum()==100 && meter->value()==100;
         meter->hide();
         status->hide();
         const bool inspection=job=="diagnose"||job=="audit", online=job=="releases";
         QJsonDocument doc;
+        // An online check does not refresh the local process state. Resume
+        // watching after both successful and failed release checks.
+        if (online && isOpen()) monitor.start();
         if (inspection || online) doc=QJsonDocument::fromJson(log.toUtf8());
         if (code || ((inspection||online) && !doc.isObject())) {
             retry.clear();
@@ -1151,10 +1271,12 @@ class Manager final : public QWidget {
             const bool initial=data.isEmpty();
             const auto oldVersion=field("installed");
             data=doc.object();
+            if (isOpen()) monitor.start();
+            if (initial || oldVersion!=field("installed")) clearDraft();
             if (oldVersion!=field("installed") || scheduledCheck().value("checked").toInteger()>release.value("checked").toInteger())
                 release={};
-            if (initial || !selected) theme=keys.contains(field("theme"))?field("theme"):"graphite";
-            if (initial && (blocked()||broken()||removing)) page=3;
+            if (initial || !selected) theme=initialTheme();
+            if (initial && (blocked()||broken()||flag("protected")||removing)) page=3;
             showPage(page,initial);
             if (removing && installed() && !flag("pending")) {
                 removing=false;
@@ -1162,10 +1284,12 @@ class Manager final : public QWidget {
             }
             removing=false;
             if (job=="audit") {
-                const bool ok=!blocked() && !broken() && !isOpen();
+                const bool ok=!blocked() && !broken() && !isOpen() && !flag("protected") && data["limited"].toArray().isEmpty();
                 info(t("Diagnostic results","Résultats du diagnostic"),
                     field("desktop")+"  ·  "+field("session")+"\nDolphin "+field("dolphin")+"  ·  Qt "+qVersion()+
                     "\n\n"+(ok?t("Integrity and isolated startup checks passed.","Intégrité et démarrage isolé vérifiés."):
+                        flag("protected")?t("Protected mode. Use Repair.","Mode protégé. Utilise Réparer."):
+                        !data["limited"].toArray().isEmpty()?t("See Compatibility for details.","Consulte la rubrique Compatibilité."):
                         broken()?t("Files changed or missing. Use Repair.","Fichiers absents ou modifiés. Utilise Réparer."):field("error")));
             }
             if (!message.isEmpty() && !running) {
@@ -1184,8 +1308,9 @@ class Manager final : public QWidget {
             return;
         }
         if (job=="preferences") release={};
-        else selected=false;
-        if (QStringList{"install","restore","repair","enable","safe","rollback","update","uninstall","recover"}.contains(job)) {
+        if (QStringList{"theme","customize","install","restore","uninstall","rollback","recover"}.contains(job))
+            clearDraft();
+        if (QStringList{"install","restore","repair","rebuild","enable","safe","rollback","update","uninstall","recover"}.contains(job)) {
             release={};
             page=0;
         }
@@ -1218,7 +1343,16 @@ public:
         split->addWidget(side);
         scroll->setWidgetResizable(true);
         scroll->setFrameShape(QFrame::NoFrame);
-        split->addWidget(scroll,1);
+        auto *right=new QWidget;
+        auto *body=column(right,0,0);
+        body->addWidget(scroll,1);
+        editorBar->setObjectName("editorBar");
+        editorLine=line(10);
+        editorLine->setContentsMargins(22,11,22,11);
+        editorBar->setLayout(editorLine);
+        editorBar->hide();
+        body->addWidget(editorBar);
+        split->addWidget(right,1);
         outer->addLayout(split,1);
         meter->setTextVisible(false);
         outer->addWidget(status);
@@ -1229,6 +1363,22 @@ public:
         env.insert("DOLPHIN_DESIGN_TERMINAL","1");
         env.insert("DOLPHIN_MANAGER_PROGRESS","1");
         process->setProcessEnvironment(env);
+        // Only while the compatibility check is waiting for Dolphin. Keep
+        // disk integrity checks, network access and GUI work out of the poll.
+        probe->setProcessEnvironment(env);
+        monitor.setInterval(2000);
+        connect(&monitor,&QTimer::timeout,this,[this] {
+            if (running || !isOpen() || probe->state()!=QProcess::NotRunning ||
+                QApplication::activeModalWidget() || QApplication::activePopupWidget()) return;
+            probe->start(python,{"-B",script,"busy"});
+        });
+        connect(probe,&QProcess::finished,this,[this](int code,QProcess::ExitStatus exit) {
+            const auto response=probe->readAllStandardOutput().trimmed();
+            probe->readAllStandardError();
+            if (exit==QProcess::NormalExit && !code && response=="closed" && !running && isOpen() &&
+                !QApplication::activeModalWidget() && !QApplication::activePopupWidget())
+                run({"diagnose"});
+        });
         connect(process,&QProcess::readyReadStandardOutput,this,[this]{readOutput(false);});
         connect(process,&QProcess::readyReadStandardError,this,[this]{detail=(detail+QString::fromUtf8(process->readAllStandardError())).right(20000);});
         connect(process,&QProcess::finished,this,[this](int code,QProcess::ExitStatus exit){
@@ -1239,9 +1389,9 @@ public:
         });
         auto *help=new QShortcut(QKeySequence::HelpContents,this);
         connect(help,&QShortcut::activated,this,[this]{
-            info("Dolphin Design 2.11.0",t("Alt+1 to Alt+4 switch sections. Select a theme to preview it, then apply it. "
+            info("Dolphin Design 2.12.0",t("Alt+1 to Alt+4 switch sections. Alt+5 opens Customize. Select a theme to preview it, then apply it. "
                 "Choose an update mode in Preferences. Pin a backup to keep it outside automatic rotation.",
-                "Alt+1 à Alt+4 permettent de changer de section. Sélectionne un thème pour le prévisualiser puis applique-le. "
+                "Alt+1 à Alt+4 changent de section. Alt+5 ouvre Personnaliser. Sélectionne un thème pour le prévisualiser puis applique-le. "
                 "Choisis le mode de mise à jour dans Préférences. Épingle une copie pour la conserver sans limite de durée."));
         });
         resize(QSize(1110,665).boundedTo(screen()->availableGeometry().size()-QSize(48,85)));
@@ -1257,12 +1407,16 @@ public:
     }
     void closeEvent(QCloseEvent *e) override
     {
-        if (running) e->ignore();
-        else QWidget::closeEvent(e);
+        if (running || (dirty() && !confirm(t("Discard changes?","Abandonner les modifications ?"),
+                    t("Your edits have not been applied.","Les réglages en attente ne sont pas appliqués."),
+                    t("Discard","Abandonner")))) { e->ignore();return; }
+        monitor.stop();
+        QWidget::closeEvent(e);
     }
 };
 }
 
+#ifndef DOLPHIN_MANAGER_EDITOR_TEST
 int main(int argc, char **argv)
 {
     QApplication app(argc,argv);
@@ -1303,3 +1457,4 @@ int main(int argc, char **argv)
     manager.show();
     return app.exec();
 }
+#endif

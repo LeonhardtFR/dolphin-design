@@ -1,4 +1,6 @@
 #include <QListWidget>
+#include <QWidgetAction>
+#include <typeinfo>
 #include <QPixmapCache>
 // Test-only Qt startup callback. CMake does not install this target.
 // Keep all events inside the offscreen process and its disposable home.
@@ -26,6 +28,7 @@
 #include <QSet>
 #include <QScrollBar>
 #include <QSlider>
+#include <QShortcut>
 #include <QSpinBox>
 #include <QGraphicsWidget>
 #include <QTabBar>
@@ -335,9 +338,13 @@ void testDriveMotion(QMainWindow *window, QWidget *page, QLineEdit *filter, bool
     QApplication::sendEvent(surface, &leave);
     wait(175);
     move(systemRow.center());
-    const bool animated = enabled && tree->style()->styleHint(QStyle::SH_Widget_Animation_Duration, nullptr, tree) > 0;
-    require((hover->state() == QAbstractAnimation::Running) == animated, "tree respects motion preference");
-    require((glow->state() == QAbstractAnimation::Running) == animated, "linked card respects motion preference");
+    // Fusion and some proxy styles return different durations for a
+    // tree and a push button. Query the actual receiver of each effect.
+    const auto animated = [enabled](QWidget *target) {
+        return enabled && target->style()->styleHint(QStyle::SH_Widget_Animation_Duration, nullptr, target) > 0;
+    };
+    require((hover->state() == QAbstractAnimation::Running) == animated(tree), "tree respects motion preference");
+    require((glow->state() == QAbstractAnimation::Running) == animated(button), "linked card respects motion preference");
     wait(185);
     require(button == cardForSystem() && button->geometry() == bounds, "hover does not rebuild or move a card");
     auto color = [](QWidget *w, QPoint p) {
@@ -366,7 +373,7 @@ void testDriveMotion(QMainWindow *window, QWidget *page, QLineEdit *filter, bool
     const auto hp = heading->rect().center();
     QEnterEvent overHeading(hp, heading->mapTo(window, hp), heading->mapToGlobal(hp));
     QApplication::sendEvent(heading, &overHeading);
-    require((headingHover->state() == QAbstractAnimation::Running) == animated, "heading respects motion preference");
+    require((headingHover->state() == QAbstractAnimation::Running) == animated(heading), "heading respects motion preference");
     wait(180);
     require(color(heading, headingSample) != background, "heading highlights on entry");
     QApplication::sendEvent(heading, &leave);
@@ -469,12 +476,13 @@ void testIconSizes(QMainWindow *window)
         }
         return -1;
     };
-    until([&]{return rendered()==60;},"native automatic grid layout");
+    const int automatic = qEnvironmentVariableIsSet("DOLPHIN_QA_NATIVE_ITEMS") ? 48 : 60;
+    until([&]{return rendered()==automatic;},"native automatic grid layout");
     for (int step:{2,0,1,7,5,4,6,3,2,0}) {
         auto *dialog=openDesignSettings(window);
         part<QSlider>(dialog,"DesignGridIconSize")->setValue(step);
         dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
-        const int expected=step?16*step+16:60;
+        const int expected=step?16*step+16:automatic;
         until([&]{return rendered()==expected;},"saved icon size applied to visible cells");
     }
     finish();
@@ -497,7 +505,7 @@ void checkToolbarMenu(QMainWindow *window)
             require(!action->text().trimmed().isEmpty(), "visible panel and toolbar toggles are labelled");
 }
 
-void testExplorer11(QMainWindow *window, QTabWidget *pages, QToolBar *commands)
+void testOnyx(QMainWindow *window, QTabWidget *pages, QToolBar *commands)
 {
     // Locate the actual Documents tab. Pinning and restoring tabs may change its index.
     auto *computer = pages->currentWidget();
@@ -590,14 +598,14 @@ void testExplorer11(QMainWindow *window, QTabWidget *pages, QToolBar *commands)
     until([&] { return !window->isFullScreen() && chrome(true); }, "resize handles after fullscreen");
     selectTheme("DolphinExplorer11");
     until([&] { return commands->isVisible() && navigation->isAncestorOf(filter) && filter->isVisible(); },
-          "Explorer 11 moves the drive filter into navigation without changing tabs");
+          "Onyx moves the drive filter into navigation without changing tabs");
 
     const auto rect = [window](QWidget *widget) { return QRect(widget->mapTo(window, QPoint()), widget->size()); };
     const auto header = [&](QLineEdit *field) {
         wait(150); // allow QMainWindow to lay out all three toolbars after the switch
         require(tabs->isVisible() && navigation->isVisible() && commands->isVisible() &&
                 rect(tabs).bottom() < rect(navigation).top() && rect(navigation).bottom() < rect(commands).top(),
-                "Explorer 11 has three separate header rows");
+                "Onyx has three separate header rows");
         require(field->isVisible() && field->isEnabled() && rect(navigation).contains(rect(field)),
                 "search field stays in the navigation row");
         for (auto *button : {sort, appearance})
@@ -643,11 +651,11 @@ void testExplorer11(QMainWindow *window, QTabWidget *pages, QToolBar *commands)
 
     filter->setFocus();
     filter->insert("qastorage");
-    until([&] { return computerCards(page).size() == 3; }, "Explorer 11 filters the saved test drives");
+    until([&] { return computerCards(page).size() == 3; }, "Onyx filters the saved test drives");
     require(sort->menu()->actions().size() == 3, "Sort targets drives");
     sort->menu()->actions().at(2)->trigger();
     const QStringList reversed{"QAStorage Gamma", "QAStorage Beta", "QAStorage Alpha"};
-    until([&] { return computerCards(page).values() == reversed; }, "Explorer 11 sorts filtered drives");
+    until([&] { return computerCards(page).values() == reversed; }, "Onyx sorts filtered drives");
     appearance->menu()->aboutToShow();
     part<QToolButton>(appearance->menu(), "DolphinListMode")->click();
     until([&] {
@@ -666,7 +674,7 @@ void testExplorer11(QMainWindow *window, QTabWidget *pages, QToolBar *commands)
     sort->menu()->actions().first()->trigger();
 
     pages->setCurrentWidget(documents);
-    until([&] { return !page->isVisible() && search->isVisible() && !filter->isVisible(); }, "Explorer 11 Documents");
+    until([&] { return !page->isVisible() && search->isVisible() && !filter->isVisible(); }, "Onyx Documents");
     const auto folderHeader = header(search);
     const char *checks[] = {"stable tab row", "stable navigation row", "stable command row",
                             "stable search position", "stable Sort position", "stable View position"};
@@ -697,7 +705,7 @@ void testExplorer11(QMainWindow *window, QTabWidget *pages, QToolBar *commands)
     wait(200);
     for (auto *item : {create, sort, appearance})
         require(item->isVisible() && item->toolButtonStyle() == Qt::ToolButtonIconOnly &&
-                item->size() == create->size(), "all Explorer menu icons use one compact button size");
+                item->size() == create->size(), "all Onyx menu icons use one compact button size");
     window->resize(1120, 800);
     wait(250);
     pages->setCurrentWidget(computer);
@@ -987,10 +995,33 @@ void testDetailsSelection(QMainWindow *window, QTabWidget *pages)
         combo->setCurrentIndex(to);
         prefs->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
     };
+    if (qEnvironmentVariableIsSet("DOLPHIN_QA_NATIVE_ITEMS")) {
+        auto *prefs = openDesignSettings(window);
+        part<QListWidget>(prefs, "DesignPages")->setCurrentRow(0);
+        auto *combo = part<QComboBox>(prefs, "DesignFileSize");
+        require(combo->isVisible() && !combo->isEnabled() && !combo->toolTip().isEmpty(),
+                "native rendering explains unavailable size format");
+        prefs->reject();
+        until([&] { return sizeLabels().size() == 5; }, "native rows present");
+        for (const auto &size : sizeLabels())
+            require(size.isEmpty(), "locally bound role text is left to Dolphin");
+        // The rejected modal can still own keyboard focus. Exercise
+        // Dolphin's selection API directly. testMotion covers Ctrl+A.
+        const auto selectAll = reinterpret_cast<void (*)(void *)>(
+            dlsym(RTLD_DEFAULT, "_ZN11DolphinView9selectAllEv"));
+        require(selectAll, "native select all API");
+        selectAll(folder);
+        until([&] { return count(folder) == 5; }, "native details selection");
+        clear(folder);
+        require(count(folder) == 0, "native details clear selection");
+        setMode(folder, previous);
+        wait(180);
+        return;
+    }
     const QStringList automatic{"0 B", "1.03 KB", "1.5 MB"};
     until([&] { return sizeLabels().mid(2) == automatic; }, "automatic byte, KB and MB labels");
     changeUnits(0, 1);
-    until([&] { return sizeLabels().mid(2) == QStringList{"0 KB", "2 KB", "1465 KB"}; },
+    until([&] { return sizeLabels().mid(2) == QStringList{"0 KB", "2 KB", QLocale().toString(1465) + " KB"}; },
           "round up nonempty files to whole KB without reopening the folder");
     require(!sizeLabels().value(0).contains("KB") && !sizeLabels().value(1).contains("KB"),
             "folder counts keep their native format");
@@ -1116,6 +1147,149 @@ void checkSubmenuSpacing(QWidget *window)
     }
 }
 
+// Exercise the real plugin when present. Its label and parent are
+// implementation details, so inspect actions before and after the popup.
+class FolderPickerProbe final : public QObject {
+public:
+    bool offered=false;
+    static bool picker(QAction *entry) {
+        return qobject_cast<QWidgetAction *>(entry) &&
+            (entry->inherits("ButtonsWithSubMenuWidgetAction") ||
+             QByteArrayView(typeid(*entry).name()).endsWith("ButtonsWithSubMenuWidgetAction"));
+    }
+    bool eventFilter(QObject *watched, QEvent *event) override {
+        if (event->type()==QEvent::ActionAdded && watched->inherits("DolphinContextMenu"))
+            offered |= picker(static_cast<QActionEvent *>(event)->action());
+        return false;
+    }
+};
+
+void checkFolderMenus(QWidget *surface, QPoint folder)
+{
+    for (bool background : {false,true}) {
+        const auto point=background?surface->rect().bottomRight()-QPoint(23,23):folder;
+        gesture(surface,point,true);
+        wait(180);
+        FolderPickerProbe probe;
+        qApp->installEventFilter(&probe);
+        bool inspected=false;
+        QTimer::singleShot(190, surface, [&] {
+            auto *menu=qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            require(menu && menu->inherits("DolphinContextMenu"),"folder popup");
+            auto *more=part<QMenu>(menu,"DolphinContextMore");
+            require(!more->actions().isEmpty(),"KDE extensions retained");
+            bool customize=false, properties=false;
+            for (auto *action:menu->actions()) {
+                require(!FolderPickerProbe::picker(action),"no duplicate color row in compact menu");
+                customize |= action->objectName()=="DolphinContextCustomizeFolder";
+            }
+            for (auto *action:more->actions()) {
+                require(!FolderPickerProbe::picker(action),"no native color row in more options");
+                properties |= action->objectName()=="properties";
+            }
+            require(properties && customize!=background, "properties and selected-folder customization retained");
+            fprintf(stderr,"KDE folder picker offered=%d background=%d\n",probe.offered,background);
+            inspected=true;
+            menu->close();
+        });
+        QMouseEvent down(QEvent::MouseButtonPress,point,surface->mapToGlobal(point),
+                         Qt::RightButton,Qt::RightButton,Qt::NoModifier);
+        QApplication::sendEvent(surface,&down);
+        if (!inspected && !QApplication::activePopupWidget()) {
+            QContextMenuEvent right(QContextMenuEvent::Mouse,point,surface->mapToGlobal(point));
+            QApplication::sendEvent(surface,&right);
+        }
+        until([&]{return inspected && !QApplication::activePopupWidget();},"popup closed");
+        qApp->removeEventFilter(&probe);
+        QMouseEvent up(QEvent::MouseButtonRelease,point,surface->mapToGlobal(point),
+                       Qt::RightButton,Qt::NoButton,Qt::NoModifier);
+        QApplication::sendEvent(surface,&up);
+    }
+}
+
+void checkNavigation(QMainWindow *window, QTabWidget *pages, bool animated)
+{
+    const auto count=reinterpret_cast<int(*)(void *)>(dlsym(RTLD_DEFAULT,"_ZNK11DolphinView10itemsCountEv"));
+    const auto url=reinterpret_cast<QUrl(*)(void *)>(dlsym(RTLD_DEFAULT,"_ZNK11DolphinView3urlEv"));
+    QWidget *view=nullptr;
+    for (auto *w:pages->currentWidget()->findChildren<QWidget *>())
+        if (w->inherits("DolphinView") && w->isVisible()) view=w;
+    require(count && url && view,"navigation API");
+    auto *files=view->findChild<QGraphicsView *>();
+    require(files && files->isVisible(),"live viewport");
+    auto *surface=files->viewport();
+    auto *empty=part<QWidget>(window,"DolphinEmptyFolder");
+    auto *design=part<QToolButton>(window,"DolphinDesignButton");
+    const auto symbol=design->icon().pixmap(QSize(22,22)).toImage();
+    const bool light=window->palette().base().color().lightnessF()>.5;
+    int ink=0, opaque=0;
+    for (int y=0;y<symbol.height();++y) for (int x=0;x<symbol.width();++x) {
+        const auto pixel=symbol.pixelColor(x,y);
+        if (pixel.alpha()<180) continue;
+        ++opaque;
+        ink+=pixel.lightness();
+    }
+    require(opaque>0 && (light?ink<opaque*115:ink>opaque*155),"Design icon contrasts with current theme");
+    auto *transfer=part<QAbstractButton>(window,"DolphinTransferBadge");
+    auto *panel=part<QWidget>(window,"DolphinTransferPanel");
+    auto open=[&](const QString &folder) {
+        const auto target=QUrl::fromLocalFile(QDir::homePath()+"/"+folder);
+        for (auto *places:window->findChildren<KFilePlacesView *>()) {
+            auto *model=qobject_cast<KFilePlacesModel *>(places->model());
+            if (!model || !places->isVisible()) continue;
+            for (int i=0;i<model->rowCount();++i) {
+                const auto ix=model->index(i,0);
+                if (places->isRowHidden(i) || model->url(ix)!=target)continue;
+                const auto pt=places->visualRect(ix).center();
+                require(places->viewport()->rect().contains(pt),"visible place");
+                gesture(places->viewport(),pt,true);
+                until([&]{return url(view)==target;},"click opens requested folder");
+                return;
+            }
+        }
+        require(false,"place missing");
+    };
+    require(!panel->isVisible() && transfer->isVisible(),"startup shows only the pinned transfer badge");
+    open("Downloads");
+    until([&]{return count(view)==1200;},"loaded downloads");
+    wait(215);
+    require(!surface->graphicsEffect(),"no full viewport effect for thumbnail updates");
+    auto *veil=surface->findChild<QWidget *>("DolphinFolderTransition");
+    require((!animated && !veil) || (animated && veil && veil->isHidden() &&
+        veil->testAttribute(Qt::WA_TransparentForMouseEvents)),"transition follows KDE and never intercepts clicks");
+    open("Images");
+    until([&]{return empty->isVisible();},"empty folder detected asynchronously");
+    open("Documents");
+    until([&]{return count(view)==3 && !empty->isVisible();},"native document contents restored");
+    open("Images");
+    open("Downloads");
+    wait(270);
+    require(count(view)==1200 && !empty->isVisible() && !panel->isVisible() && transfer->isVisible(),
+            "fast navigation ignores stale probes and keeps only the badge");
+    const auto viewportSize=surface->size();
+    gesture(transfer,transfer->rect().center(),true);
+    until([&]{return panel->isVisible() && transfer->isVisible();},"open transfers from the footer");
+    wait(260);
+    require(panel->parentWidget()==window && surface->size()==viewportSize,
+            "opening transfer details takes no space from the file view");
+    open("Documents");
+    until([&]{return !panel->isVisible() && transfer->isVisible();},
+          "clicking a place closes only the popover and still navigates");
+}
+
+// Compare the actual rendered symbols, not theme names or button labels.
+static QColor quickActionInk(QToolButton *button, QIcon::Mode mode=QIcon::Normal)
+{
+    const auto image=button->icon().pixmap(QSize(20,20),1.,mode).toImage();
+    QColor ink;
+    for (int y=0;y<image.height();++y) for (int x=0;x<image.width();++x) {
+        const auto color=image.pixelColor(x,y);
+        if (!ink.isValid() || color.alpha()>ink.alpha()) ink=color;
+    }
+    require(ink.isValid() && ink.alpha()>235,"quick action has a crisp outline");
+    return ink;
+}
+
 void testMotion(QMainWindow *window, QTabWidget *pages)
 {
     require(pages->count() == 2, "isolated tabs");
@@ -1152,6 +1326,10 @@ void testMotion(QMainWindow *window, QTabWidget *pages)
         menu->aboutToShow();
         require(theme->isChecked(), *id ? id : "System palette");
         checkToolbarMenu(window);
+        if (qEnvironmentVariableIsSet("DOLPHIN_QA_NAVIGATION")) {
+            checkNavigation(window,pages,animated);
+            continue;
+        }
         if (details) {
             testDetailsSelection(window, pages);
             continue;
@@ -1181,13 +1359,19 @@ void testMotion(QMainWindow *window, QTabWidget *pages)
         require(cell, "visible file");
         const auto bounds = cell->sceneBoundingRect();
         const auto position = files->mapFromScene(bounds.center());
+        if (qEnvironmentVariableIsSet("DOLPHIN_QA_KDE_PICKER")) {
+            checkFolderMenus(surface,position);
+            continue;
+        }
         gesture(surface, position, false);
         wait(150);
-        auto *glow = part<QVariantAnimation>(cell, "DolphinCellMotion");
-        require(glow->currentValue().toPointF().x() > .99 && cell->sceneBoundingRect() == bounds, "stable file hover");
+        const bool local = qEnvironmentVariableIsSet("DOLPHIN_QA_NATIVE_ITEMS");
+        auto *glow = cell->findChild<QVariantAnimation *>("DolphinCellMotion");
+        require(local ? !glow : glow && glow->currentValue().toPointF().x() > .99, "file hover renderer");
+        require(cell->sceneBoundingRect() == bounds, "stable file hover");
         gesture(surface, surface->rect().bottomRight() - QPoint(30, 30), false);
         wait(150);
-        require(glow->currentValue().toPointF().x() < .01, "hover released");
+        require(local ? !cell->isUnderMouse() : glow->currentValue().toPointF().x() < .01, "hover released");
         // Going from one selected item to several is debounced by Dolphin.
         // The small toolbar must not wait for the full selection notification.
         key(files, Qt::Key_Home);
@@ -1198,7 +1382,7 @@ void testMotion(QMainWindow *window, QTabWidget *pages)
         require(batch->isVisible() && batch->isEnabled(), "toolbar responds to the live selection");
         wait(135);
         require(copy->isEnabled(), "folder batch actions");
-        require(!batch->graphicsEffect() && glow->currentValue().toPointF().y() > .99, "selection and controls settled");
+        require(!batch->graphicsEffect() && (local || glow->currentValue().toPointF().y() > .99), "selection and controls settled");
         checkBatchOverlay(batch, surface);
         auto *counter = batch->findChild<QLabel *>();
         require(counter && counter->text() == "3 selected", "full selection count");
@@ -1217,6 +1401,94 @@ void testMotion(QMainWindow *window, QTabWidget *pages)
         wait();
         require(QApplication::clipboard()->mimeData() && QApplication::clipboard()->mimeData()->urls().size() == 3,
                 "mouse copy through native action");
+        auto *trash=part<QToolButton>(batch,"DolphinBatchTrash");
+        const auto copyInk=quickActionInk(copy);
+        const auto removed=quickActionInk(trash);
+        require(copyInk.blue()>copyInk.red() && removed.red()>removed.blue(),"blue copy and red trash");
+        const auto confirmed=[&](QString title){
+            return counter->accessibleName()==title && batch->isVisible() && batch->width()==fullWidth;
+        };
+        until([&]{return confirmed("3 copied");},"native copy confirms without moving actions");
+        require(counter->palette().color(QPalette::WindowText)==copyInk,"copy confirmation matches button");
+        require(QMetaObject::invokeMethod(QApplication::clipboard(),"dataChanged",Qt::DirectConnection),
+                "repeat the Wayland clipboard notification");
+        wait(80);
+        require(confirmed("3 copied"),"a duplicate notification for the same clipboard keeps the confirmation");
+        files->setFocus();
+        key(files,Qt::Key_X,Qt::ControlModifier);
+        until([&]{return confirmed("3 cut");},"Ctrl+X confirms a cut");
+        const auto cutInk=counter->palette().color(QPalette::WindowText);
+        require(cutInk!=copyInk && QApplication::clipboard()->mimeData()->data("application/x-kde-cutselection")=="1",
+                "cut state matches native clipboard");
+        key(files,Qt::Key_C,Qt::ControlModifier);
+        until([&]{return confirmed("3 copied");},"Ctrl+C replaces cut state");
+        QApplication::clipboard()->setText("unrelated");
+        until([&]{return confirmed("3 selected");},"another clipboard payload clears feedback");
+        auto *notice=part<QWidget>(window,"DolphinClipboardNotice");
+        if (QLatin1String(id)=="DolphinExplorer11") {
+            auto *dialog=openDesignSettings(window);
+            part<QListWidget>(dialog,"DesignPages")->setCurrentRow(5);
+            auto *actionColors=part<QCheckBox>(dialog,"Design_quickActionColors");
+            auto *bubble=part<QCheckBox>(dialog,"Design_selectionBubble");
+            auto *feedback=part<QCheckBox>(dialog,"Design_clipboardFeedback");
+            actionColors->click();
+            until([&]{return quickActionInk(copy)!=copyInk && quickActionInk(trash)!=removed;},
+                  "quick actions switch to neutral without changing the icon pack");
+            require(quickActionInk(copy)==quickActionInk(trash),"neutral actions share the same ink");
+            bubble->click();
+            until([&]{return !batch->isVisible();},"live preview hides the selection bubble");
+            require(!feedback->isEnabled() && feedback->isChecked(),"hide bubble preserves the feedback preference");
+            bubble->click();
+            until([&]{return confirmed("3 selected");},"restoring the bubble keeps the selection");
+            feedback->click();
+            dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+            wait(250);
+            window->activateWindow();
+            files->setFocus();
+            until([&]{return files->hasFocus();},"return keyboard focus to the file view after settings");
+            key(files,Qt::Key_X,Qt::ControlModifier);
+            wait(240);
+            const auto *mime=QApplication::clipboard()->mimeData();
+            require(confirmed("3 selected"),"cut keeps selection count in counter-only mode");
+            require(mime && mime->urls().size()==3 && mime->data("application/x-kde-cutselection")=="1",
+                    "counter only leaves the real Cut action intact");
+            copy->click();
+            wait(240);
+            mime=QApplication::clipboard()->mimeData();
+            require(confirmed("3 selected") && mime && mime->urls().size()==3 &&
+                    mime->data("application/x-kde-cutselection")!="1","counter only leaves the real Copy action intact");
+            dialog=openDesignSettings(window);
+            part<QCheckBox>(dialog,"Design_quickActionColors")->click();
+            part<QCheckBox>(dialog,"Design_clipboardFeedback")->click();
+            dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+            until([&]{return quickActionInk(copy)==copyInk && confirmed("3 selected");},"restore colors and wait for a new copy");
+            window->activateWindow();
+            files->setFocus();
+            until([&]{return files->hasFocus();},"return keyboard focus to the file view after settings");
+            // Select exact URLs without depending on grid direction or column count.
+            auto *view=files->parentWidget();
+            while (view && !view->inherits("DolphinView")) view=view->parentWidget();
+            const auto reset=reinterpret_cast<void (*)(void *)>(dlsym(RTLD_DEFAULT,"_ZN11DolphinView14clearSelectionEv"));
+            const auto mark=reinterpret_cast<void (*)(void *,const QList<QUrl>&)>(dlsym(RTLD_DEFAULT,"_ZN11DolphinView18markUrlsAsSelectedERK5QListI4QUrlE"));
+            const auto apply=reinterpret_cast<void (*)(void *)>(dlsym(RTLD_DEFAULT,"_ZN11DolphinView15updateViewStateEv"));
+            require(view && reset && mark && apply,"native selection controls");
+            const auto pair=[&](QString suffix) {
+                const auto doc=[](QString name){return QUrl::fromLocalFile(QDir::homePath()+"/Documents/Demo "+name+".txt");};
+                reset(view);
+                mark(view,{doc("B"),doc(suffix)});
+                apply(view);
+            };
+            pair("A");
+            until([&]{return counter->accessibleName()=="2 selected";},"select first pair");
+            key(files,Qt::Key_C,Qt::ControlModifier);
+            until([&]{return counter->accessibleName()=="2 copied";},"first pair copied");
+            pair("C");
+            until([&]{return counter->accessibleName()=="2 selected";},"new selection has its own count");
+            until([&]{return notice->isVisible() && notice->accessibleName()=="2 copied" &&
+                             !notice->geometry().intersects(batch->geometry());},"clipboard stays separate from a new selection");
+            key(files,Qt::Key_A,Qt::ControlModifier);
+            until([&]{return confirmed("3 selected");},"restore full selection");
+        }
         gesture(clear, clear->rect().center(), true);
         until([&] { return !batch->isVisible(); }, "mouse clears native folder selection");
         files->setFocus();
@@ -1243,7 +1515,7 @@ void testMotion(QMainWindow *window, QTabWidget *pages)
         // Confirm that both halves of a mouse click reach the quick action.
         QApplication::clipboard()->clear();
         bool copied = false;
-        QTimer::singleShot(190, surface, [&copied] {
+        QTimer::singleShot(190, surface, [&copied,copyInk,removed,cutInk] {
             auto *popup = qobject_cast<QMenu *>(QApplication::activePopupWidget());
             require(popup && popup->inherits("DolphinContextMenu"), "native file popup");
             auto *full = part<QMenu>(popup, "DolphinContextMore");
@@ -1253,6 +1525,15 @@ void testMotion(QMainWindow *window, QTabWidget *pages)
                     "five quick actions");
             auto *control = part<QToolButton>(row, "DolphinContextCopy");
             require(control->isEnabled(), "copy enabled");
+            auto *paste=part<QToolButton>(row,"DolphinContextPaste");
+            require(quickActionInk(control)==copyInk &&
+                    quickActionInk(part<QToolButton>(row,"DolphinContextCut"))==cutInk &&
+                    quickActionInk(part<QToolButton>(row,"DolphinContextTrash"))==removed,
+                    "menu, multi-selection and confirmation colors agree");
+            QSet<QRgb> colors;
+            for (auto *button:row->findChildren<QToolButton*>()) colors.insert(quickActionInk(button).rgb());
+            require(colors.size()==5 && quickActionInk(paste,QIcon::Disabled).hslSaturation()<60,
+                    "five distinct Fluent colors and neutral disabled action");
             menuKeys(popup);
             gesture(control, control->rect().center(), true);
             copied = true;
@@ -1267,12 +1548,19 @@ void testMotion(QMainWindow *window, QTabWidget *pages)
         }
         until([&] { return copied && !QApplication::activePopupWidget() && QApplication::clipboard()->mimeData() &&
             QApplication::clipboard()->mimeData()->urls().size() == 1; }, "quick action copies one file and closes");
+        const auto copiedUrls=QApplication::clipboard()->mimeData()->urls();
+        const auto copiedName=copiedUrls.first().fileName();
+        until([&]{return !batch->isVisible() && notice->isVisible() && notice->accessibleName().contains("Copied")
+                         && notice->accessibleName().endsWith(copiedName);},"one copied file is identified by name");
         QMouseEvent release(QEvent::MouseButtonRelease, position, surface->mapToGlobal(position),
                             Qt::RightButton, Qt::NoButton, Qt::NoModifier);
         QApplication::sendEvent(surface, &release);
         window->activateWindow();
         files->setFocus();
         wait(60);
+        key(files,Qt::Key_X,Qt::ControlModifier);
+        until([&]{return notice->isVisible() && notice->accessibleName().contains("Cut")
+                         && notice->accessibleName().endsWith(copiedName);},"cut updates the single-file notice");
         key(files, Qt::Key_Space);
         wait(25);
         auto *quick = part<QDialog>(window, "DolphinQuickLook");
@@ -1313,13 +1601,46 @@ void testMotion(QMainWindow *window, QTabWidget *pages)
         pages->setCurrentIndex(1 - docs);
         wait(300);
         require(pc->isVisible() && tabs->currentIndex() == 1 - docs, "This PC active");
+        require(notice->isVisible() && notice->accessibleName().endsWith(copiedName),"notice survives navigation to This PC");
+        part<QToolButton>(notice,"DolphinClipboardDismiss")->click();
+        until([&]{return !notice->isVisible();},"dismiss clipboard notice");
+        const auto *payload=QApplication::clipboard()->mimeData();
+        require(payload && payload->urls()==copiedUrls && payload->data("application/x-kde-cutselection")=="1",
+                "dismissing the notice still allows paste");
+        QApplication::clipboard()->clear();
         require(part<QVariantAnimation>(tabs, "DolphinTabActivation")->state() != QAbstractAnimation::Running,
                 "tab activation settled");
         pages->setCurrentIndex(docs);
         wait(260);
     }
-    if (sidebar || details)
+    if (sidebar || details || qEnvironmentVariableIsSet("DOLPHIN_QA_KDE_PICKER") || qEnvironmentVariableIsSet("DOLPHIN_QA_NAVIGATION"))
         return finish();
+    // A window shortcut may still be bound when Dolphin re-enables Paste.
+    // The test runs in a disposable HOME and never uses an external clipboard.
+    {
+        QShortcut duplicate(QKeySequence("Ctrl+V"),window);
+        QLineEdit editor(window);
+        editor.show();
+        editor.setFocus();
+        QApplication::clipboard()->setText("test");
+        key(&editor,Qt::Key_V,Qt::ControlModifier);
+        require(editor.text()=="test","text editors keep their own paste");
+        editor.hide();
+        auto *files=pages->currentWidget()->findChild<QGraphicsView *>();
+        require(files && files->isVisible(),"active file view for paste");
+        files->setFocus();
+        const auto home=QDir::homePath();
+        QFile sample(home+"/Paste sample.txt");
+        require(sample.open(QIODevice::WriteOnly|QIODevice::NewOnly) && sample.write("sample")==6,"temporary paste source");
+        sample.close();
+        auto *mime=new QMimeData;
+        mime->setUrls({QUrl::fromLocalFile(sample.fileName())});
+        QApplication::clipboard()->setMimeData(mime);
+        wait(180);
+        key(files,Qt::Key_V,Qt::ControlModifier);
+        until([&]{return QFile::exists(home+"/Documents/Paste sample.txt");},"Ctrl+V reaches native Paste with duplicate shortcut");
+        QApplication::clipboard()->clear();
+    }
     const QList<int> durations{104, 160, 232, 480};
     for (int i = 0; i < durations.size(); ++i) {
         auto *prefs = openDesignSettings(window);
@@ -1342,12 +1663,14 @@ void testMotion(QMainWindow *window, QTabWidget *pages)
     }
     wait(550);
     require(!QApplication::activeModalWidget(), "motion preferences have been dismissed");
+    testTabArrival(window, pages, animated);
     testTabPointer(window, pages);
     testTabWorkspaces(window, pages);
     finish();
 }
 
 #include "drive-panel.h"
+#include "compatibility.h"
 
 void run()
 {
@@ -1363,6 +1686,8 @@ void run()
             pages = tabs;
     if (pages && qEnvironmentVariable("DOLPHIN_QA_WINDOW") == "icons")
         return testIconSizes(window);
+    if (pages && qEnvironmentVariable("DOLPHIN_QA_WINDOW") == "compatibility")
+        return testCompatibility(window, pages);
     if (pages && qEnvironmentVariable("DOLPHIN_QA_WINDOW") == "drive-panel")
         return testDrivePanel(window, pages);
     if (pages && qEnvironmentVariable("DOLPHIN_QA_WINDOW") == "trash") {
@@ -1483,6 +1808,25 @@ void run()
     auto *resetIcons = part<QPushButton>(prefs,"DesignResetIcons");
     require(fluent->isChecked() && !minimal->isChecked() && !classic->isChecked() &&
             folderPreviews->isChecked() && gridSize->value()==0, "Fluent, folder previews and native zoom by default");
+    auto *actionColors=part<QCheckBox>(prefs,"Design_quickActionColors");
+    auto *bubble=part<QCheckBox>(prefs,"Design_selectionBubble");
+    auto *feedback=part<QCheckBox>(prefs,"Design_clipboardFeedback");
+    auto *removal=part<QCheckBox>(prefs,"Design_removalFeedback");
+    require(actionColors->isChecked() && bubble->isChecked() && feedback->isChecked() && removal->isChecked(),"selection defaults");
+    query->setText(feedback->accessibleName());
+    require(!query->text().isEmpty() && designHits->count()>0,"searchable clipboard feedback");
+    query->returnPressed();
+    require(pagesBar->currentRow()==5 && feedback->isVisible(),"search opens selection settings");
+    removal->click();
+    feedback->click();
+    actionColors->click();
+    bubble->click();
+    require(!feedback->isEnabled() && !feedback->isChecked() && !removal->isEnabled() && !removal->isChecked(),
+            "hidden bubble keeps feedback off");
+    part<QPushButton>(prefs,"DesignUndo")->click();
+    require(bubble->isChecked() && feedback->isEnabled() && !feedback->isChecked(),"undo restores counter only");
+    part<QPushButton>(prefs,"DesignRedo")->click();
+    require(!bubble->isChecked(),"redo hides bubble");
     query->setText(gridSize->accessibleName());
     require(!query->text().isEmpty() && designHits->count()>0, "searchable grid size");
     query->returnPressed();
@@ -1597,18 +1941,29 @@ void run()
 
     pagesBar->setCurrentRow(3);
     auto *position = part<QComboBox>(prefs,"DesignTransferPosition");
+    auto *transparency = part<QSlider>(prefs,"DesignTransferTransparency");
+    require(transparency->minimum()==0 && transparency->maximum()==12 && transparency->value()==5, "light transfer panel transparency by default");
     auto *graph = part<QCheckBox>(prefs,"Design_transferGraph");
+    auto *pinnedPanel = part<QCheckBox>(prefs,"Design_transferPinned");
+    auto *autoFold = part<QCheckBox>(prefs,"Design_transferAutoFold");
+    require(pinnedPanel->isChecked() && !autoFold->isChecked(),"new and old profiles pin the transfer indicator");
     require(position->count()==3 && position->currentIndex()==0 && graph->isChecked() && graph->isEnabled(),
             "transfer indicator defaults to status bar with graph");
     position->setCurrentIndex(2);
-    require(!graph->isEnabled() && graph->isChecked(),"hide transfer indicator without losing graph preference");
+    require(!transparency->isEnabled(),"transparency follows hidden indicator");
+    require(!pinnedPanel->isEnabled() && !autoFold->isEnabled() && !graph->isEnabled() && graph->isChecked(),"hide transfer indicator without losing graph preference");
     position->setCurrentIndex(1);
-    require(graph->isEnabled(),"top indicator can show speed graph");
+    require(graph->isEnabled() && transparency->isEnabled(),"top indicator can show speed graph and transparency");
+    transparency->setValue(0);
     graph->click();
+    pinnedPanel->click();
+    autoFold->click();
     part<QPushButton>(prefs,"DesignRestoreBar")->click();
-    require(position->currentIndex()==0 && graph->isChecked(),"restore toolbar resets transfer options");
+    require(transparency->value()==5, "restore default transparency");
+    require(position->currentIndex()==0 && graph->isChecked() && pinnedPanel->isChecked() && !autoFold->isChecked(),"restore toolbar resets transfer options");
     part<QPushButton>(prefs,"DesignUndo")->click();
-    require(position->currentIndex()==1 && !graph->isChecked(),"undo transfer options reset");
+    require(transparency->value()==0, "undo restores opaque background");
+    require(position->currentIndex()==1 && !graph->isChecked() && !pinnedPanel->isChecked() && autoFold->isChecked(),"undo transfer options reset");
     pagesBar->setCurrentRow(1);
 
     auto *tools = part<QListWidget>(prefs,"DesignTools");
@@ -1732,7 +2087,8 @@ void run()
     auto *animations = part<QCheckBox>(prefs, "Design_animations");
     require(animations->isVisible() && !computerChoice->isVisible(), "features have their own settings page");
     const auto switches = prefs->findChildren<QCheckBox *>();
-    require(switches.size()==29, "all settings switches are present");
+    require(!actionColors->isEnabled(),"color switch requires Fluent");
+    require(switches.size()==35, "all settings switches are present");
     for (int row : {0,1,2,3,4,5,7}) {
         pagesBar->setCurrentRow(row);
         for (auto *feature : switches)
@@ -1763,8 +2119,14 @@ void run()
     require(part<QRadioButton>(reopened,"DesignIcon_minimal")->isChecked() &&
             part<QSlider>(reopened,"DesignGridIconSize")->value()==5 &&
             !part<QCheckBox>(reopened,"Design_folderPreviews")->isChecked(),"icon settings persist");
+    for (const auto key : {"quickActionColors","selectionBubble","clipboardFeedback","removalFeedback"}) {
+        const auto id=QByteArray("Design_")+key;
+        require(json.value(key)==QJsonValue(false) && !part<QCheckBox>(reopened,id.constData())->isChecked(),
+                "selection options survive reopening");
+    }
     auto *choice = part<QRadioButton>(reopened, "DesignStart_folder");
     require(choice->isChecked() && choice->toolTip() == documents, "custom startup folder survives reopening settings");
+    require(part<QSlider>(reopened,"DesignTransferTransparency")->value()==0, "opaque panel persists");
     require(part<QComboBox>(reopened,"DesignTransferPosition")->currentIndex()==1 &&
             !part<QCheckBox>(reopened,"Design_transferGraph")->isChecked(), "transfer position and graph persist");
     auto *profileTabs = part<QListWidget>(reopened, "DesignPages");
@@ -1789,10 +2151,15 @@ void run()
     require(shared.value("density") == "compact" && !shared.contains("startupLocation"),
             "shareable preset excludes startup folder");
     require(shared.take("fileSizeFormat") == "kilobytes", "file size preference in shared profile");
+    require(shared.take("transferPinned")==QJsonValue(false) && shared.take("transferAutoFold")==QJsonValue(true),
+            "pin and auto-fold saved in profile");
+    require(shared.take("transferTransparency").toInt(-1)==0, "transfer transparency in profile");
     require(shared.take("transferPosition")=="top" && shared.take("transferGraph")==QJsonValue(false),
             "transfer options in shared profile");
     require(shared.take("iconStyle")=="minimal" && shared.take("gridIconSize").toInt()==96 &&
             shared.take("folderPreviews")==QJsonValue(false), "icon options in shared profile");
+    for (const auto key : {"quickActionColors","selectionBubble","clipboardFeedback","removalFeedback"})
+        require(shared.take(key)==QJsonValue(false),"selection options in shared profile");
     shared["startupLocation"] = "home";
     shared["density"] = "comfortable";
     require(preset.open(QIODevice::WriteOnly), "prepare external preset");
@@ -1805,7 +2172,10 @@ void run()
     require(profileTabs->currentRow() == 0, "import returns to general settings");
     require(part<QComboBox>(reopened, "DesignFileSize")->currentIndex() == 0,
             "older profile without file size preference defaults to automatic");
-    require(part<QComboBox>(reopened,"DesignTransferPosition")->currentIndex()==0 &&
+    require(part<QSlider>(reopened,"DesignTransferTransparency")->value()==5, "old profiles default to light transparency");
+    require(part<QCheckBox>(reopened,"Design_transferPinned")->isChecked() &&
+            !part<QCheckBox>(reopened,"Design_transferAutoFold")->isChecked() &&
+            part<QComboBox>(reopened,"DesignTransferPosition")->currentIndex()==0 &&
             part<QCheckBox>(reopened,"Design_transferGraph")->isChecked(), "older presets use transfer defaults");
     const auto defaultIcons = [reopened] {
         return part<QRadioButton>(reopened,"DesignIcon_fluent")->isChecked() &&
@@ -1813,6 +2183,9 @@ void run()
             part<QCheckBox>(reopened,"Design_folderPreviews")->isChecked();
     };
     require(defaultIcons(),"older presets use Fluent and respect Dolphin zoom");
+    for (const auto key : {"Design_quickActionColors","Design_selectionBubble","Design_clipboardFeedback","Design_removalFeedback"})
+        require(part<QCheckBox>(reopened,key)->isChecked() && part<QCheckBox>(reopened,key)->isEnabled(),
+                "older presets enable selection options");
     part<QRadioButton>(reopened,"DesignIcon_classic")->click();
     part<QSlider>(reopened,"DesignGridIconSize")->setValue(2);
     part<QCheckBox>(reopened,"Design_folderPreviews")->click();
@@ -1953,6 +2326,11 @@ void run()
     require(results->hasFocus(), "results retain focus after native search debounce");
     require(rows->selectedIndexes().size() == 4 && count(view) == 4, "Ctrl+A mirrors visible URLs");
     auto *batch = part<QWidget>(window, "DolphinBatchBar");
+    require(!batch->isVisible(),"hidden selection bubble also stays hidden in search");
+    auto *selectionDialog=openDesignSettings(window);
+    part<QCheckBox>(selectionDialog,"Design_selectionBubble")->click();
+    part<QCheckBox>(selectionDialog,"Design_clipboardFeedback")->click();
+    selectionDialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
     until([&] { return batch->isVisible(); }, "show multi-selection controls in search");
     require(!batch->graphicsEffect(), "no transition when animations disabled");
     checkBatchOverlay(batch, results->viewport());
@@ -1960,6 +2338,8 @@ void run()
     wait();
     require(QApplication::clipboard()->mimeData() && QApplication::clipboard()->mimeData()->urls().size() == 4,
             "batch bar uses the native clipboard");
+    until([&]{return batch->findChild<QLabel *>()->accessibleName()=="4 copied";},
+          "search result clipboard feedback");
     part<QToolButton>(batch, "DolphinBatchClear")->click();
     until([&] { return !batch->isVisible() && count(view) == 0 && !rows->hasSelection(); }, "clear both selections");
     results->setFocus();
@@ -2049,7 +2429,7 @@ void run()
             return matches == 1 && available;
         }, "mounted USB device listed once as removable");
     }
-    testExplorer11(window, pages, toolbar);
+    testOnyx(window, pages, toolbar);
     pages->setCurrentIndex(1);
     wait(300);
     require(!part<QWidget>(window, "DolphinComputerView")->isVisible(), "leave This PC");
@@ -2060,7 +2440,7 @@ void run()
     for (auto *button : toolbar->findChildren<QToolButton *>("DolphinClipboard")) {
         const auto id = button->defaultAction()->objectName();
         if (id == "renamefile" || id == "movetotrash")
-            require(!button->isVisible(), "Graphite hides Explorer-only edit buttons");
+            require(!button->isVisible(), "Graphite hides Onyx-only edit buttons");
     }
     require(paste->isEnabled(), "Paste restored in normal folder");
     finish();

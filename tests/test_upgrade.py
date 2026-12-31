@@ -62,6 +62,10 @@ elif probe:
     if mode == "replaced":
         (root / "libQt6Core.so.6").write_text("package update in progress")
     print("DOLPHIN_DESIGN_OK")
+    if mode == "limited":
+        print("DOLPHIN_DESIGN_LIMIT=preview")
+elif os.getenv("TEST_DIE") and os.getenv("TEST_MODULES"):
+    sys.exit(127)
 """
 
 FAKE_LDD = r"""
@@ -148,6 +152,23 @@ class UpgradeTests(unittest.TestCase):
         for name, value in self.profile.items():
             self.assertEqual((self.config / name).read_text(), value)
         return [event["event"] for event in events]
+
+    def test_crashes_do_not_replay_arguments_and_next_launch_is_native(self):
+        for _ in range(2):
+            self.trace.write_text("")
+            child = subprocess.run([sys.executable, "-I", "-B", "-c", DRIVER, *self.args],
+                                   env=self.env | {"TEST_DIE": "1"}, cwd=self.root, timeout=20)
+            self.assertEqual(child.returncode, 127)
+            self.assertEqual(sum(json.loads(line)["event"] == "launch"
+                                 for line in self.trace.read_text().splitlines()), 1)
+        self.assertEqual(self.launch(native=True), ["launch"])
+        saved = self.root / ".local/state/dolphin-design/startup.json"
+        self.assertNotIn("smb:", saved.read_text())
+        self.binary.write_text(self.binary.read_text() + "\n# new package")
+        self.assertEqual(self.launch(), ["version", "probe", "launch"])
+
+    def test_optional_feature_does_not_disable_entire_layout(self):
+        self.assertEqual(self.launch(TEST_PROBE="limited"), ["version", "probe", "launch"])
 
     def test_default_and_manager_open_this_pc(self):
         for args in ([], ["--new-window"]):

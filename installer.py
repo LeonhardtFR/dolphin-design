@@ -16,14 +16,15 @@ import tempfile
 
 sys.dont_write_bytecode = True
 from resources.module import runtime
-from resources import preflight, library, releases, schedule
+from resources import compatibility, appearance, preflight, library, releases, schedule
 from resources.library import t
 
 app = sys.modules[__name__]
 
-VERSION = "2.11.0"
-THEMES = {"graphite": "DolphinGraphiteV3", "slate": "DolphinArdoise",
-          "porcelain": "DolphinPorcelaine", "explorer": "DolphinExplorer11"}
+VERSION = "2.12.0"
+# Public theme keys are separate from the persistent KDE scheme and backup keys.
+THEMES = {"onyx": "DolphinExplorer11", "graphite": "DolphinGraphiteV3",
+          "slate": "DolphinArdoise", "porcelain": "DolphinPorcelaine"}
 
 ROOT = Path(__file__).resolve().parent
 PAYLOAD = ROOT / "resources"
@@ -177,6 +178,10 @@ def mode_targets():
     return {name: TARGETS[name] for name in ("config", "safe_mode")}
 
 
+def appearance_targets():
+    return dict(mode_targets(), design=library.locations(app)["design"])
+
+
 def managed_targets(restoring=False):
     return dict(library.locations(app) if restoring else TARGETS, **schedule.targets(app))
 
@@ -196,7 +201,7 @@ def recover():
             raise RuntimeError(incomplete)
         if previous.get("destinations") not in (
                 {key: str(path) for key, path in targets.items()}
-                for targets in (TARGETS, V21_TARGETS, V1_TARGETS, LEGACY_TARGETS, mode_targets(), library.locations(app),
+                for targets in (TARGETS, V21_TARGETS, V1_TARGETS, LEGACY_TARGETS, mode_targets(), appearance_targets(), library.locations(app),
                                 schedule.targets(app), managed_targets(), managed_targets(True))):
             raise RuntimeError(tr("The same KDE profile is required to recover a previous transaction."))
         # Older journals only contain destinations and the original view.
@@ -386,7 +391,7 @@ def validate_runtime(report=None):
     if not manifest.is_file():
         raise preflight.Blocked("build", "Build the modules with ./build.sh first.",
                                 "Compile les modules avec ./build.sh avant de continuer.")
-    paths = preflight.modules(binary, PAYLOAD / "module", read_json(manifest), report["dolphin"])
+    paths = preflight.modules(binary, PAYLOAD / "module", read_json(manifest), report["dolphin"], report=report)
     report["stage"] = "ready"
     return binary, paths
 
@@ -417,6 +422,7 @@ def diagnose():
             elif not report["build"]:
                 report["error"] += "\n" + tr("Open the source kit to build locally.")
     report.update(preflight.platform_details())
+    report.update(appearance.describe(app))
     report.update(preferences=library.settings(app), backups=library.listing(app),
                   theme="", damaged=[], active=False, origin=ROOT == KIT.resolve())
     report["scheduledCheck"] = schedule.summary(app, report["preferences"], report["installed"])
@@ -429,6 +435,7 @@ def diagnose():
                                  and signature(TARGETS[key]) != record["fichiers"][key]]
         except runtime.ERRORS as e:
             report.update(error=str(e), code="profile")
+    compatibility.describe(app, report)
     return report
 
 
@@ -579,10 +586,15 @@ def register_controls():
             stage = Path(folder)
             copy(ROOT / "installer.py", stage / "installer.py")
             copy(PAYLOAD, stage / "resources")
-            gallery = ROOT / "docs/2.4.4"
-            if gallery.is_dir():
-                (stage / "docs").mkdir()
-                copy(gallery, stage / "docs/2.4.4")
+            compatibility.retain(app, stage)
+            # Install only the eight localized theme images, not the entire documentation.
+            gallery = Path("docs") / VERSION
+            for key in THEMES:
+                for lang in ("fr", "en"):
+                    image = gallery / f"{key}-{lang}.png"
+                    if (ROOT / image).is_file() and not (ROOT / image).is_symlink():
+                        (stage / gallery).mkdir(parents=True, exist_ok=True)
+                        copy(ROOT / image, stage / image)
             replace(KIT, stage)
 
     script = desktop_argument(KIT / "installer.py")
@@ -641,7 +653,7 @@ def snapshot(reason, label="", pinned=False):
         raise RuntimeError(t("Install the design first.", "Installe d’abord le design."))
 
 
-def install(theme=None, restore_id=None, repair=False, options=None):
+def install(theme=None, restore_id=None, repair=False, options=None, design=None):
     scheduled = options and options.scheduled_from
     if scheduled:
         schedule.permit(app, scheduled, options.channel)
@@ -676,7 +688,7 @@ def install(theme=None, restore_id=None, repair=False, options=None):
     step(52, "Preparing the transaction", "Préparation de la transaction")
     if scheduled:
         schedule.permit(app, scheduled, options.channel)
-    with transaction(managed_targets(bool(restored))), tempfile.TemporaryDirectory(prefix="installation-", dir=STATE) as temp:
+    with transaction(managed_targets(bool(restored or design))), tempfile.TemporaryDirectory(prefix="installation-", dir=STATE) as temp:
         stage = Path(temp)
         saved = stage / "installation"
         if upgrading:
@@ -726,6 +738,8 @@ def install(theme=None, restore_id=None, repair=False, options=None):
         if "application" not in changed:
             set_desktop_launcher()
         register_controls()
+        previous["repairKit"] = compatibility.fingerprint(app, KIT)
+        previous["repairInstaller"] = runtime.digest(KIT / "installer.py")
         for name in MANAGED_FILES:
             if name != "application" or name not in changed:
                 previous["fichiers"][name] = signature(TARGETS[name])
@@ -737,6 +751,10 @@ def install(theme=None, restore_id=None, repair=False, options=None):
             library.restore_preferences(app, folder, restored)
             schedule.disable(app)
         elif not repair:
+            if design:
+                appearance.apply(app, design)
+            if upgrading and theme:
+                library.set_palette(app, theme)
             values = library.settings(app)
             if options and not scheduled:
                 for key in ("channel", "updates", "frequency"):
@@ -746,6 +764,10 @@ def install(theme=None, restore_id=None, repair=False, options=None):
         step(86, "Testing the installed design", "Test du design installé")
         paths = verify_installed(binary)
     runtime.remember(binary, TARGETS["module"], paths)
+    try:
+        runtime.update_health(runtime.generation(binary, TARGETS["module"]), reset=True)
+    except runtime.ERRORS:
+        pass  # The verified installation is already committed.
     if restored:
         return tr("Version %1 restored. Reopen Dolphin.").replace("%1", restored["version"]) + backup_notice(archive)
     if SAFE_MODE.exists():
@@ -868,7 +890,7 @@ def audit():
         try:
             verify_installed(runtime.executable())
         except runtime.ERRORS as e:
-            result.update(error=str(e), code="probe")
+            result.update(error=str(e), code="probe", active=False)
     return result
 
 
@@ -876,9 +898,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", nargs="?", default="gui",
                         choices=("gui", "remove-gui", "diagnose", "build", "install", "uninstall",
-                                 "check", "safe", "enable", "rollback", "recover", "audit", "repair",
+                                 "check", "safe", "enable", "rollback", "recover", "audit", "repair", "rebuild", "auto-repair",
                                  "preferences", "backup", "pin", "unpin", "delete", "restore", "theme",
-                                 "watch", "scheduled", "releases", "update", "purge", "close-dolphin", "verify-backup"))
+                                 "watch", "scheduled", "releases", "update", "purge", "close-dolphin", "verify-backup",
+                                 "customize", "busy"))
     parser.add_argument("--id")
     parser.add_argument("--name", default="")
     parser.add_argument("--pinned", action="store_true")
@@ -890,19 +913,31 @@ def main():
     parser.add_argument("--follow", choices=("yes", "no"))
     parser.add_argument("--reduced", choices=("yes", "no"))
     parser.add_argument("--confirm")
-    parser.add_argument("--theme", choices=THEMES)
+    parser.add_argument("--repair-record", help=argparse.SUPPRESS)
+    parser.add_argument("--theme", type=library.theme_key, choices=THEMES)
+    parser.add_argument("--design-stdin", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     action = args.action
     if args.scheduled_from and (action != "install" or not args.channel or args.updates or args.frequency or args.theme):
         parser.error("invalid scheduled installation")
     if (args.updates or args.frequency) and action not in ("preferences", "install"):
         parser.error("--updates and --frequency require install or preferences")
-    if args.theme and action not in ("theme", "install"):
-        parser.error("--theme requires install or theme")
+    if args.theme and action not in ("theme", "install", "customize"):
+        parser.error("--theme requires install, customize or theme")
+    if args.design_stdin and (args.scheduled_from or action not in ("install", "customize")):
+        parser.error("invalid design request")
+    if action == "customize" and not args.design_stdin:
+        parser.error("customize requires --design-stdin")
     if os.geteuid() == 0:
         notify(tr("Run the installer as your regular user, without sudo."), error=True)
         return 1
     try:
+        if action in ("rebuild", "auto-repair"):
+            compatibility.rebuild(app, action == "auto-repair")
+            return 0
+        if action == "busy":
+            print("open" if preflight.active_dolphin(CONFIG) else "closed")
+            return 0
         if action in ("watch", "scheduled"):
             os.environ["DOLPHIN_DESIGN_TERMINAL"] = "1"
             if action == "watch":
@@ -934,7 +969,8 @@ def main():
             return 0
         # Reject unsupported sessions before creating any state. Recovery, safe mode
         # and removal remain accessible if a KDE upgrade breaks the environment.
-        if action in ("install", "enable", "rollback", "restore", "repair", "theme"):
+        design = appearance.request(sys.stdin.buffer) if args.design_stdin else None
+        if action in ("install", "enable", "rollback", "restore", "repair", "theme", "customize"):
             step(6, "Checking the session", "Contrôle de la session")
             preflight.session({}, CONFIG)
         if action in ("uninstall", "purge", "safe", "backup") and preflight.active_dolphin(CONFIG):
@@ -945,6 +981,10 @@ def main():
         STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
         with (STATE / "verrou").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if args.repair_record:
+                if action != "repair":
+                    raise RuntimeError("Invalid repair command")
+                compatibility.require_unchanged(app, args.repair_record)
             recover()
             if action == "recover":
                 message = tr("Recovery complete.")
@@ -955,7 +995,15 @@ def main():
             elif action in ("install", "restore", "repair"):
                 if action == "restore" and not args.id:
                     raise ValueError("Missing backup ID")
-                message = install(args.theme, args.id if action == "restore" else None, action == "repair", args)
+                message = install(args.theme, args.id if action == "restore" else None, action == "repair", args, design)
+            elif action == "customize":
+                if not (RECORD / "etat.json").is_file():
+                    raise RuntimeError(t("Install the design first.", "Installe d’abord le design."))
+                with transaction(appearance_targets()):
+                    appearance.apply(app, design)
+                    if args.theme:
+                        library.set_palette(app, args.theme)
+                message = t("Customization applied.", "Personnalisation appliquée.")
             elif action == "theme":
                 with transaction(mode_targets()):
                     library.set_palette(app, args.theme)

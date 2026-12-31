@@ -47,13 +47,21 @@ __attribute__((constructor)) static void initialize(void)
     unsetenv("DOLPHIN_INHERITED_PRELOAD");
 }
 
+/* Check the real KIO entry points, not our own interposed symbols. */
+__attribute__((visibility("default")))
+bool dolphin_design_folder_api(void)
+{
+    pthread_once(&symbols_once, resolve_symbols);
+    return original_icon && original_known;
+}
+
 static void resolve_local_folder(const void *item)
 {
     /* Bound synchronous metadata work to the folders seen near startup. */
     const unsigned startup_folder_budget = 64;
     if (!enabled || resolving || !pthread_equal(main_thread, pthread_self()) || !determine_type || !destroy_type ||
-        !final_icon_known || !is_local || !is_directory || !is_remote || final_icon_known(item) ||
-        resolved_folders >= startup_folder_budget || !is_local(item) || !is_directory(item) || is_remote(item))
+        !final_icon_known || !is_local || !is_directory || !is_remote || resolved_folders >= startup_folder_budget ||
+        final_icon_known(item) || !is_local(item) || !is_directory(item) || is_remote(item))
         return;
 
     _Alignas(max_align_t) unsigned char mime_type[64];

@@ -1,6 +1,8 @@
 #pragma once
 
 #include <KIO/CopyJob>
+#include <KIO/DeleteJob>
+#include <QEvent>
 #include <KIO/JobTracker>
 #include <KJobTrackerInterface>
 #include <QCoreApplication>
@@ -14,8 +16,24 @@
 #include <QThreadPool>
 #include <QTimer>
 #include <QUrl>
+#include <algorithm>
 #include <functional>
 #include <sys/stat.h>
+
+// Short-lived visual feedback. Keep removals out of transfer history.
+struct DolphinRemovalEvent final : QEvent {
+    static QEvent::Type kind()
+    {
+        static const auto id=static_cast<QEvent::Type>(QEvent::registerEventType());
+        return id;
+    }
+    DolphinRemovalEvent(bool toTrash, const QList<QUrl> &items)
+        : QEvent(kind()), trashed(toTrash), count(int(items.size())),
+          name(count==1 ? items.first().fileName() : QString()) {}
+    const bool trashed;
+    const int count;
+    const QString name;
+};
 
 // Session-only snapshots. Never store a job pointer in a window or persist a URL.
 struct DolphinTransfer {
@@ -23,7 +41,7 @@ struct DolphinTransfer {
     quint64 id = 0, batch = 0, bytes = 0, total = 0, speed = 0;
     int percent = 0, sourceCount = 0;
     State state = Running;
-    bool moving = false, canPause = false, canCancel = false, canRetry = false;
+    bool moving = false, extracting = false, canPause = false, canCancel = false, canRetry = false;
     QString name, destination, error;
     QUrl destUrl;
 
@@ -120,8 +138,17 @@ public:
     void registerJob(KJob *job) override
     {
         if (job && QThread::currentThread() == thread() && job->thread() == thread()) {
-            if (auto *copy = qobject_cast<KIO::CopyJob *>(job))
-                observe(copy);
+            if (auto *copy = qobject_cast<KIO::CopyJob *>(job)) {
+                if (copy->destUrl().scheme()==QLatin1String("trash"))
+                    watchRemoval(copy);
+                else
+                    observe(copy);
+            } else if (auto *deletion=qobject_cast<KIO::DeleteJob *>(job))
+                watchRemoval(deletion);
+            // Match the operation, never a translated menu title or a
+            // process name. Leave unrelated and nested jobs to KDE.
+            else if (!activeJobs.key(job) && extractionJob(job))
+                observeExtraction(job);
         }
         if (native)
             native->registerJob(job);
@@ -244,14 +271,8 @@ private:
         }
     }
 
-    void observe(KIO::CopyJob *job)
+    DolphinTransfer &track(KJob *job, bool extracting)
     {
-        const auto mode = job->operationMode();
-        const auto sources = job->srcUrls();
-        const auto dest = job->destUrl();
-        if (mode == KIO::CopyJob::Link || sources.isEmpty() || dest.scheme() == QLatin1String("trash")
-            || sources.first().scheme() == QLatin1String("trash") || activeJobs.key(job) != 0)
-            return;
         const auto id = ++serial;
         // Keep history separate from the totals of the next concurrent group.
         if (activeJobs.isEmpty())
@@ -259,19 +280,15 @@ private:
         auto &row = rows.emplaceFront();
         row.id = id;
         row.batch = currentBatch;
-        row.moving = mode == KIO::CopyJob::Move;
-        row.name = displayName(sources.first());
-        row.sourceCount = int(sources.size());
-        row.destUrl = dest.adjusted(QUrl::RemoveUserInfo | QUrl::RemoveQuery | QUrl::RemoveFragment);
-        row.destination = displayName(dest);
+        row.extracting = extracting;
         progress(row, job);
         activeJobs.insert(id, job);
-        resetSample(row);
+        if (!extracting) resetSample(row);
         const auto update = [this, id](KJob *j) {
             if (auto *r = find(id); r && r->active()) {
                 const auto before = r->state;
                 progress(*r, j);
-                if (before != r->state)
+                if (before != r->state && (!r->extracting || qobject_cast<KIO::CopyJob *>(j)))
                     resetSample(*r);
                 changed();
             }
@@ -283,13 +300,98 @@ private:
         connect(job, &KJob::percentChanged, this, update);
         connect(job, &KJob::speed, this, [this, id](KJob *, unsigned long speed) {
             if (auto *r = find(id); r && r->state == DolphinTransfer::Running) {
-                if (speed)
+                if (speed && samples.contains(id))
                     samples[id].nativeAt = clock.elapsed();
                 r->speed = speed;
                 changed();
             }
         });
         connect(job, &KJob::finished, this, [this, id](KJob *j) { finish(id, j); });
+        changed();
+        return row;
+    }
+
+    static bool extractionJob(KJob *job)
+    {
+        // Ark's aggregate job may represent a selection of several archives.
+        if (job->inherits("BatchExtract") && job->inherits("KCompositeJob"))
+            return true;
+        // Other in-process plugins can expose a top-level extraction KJob.
+        // Never count a decoder or a temporary preview as another transfer.
+        if (qobject_cast<KJob *>(job->parent())) return false;
+        const QByteArrayView type(job->metaObject()->className());
+        const auto operation=type.sliced(type.lastIndexOf(':')+1);
+        return operation=="ExtractJob" || operation=="ExtractionJob" || operation=="BatchExtractJob"
+            || operation=="UnpackJob";
+    }
+
+    static bool archiveEntry(const QUrl &url)
+    {
+        const auto scheme=url.scheme();
+        return scheme=="zip" || scheme=="tar" || scheme=="7z" || scheme=="ar" || scheme=="archive";
+    }
+
+    void observeExtraction(KJob *job)
+    {
+        const auto id = track(job, true).id;
+        // The labels and title are localized. Ark supplies the local source and
+        // destination as values and refreshes them as each archive starts.
+        using Field = QPair<QString, QString>;
+        connect(job, &KJob::description, this,
+                [this, id](KJob *, const QString &, const Field &from, const Field &to) {
+            auto *row = find(id);
+            if (!row || !row->active()) return;
+            const auto localUrl = [](const QString &value) {
+                if (value.startsWith('/')) return QUrl::fromLocalFile(value);
+                const QUrl url(value);
+                return url.isLocalFile() && url.host().isEmpty() && url.path().startsWith('/')
+                     ? QUrl::fromLocalFile(url.toLocalFile()) : QUrl();
+            };
+            row->name = displayName(localUrl(from.second));
+            row->sourceCount = 1;
+            row->destUrl = localUrl(to.second);
+            row->destination = displayName(row->destUrl);
+            changed();
+        });
+    }
+
+    void watchRemoval(KJob *job)
+    {
+        // The parent is only set after registerJob returns. A move can also
+        // issue a DeleteJob internally, so require a real Dolphin removal.
+        connect(job,&KJob::result,this,[](KJob *done) {
+            if (done->error()!=KJob::NoError || !done->parent() ||
+                !done->parent()->inherits("KIO::DeleteOrTrashJob")) return;
+            auto *owner=done->parent()->parent();
+            while (owner && !owner->inherits("DolphinMainWindow")) owner=owner->parent();
+            if (!owner) return;
+            auto *trash=qobject_cast<KIO::CopyJob *>(done);
+            const auto urls=trash ? trash->srcUrls() : static_cast<KIO::DeleteJob *>(done)->urls();
+            if (urls.isEmpty()) return;
+            DolphinRemovalEvent event(trash!=nullptr,urls);
+            QCoreApplication::sendEvent(owner,&event);
+        });
+    }
+
+    void observe(KIO::CopyJob *job)
+    {
+        const auto mode = job->operationMode();
+        const auto sources = job->srcUrls();
+        const auto dest = job->destUrl();
+        if (mode == KIO::CopyJob::Link || sources.isEmpty() || dest.scheme() == QLatin1String("trash")
+            || sources.first().scheme() == QLatin1String("trash") || activeJobs.key(job) != 0)
+            return;
+        auto &row = track(job, false);
+        // Dragging or pasting entries from a KIO archive is also an extraction.
+        // Copying a local .zip file itself is still just an ordinary copy.
+        row.extracting = mode == KIO::CopyJob::Copy && !archiveEntry(dest)
+            && std::all_of(sources.cbegin(), sources.cend(), archiveEntry);
+        const auto id = row.id;
+        row.moving = mode == KIO::CopyJob::Move;
+        row.name = displayName(sources.first());
+        row.sourceCount = int(sources.size());
+        row.destUrl = dest.adjusted(QUrl::RemoveUserInfo | QUrl::RemoveQuery | QUrl::RemoveFragment);
+        row.destination = displayName(dest);
         if (sources.size() == 1) {
             // copyAs() and moveAs() may have been given a file URL. The
             // "Open destination" action always points at its containing folder.
@@ -321,7 +423,6 @@ private:
                 });
             }, Qt::SingleShotConnection);
         }
-        changed();
     }
 
     void finish(quint64 id, const KJob *job)

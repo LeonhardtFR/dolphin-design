@@ -128,7 +128,7 @@ class RecoveryTests(unittest.TestCase):
         self.assertFalse(self.marker.exists())
         self.assertEqual(palette.read_text(), "custom palette")
 
-    def test_current_journal_restores_preexisting_explorer_palette(self):
+    def test_current_journal_restores_preexisting_onyx_palette(self):
         self.assertIn("explorer11", installer.MANAGED_FILES)
         palette = self.paths["explorer11"]
         palette.write_text("original")
@@ -168,7 +168,7 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(installer.read_json(self.config), self.current)
         self.assertTrue(self.record.is_dir())
 
-    def test_explorer_choice_survives_safe_mode_and_respects_native_edits(self):
+    def test_onyx_choice_survives_safe_mode_and_respects_native_edits(self):
         chosen = dict(self.current, ColorScheme="DolphinExplorer11")
         installer.write_json(self.config, chosen)
         installer.change_mode(True)

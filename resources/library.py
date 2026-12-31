@@ -58,6 +58,11 @@ def configure(i, args):
     i.schedule.configure(i, values)
 
 
+def theme_key(key):
+    # Pre-Onyx installers and their backup manifests use this key.
+    return "onyx" if key == "explorer" else key
+
+
 def palette(i):
     if i.SAFE_MODE.exists():
         entries = i.checked_mode_settings(i.read_json(i.RECORD / "etat.json"))["settings"]
@@ -124,6 +129,7 @@ def listing(i):
             continue
         try:
             meta = metadata(i, folder(i, p.name))
+            meta["theme"] = theme_key(meta["theme"])
             result.append(dict(id=p.name, pinned=(p / "pin").exists(), **meta))
         except runtime.ERRORS:
             result.append(dict(id=p.name, pinned=True, invalid=True, created=0, size=0))
@@ -169,6 +175,8 @@ def checked(i, key):
             or any(i.signature(path / k) != sig or (path / k).is_symlink()
                    for k, sig in data["files"].items())):
         raise ValueError(t("Backup verification failed.", "La sauvegarde est endommagée."))
+    # Normalize only after verification, without altering the backup on disk.
+    data["theme"] = theme_key(data["theme"])
     return path, data
 
 

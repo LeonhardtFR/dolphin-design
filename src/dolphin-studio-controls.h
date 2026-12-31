@@ -39,7 +39,34 @@
                            {label("Automatic"),label("Icons only"),label("Icons and text")});
         transferPosition = choice(1,"DesignTransferPosition",label("Transfer indicator"),
                                   {label("Bottom · Status bar"),label("Top · Toolbar"),label("Hidden")});
-        form->addWidget(boxes["transferGraph"],2,0,1,2);
+        auto *caption = new QLabel(label("Transfer panel transparency"),host);
+        caption->setWordWrap(true);
+        transferTransparency = new QSlider(Qt::Horizontal,host);
+        transferTransparency->setObjectName("DesignTransferTransparency");
+        transferTransparency->setAccessibleName(caption->text());
+        transferTransparency->setRange(0,maxTransferTransparency);
+        transferTransparency->setPageStep(1);
+        transferTransparency->setTracking(false);
+        caption->setBuddy(transferTransparency);
+        auto *amount = new QLabel(host);
+        amount->setAlignment(Qt::AlignRight|Qt::AlignVCenter);
+        amount->setMinimumWidth(amount->fontMetrics().horizontalAdvance("00 %"));
+        const auto display = [this,amount](int value) {
+            const auto text=QString::number(value)+" %";
+            amount->setText(text);
+            transferTransparency->setAccessibleDescription(text);
+        };
+        display(0);
+        connect(transferTransparency,&QSlider::sliderMoved,this,display);
+        connect(transferTransparency,&QSlider::valueChanged,this,[this,display](int value){display(value);edited();});
+        auto *line = new QHBoxLayout;
+        line->addWidget(transferTransparency,1);
+        line->addWidget(amount);
+        form->addWidget(caption,5,0);
+        form->addLayout(line,5,1);
+        form->addWidget(boxes["transferPinned"],2,0,1,2);
+        form->addWidget(boxes["transferGraph"],3,0,1,2);
+        form->addWidget(boxes["transferAutoFold"],4,0,1,2);
         bar->addWidget(note(label("Check commands to show them. Drag to reorder or use the arrows. In narrow windows some commands move to the menu.")));
         tools = new QListWidget(this);
         tools->setObjectName("DesignTools");
@@ -77,6 +104,9 @@
     void setTools(const QJsonObject &data)
     {
         transferPosition->setCurrentIndex(qMax(0,transferPositions.indexOf(data["transferPosition"].toString())));
+        transferTransparency->setValue(data["transferTransparency"].toInt(defaultTransferTransparency));
+        boxes["transferPinned"]->setChecked(data["transferPinned"].toBool(true));
+        boxes["transferAutoFold"]->setChecked(data["transferAutoFold"].toBool(false));
         boxes["transferGraph"]->setChecked(data["transferGraph"].toBool(true));
         toolStyle->setCurrentIndex(qMax(0,QStringList{"auto","icons","full"}.indexOf(data["toolStyle"].toString())));
         const QStringList selected=data.contains("tools")?data["tools"].toVariant().toStringList():designTools();
@@ -188,6 +218,7 @@
         obj["accent"]=tint.isValid()?tint.name():QString();
         obj["padding"]=padding->value();
         obj["radius"]=radius->value();
+        obj["transferTransparency"]=transferTransparency->value();
         obj["transferPosition"]=transferPositions.value(transferPosition->currentIndex(),"bottom");
         obj["toolStyle"]=QStringList{"auto","icons","full"}.value(toolStyle->currentIndex());
         QJsonArray order;
@@ -220,9 +251,10 @@
         scheme=obj["scheme"].toString(activeDolphinTheme());
         optionalBar=obj["unifiedHeader"].toBool();
         for (auto it=boxes.cbegin();it!=boxes.cend();++it) {
-            if (it.key()=="transferGraph") continue; // Restored together with toolbar defaults in setTools().
+            if (it.key().startsWith("transfer")) continue; // Restored together with toolbar defaults in setTools().
             const bool enabledByDefault = it.key().startsWith("fx") || it.key()=="tabPeek" ||
-                it.key()=="navigationHistory" || it.key()=="trashSummary" || it.key()=="folderPreviews";
+                it.key()=="navigationHistory" || it.key()=="trashSummary" || it.key()=="folderPreviews" ||
+                it.key()=="selectionBubble" || it.key()=="clipboardFeedback" || it.key()=="removalFeedback" || it.key()=="quickActionColors";
             it.value()->setChecked(obj.value(it.key()).toBool(enabledByDefault));
         }
         updateAccent(QColor(obj["accent"].toString()));
@@ -325,10 +357,15 @@
         resetIcons->setEnabled(!iconChoices.first()->isChecked() || gridSize->value()!=0 || !boxes["folderPreviews"]->isChecked());
         status->setText(previous!=initial?label("Unsaved changes"):QString());
         auto *unified=boxes["unifiedHeader"];
-        unified->setChecked(explorerTheme() || optionalBar);
-        unified->setEnabled(!explorerTheme());
-        boxes["transferGraph"]->setEnabled(transferPositions.value(transferPosition->currentIndex())!="hidden");
+        unified->setChecked(onyxTheme() || optionalBar);
+        unified->setEnabled(!onyxTheme());
+        const bool visible = transferPositions.value(transferPosition->currentIndex())!="hidden";
+        transferTransparency->setEnabled(visible);
+        for (auto key : {"transferGraph","transferPinned","transferAutoFold"}) boxes[key]->setEnabled(visible);
         boxes["tabPeek"]->setEnabled(boxes["tabs"]->isChecked());
+        boxes["removalFeedback"]->setEnabled(boxes["selectionBubble"]->isChecked());
+        boxes["clipboardFeedback"]->setEnabled(boxes["selectionBubble"]->isChecked());
+        boxes["quickActionColors"]->setEnabled(iconChoices.first()->isChecked());
         const bool on = boxes["animations"]->isChecked();
         const bool allowed = dolphinMotionScale()>0 && style()->styleHint(QStyle::SH_Widget_Animation_Duration,nullptr,this)>0;
         speed->setEnabled(on);

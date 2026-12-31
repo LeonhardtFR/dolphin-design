@@ -24,22 +24,23 @@ public:
         });
     }
 
-    QString get(qint64 thumbnail, const QUrl &url, QGraphicsScene *scene)
+    QString get(qint64 thumbnail, const QUrl &url, QGraphicsWidget *cell)
     {
         if (const auto *found = values.object(thumbnail))
             return *found;
-        if (!url.isLocalFile() || pending.size() >= 12)
+        if (!url.isLocalFile()) return {};
+        if (auto found=cells.find(thumbnail); found!=cells.end()) {
+            if (!found->contains(cell)) found->append(cell);
             return {};
-        const auto found = scenes.constFind(thumbnail);
-        if (found != scenes.cend())
-            return {};
+        }
+        if (pending.size() >= 12) return {};
         const auto path = url.toLocalFile();
         const QMimeDatabase database;
         if (!database.mimeTypeForFile(path, QMimeDatabase::MatchExtension).name().startsWith(QLatin1String("video/"))) {
             values.insert(thumbnail, new QString);
             return {};
         }
-        scenes.insert(thumbnail, scene);
+        cells.insert(thumbnail, {cell});
         pending.append({thumbnail, path});
         start();
         return {};
@@ -52,17 +53,40 @@ private:
     };
 
     QCache<qint64, QString> values{256};
-    QHash<qint64, QPointer<QGraphicsScene>> scenes;
+    QHash<qint64, QList<QPointer<QGraphicsWidget>>> cells;
     QList<Request> pending;
     std::optional<Request> current;
     QProcess process;
     QTimer timeout;
 
+    static bool matches(const QGraphicsWidget *cell,qint64 thumbnail)
+    {
+        static const auto value = symbol<QVariant (*)(const void *, const QByteArray &)>(
+            "_ZNK15KItemListWidget5valueERK10QByteArray");
+        return value && cell && cell->isVisible() && cell->scene() &&
+               value(cell,QByteArrayLiteral("iconPixmap")).value<QPixmap>().cacheKey()==thumbnail;
+    }
+
+    bool hasVisibleCell(qint64 thumbnail) const
+    {
+        const auto list=cells.value(thumbnail);
+        return std::any_of(list.cbegin(),list.cend(),[thumbnail](auto cell){return matches(cell,thumbnail);});
+    }
+
     void start()
     {
-        if (current || pending.isEmpty())
-            return;
-        current = pending.takeFirst();
+        if (current) return;
+        // A fast folder switch can recycle every visible cell before the
+        // next probe starts. Do not spend seconds processing the old queue.
+        while (!pending.isEmpty()) {
+            const auto request=pending.takeFirst();
+            if (hasVisibleCell(request.thumbnail)) {
+                current=request;
+                break;
+            }
+            cells.remove(request.thumbnail);
+        }
+        if (!current) return;
         timeout.start();
         process.start(QStringLiteral("ffprobe"),
                       {QStringLiteral("-v"), QStringLiteral("error"),
@@ -86,8 +110,10 @@ private:
         }
         const auto key = current->thumbnail;
         values.insert(key, new QString(badge));
-        if (const auto scene = scenes.take(key); scene && !badge.isEmpty())
-            scene->update();
+        const auto targets=cells.take(key);
+        if (!badge.isEmpty())
+            for (auto cell : targets)
+                if (matches(cell,key)) cell->update();
         current.reset();
         QTimer::singleShot(0, this, [this] { start(); });
     }
@@ -149,10 +175,12 @@ void dolphin_draw_video_badge(QGraphicsWidget *item, QPainter *painter, const QP
     // In particular do not enumerate a directory or read a file in paint().
     const bool fileCell=layoutEnabled && value && item->inherits("KFileItemListWidget") && !pixmap.isNull();
     const auto thumbnail=fileCell ? value(item,QByteArrayLiteral("iconPixmap")).value<QPixmap>() : QPixmap();
-    const bool fluentGrid=fileCell && size.width()>32 && designIconStyle()=="fluent" && fileItemLayout(item)==0;
+    const bool lifted=fileCell && item==filePaint.item && filePaint.lift>0.;
+    const bool fluentGrid=fileCell && (lifted || !thumbnail.isNull()) &&
+        size.width()>32 && designIconStyle()=="fluent" && fileItemLayout(item)==0;
     const qreal opening=fluentGrid && item==filePaint.item ? filePaint.lift/1.5 : 0.;
     const bool folderPreview=fileCell && designFlag("folderPreviews");
-    if (fileCell && (!designFolderColors().isEmpty() || opening>0. ||
+    if (fileCell && ((!designFolderColors().isEmpty() && designFlag("folderColors")) || opening>0. ||
         (!thumbnail.isNull() && (!folderPreview || fluentGrid)))) {
         const auto file=dolphinItemFile(item);
         if (!file.isNull() && file.isDir() && !file.isLink()) {
@@ -177,17 +205,13 @@ void dolphin_draw_video_badge(QGraphicsWidget *item, QPainter *painter, const QP
             }
         }
     }
-    if (!layoutEnabled || !value || !designFlag("durations") || size.width() < 52 || size.height() < 30 ||
-        !item->inherits("KFileItemListWidget") || fileItemLayout(item) != 0) {
-        original(item, painter, pixmap);
-        return;
-    }
-    if (thumbnail.isNull()) {
+    if (thumbnail.isNull() || size.width()<52 || size.height()<30 ||
+        !designFlag("durations") || fileItemLayout(item)!=0) {
         original(item, painter, pixmap);
         return;
     }
     static auto *durations = new VideoDurations(qApp);
-    const auto duration = durations->get(thumbnail.cacheKey(), value(item, QByteArrayLiteral("url")).toUrl(), item->scene());
+    const auto duration = durations->get(thumbnail.cacheKey(), value(item, QByteArrayLiteral("url")).toUrl(), item);
     if (duration.isEmpty()) {
         original(item, painter, pixmap);
         return;

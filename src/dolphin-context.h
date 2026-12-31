@@ -4,13 +4,14 @@ class DolphinContextCommands final : public QObject
 {
 public:
     using Command = std::function<void(const QUrl &)>;
-    DolphinContextCommands(QWidget *window, Command open, Command peek)
-        : QObject(window), open(std::move(open)), peek(std::move(peek))
+    DolphinContextCommands(QWidget *window, Command open, Command peek, std::function<void()> pasted)
+        : QObject(window), open(std::move(open)), peek(std::move(peek)), pasted(std::move(pasted))
     {
         setObjectName(QStringLiteral("DolphinContextCommands"));
     }
 
     const Command open, peek;
+    const std::function<void()> pasted;
 };
 
 // Adapt only Dolphin's file-view popup. Retain the original QActions and their
@@ -26,7 +27,7 @@ public:
             QStringLiteral("DolphinContextAdapter"), Qt::FindDirectChildrenOnly));
         if (!adapter)
             adapter = new DolphinContext(menu, window);
-        // Run after all native actions and the background-only filters have
+        // Run after all native actions and the toolbar filters have
         // been registered, but before Qt calculates the popup geometry.
         disconnect(adapter->prepare);
         adapter->prepare = connect(menu, &QMenu::aboutToShow, adapter, [adapter] {
@@ -57,18 +58,33 @@ private:
             menu->addAction(action);
     }
 
+    // setfoldericonitemaction creates a QWidgetAction. Its parent and its
+    // translated label vary between KDE versions. Leave unrelated actions,
+    // service menus and the plugin's own settings untouched.
+    static bool nativeFolderPicker(QAction *action)
+    {
+        if (!qobject_cast<QWidgetAction *>(action)) return false;
+        return action->inherits("ButtonsWithSubMenuWidgetAction") ||
+               QByteArrayView(typeid(*action).name()).endsWith("ButtonsWithSubMenuWidgetAction");
+    }
+
     void build()
     {
-        if (!window || designFlag("classicMenus", false) || QApplication::keyboardModifiers().testFlag(Qt::ShiftModifier))
-            return;
+        if (!window) return;
+        const bool classic = designFlag("classicMenus", false) || !selectionApiAvailable() || !previewApiAvailable() ||
+                             QApplication::keyboardModifiers().testFlag(Qt::ShiftModifier);
         const auto originals = menu->actions();
         for (auto *action : originals) {
             if (!action->objectName().isEmpty())
                 entries.insert(action->objectName(), action);
             // The folder-specific Paste action has no object name and pastes
             // inside that folder. Do not substitute the parent folder action.
-            if (action->parent() == menu && action->icon().name() == QLatin1String("edit-paste"))
+            if (action->parent() == menu && action->icon().name() == QLatin1String("edit-paste")) {
                 entries.insert(QStringLiteral("edit_paste"), action);
+                if (auto *bridge=dynamic_cast<DolphinContextCommands *>(window->findChild<QObject *>(
+                        QStringLiteral("DolphinContextCommands"),Qt::FindDirectChildrenOnly)))
+                    connect(action,&QAction::triggered,bridge,bridge->pasted,Qt::SingleShotConnection);
+            }
             if (action->inherits("DolphinRemoveAction"))
                 entries.insert(QStringLiteral("contextTrash"), action);
             if (action->menu() && action->icon().name() == QLatin1String("archive-insert"))
@@ -76,6 +92,14 @@ private:
         }
 
         const bool background = entries.contains("sort") && entries.contains("view_mode");
+        // Keep the native picker on a selected folder in the explicitly
+        // requested KDE menu. The background has always suppressed it.
+        if (classic) {
+            if (background)
+                for (auto *action : originals)
+                    if (nativeFolderPicker(action)) menu->removeAction(action);
+            return;
+        }
         if (!background && !(entries.contains("edit_copy") && entries.contains("edit_cut")))
             return; // Leave special views and unknown Dolphin versions intact.
 
@@ -90,7 +114,8 @@ private:
         // so single-instance QWidgetActions can also move to the full menu.
         for (auto *action : originals)
             menu->removeAction(action);
-        more->addActions(originals);
+        for (auto *action : originals)
+            if (!nativeFolderPicker(action)) more->addAction(action);
 
         if (background)
             buildBackground();
@@ -233,10 +258,12 @@ private:
             "QToolButton {background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 2px;}"
             "QToolButton:enabled:hover, QToolButton:focus {background: palette(highlight); color: palette(highlighted-text);}"
             "QToolButton:focus {border-color: palette(text);}"
+            "QToolButton[fluent=true]:enabled:hover, QToolButton[fluent=true]:focus {background: palette(midlight);}"
             "QToolButton#DolphinContextTrash:enabled:hover {background: rgba(215,65,58,65);}"));
-        const auto button = [this, bar, layout](const char *name, const QString &title, const char *id, const char *icon) {
+        const auto button = [this, bar, layout](QuickGlyph glyph, const char *name, const QString &title, const char *id, const char *icon) {
             auto *control = new QToolButton(bar);
             buttons.append(control);
+            control->setProperty("fluent",designIconStyle()=="fluent");
             control->setObjectName(QStringLiteral("DolphinContext") + QString::fromLatin1(name));
             control->setFocusPolicy(Qt::StrongFocus);
             control->setAccessibleName(title);
@@ -249,7 +276,7 @@ private:
             const auto source = entries.value(QString::fromLatin1(id));
             const auto native=QIcon::fromTheme(QString::fromLatin1(icon),source?source->icon():QIcon());
             const auto key=QString::fromLatin1(name).toLower();
-            control->setIcon(designSymbol(key=="trash"?"delete":key,native));
+            control->setIcon(quickSymbol(glyph,designSymbol(key=="trash"?"delete":key,native)));
             const bool trash = qstrcmp(id, "contextTrash") == 0;
             // Shift changes DolphinRemoveAction to permanent deletion. Never
             // let that action fire under an icon promising a reversible trash.
@@ -286,11 +313,11 @@ private:
             if (!bar->focusProxy() && control->isEnabled())
                 bar->setFocusProxy(control);
         };
-        button("Cut", label("Cut"), "edit_cut", "edit-cut");
-        button("Copy", label("Copy"), "edit_copy", "edit-copy");
-        button("Paste", label("Paste"), "edit_paste", "edit-paste");
-        button("Rename", label("Rename…"), "renamefile", "edit-rename");
-        button("Trash", label("Move to Trash"), "contextTrash", "trash-empty");
+        button(QuickGlyph::Cut,"Cut", label("Cut"), "edit_cut", "edit-cut");
+        button(QuickGlyph::Copy,"Copy", label("Copy"), "edit_copy", "edit-copy");
+        button(QuickGlyph::Paste,"Paste", label("Paste"), "edit_paste", "edit-paste");
+        button(QuickGlyph::Rename,"Rename", label("Rename…"), "renamefile", "edit-rename");
+        button(QuickGlyph::Trash,"Trash", label("Move to Trash"), "contextTrash", "trash-empty");
         row->setDefaultWidget(bar);
         menu->addAction(row);
         menu->addSeparator();

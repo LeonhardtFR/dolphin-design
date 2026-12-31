@@ -598,8 +598,11 @@ QRectF dolphin_row_selection(const QGraphicsWidget *)
     asm("_ZNK23KStandardItemListWidget17selectionRectFullEv");
 QRectF dolphin_row_selection(const QGraphicsWidget *item)
 {
-    static const auto native = symbol<decltype(&dolphin_row_selection)>(
-        "_ZNK23KStandardItemListWidget17selectionRectFullEv", RTLD_NEXT);
+    static const auto native = [] {
+        using Rect = decltype(&dolphin_row_selection);
+        const auto full = symbol<Rect>("_ZNK23KStandardItemListWidget17selectionRectFullEv", RTLD_NEXT);
+        return full ? full : symbol<Rect>("_ZNK23KStandardItemListWidget13selectionRectEv", RTLD_NEXT);
+    }();
     static const auto band = symbol<const void *(*)(const void *)>("_ZNK13KItemListView10rubberBandEv");
     static const auto active = symbol<bool (*)(const void *)>("_ZNK19KItemListRubberBand8isActiveEv");
     if (layoutEnabled && band && active && item->inherits("KFileItemListWidget")) {
@@ -620,6 +623,19 @@ QRectF dolphin_row_selection(const QGraphicsWidget *item)
     return native ? native(item) : item->rect();
 }
 
+// Before the full/core split Dolphin used a single selection rectangle.
+extern "C" __attribute__((visibility("default")))
+QRectF dolphin_row_selection_legacy(const QGraphicsWidget *)
+    asm("_ZNK23KStandardItemListWidget13selectionRectEv");
+QRectF dolphin_row_selection_legacy(const QGraphicsWidget *item)
+{
+    return dolphin_row_selection(item);
+}
+
+// Some distribution builds bind internal calls locally. Seeing the symbol
+// in the library alone does not mean that our item rendering is active.
+static bool dolphinItemStyleObserved = false;
+
 extern "C" __attribute__((visibility("default")))
 void dolphin_grid_spacing(QGraphicsWidget *, const KItemListStyleOption &)
     asm("_ZN13KItemListView14setStyleOptionERK20KItemListStyleOption");
@@ -630,6 +646,8 @@ void dolphin_grid_spacing(QGraphicsWidget *list, const KItemListStyleOption &opt
     if (!set)
         return;
     const int mode = layoutEnabled ? dolphinItemLayout(list) : -1;
+    if (mode >= 0)
+        dolphinItemStyleObserved = true;
     if (mode == 0) {
         auto adjusted = option;
         // Keep the text area independent of the icon. At large font sizes

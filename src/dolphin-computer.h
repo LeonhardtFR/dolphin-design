@@ -1,7 +1,8 @@
 QUrl dolphinComputerUrl()
 {
-    const auto data = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
-    return QUrl::fromLocalFile(QDir(data).filePath(QStringLiteral("dolphin/locations/Ce PC")));
+    static const auto location = QUrl::fromLocalFile(QDir(QStandardPaths::writableLocation(
+        QStandardPaths::GenericDataLocation)).filePath(QStringLiteral("dolphin/locations/Ce PC")));
+    return location;
 }
 
 class DolphinFileFrame final : public QFrame
@@ -34,10 +35,10 @@ public:
         update();
     }
 
-    void setExplorer(bool enabled)
+    void setOnyx(bool enabled)
     {
-        if (explorer != enabled) {
-            explorer = enabled;
+        if (onyx != enabled) {
+            onyx = enabled;
             update();
         }
     }
@@ -58,7 +59,7 @@ protected:
                 return;
             }
         }
-        if (explorer && kind != Disk) {
+        if (onyx && kind != Disk) {
             paintNetworkBadge(painter);
             return;
         }
@@ -163,7 +164,7 @@ private:
         }
     }
 
-    bool explorer = false;
+    bool onyx = false;
     const Kind kind;
     const DolphinDrive::Kind volume;
     const QIcon glyph;
@@ -193,11 +194,11 @@ public:
         updateCaption(caption);
     }
 
-    void setExplorer(bool enabled, QLabel *caption)
+    void setOnyx(bool enabled, QLabel *caption)
     {
-        if (explorer == enabled)
+        if (onyx == enabled)
             return;
-        explorer = enabled;
+        onyx = enabled;
         setFixedHeight(6);
         if (totalBytes > 0)
             updateCaption(caption);
@@ -210,13 +211,13 @@ protected:
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setPen(Qt::NoPen);
-        const qreal radius = explorer ? 1.5 : height() / 2.;
-        painter.setBrush(explorer ? QColor(74, 78, 86)
+        const qreal radius = onyx ? 1.5 : height() / 2.;
+        painter.setBrush(onyx ? QColor(74, 78, 86)
                                   : dolphinMixColor(palette().base().color(), palette().text().color(), .16));
         painter.drawRoundedRect(rect(), radius, radius);
         if (value() > 0 && fill.value() > 0.) {
             const auto used = qBound(3., width() * fill.value() * value() / qreal(maximum()), qreal(qMax(3, width())));
-            painter.setBrush(explorer ? QBrush(dolphinMixColor(QColor(70, 170, 250), QColor(138, 202, 255), highlight)) : palette().link());
+            painter.setBrush(onyx ? QBrush(dolphinMixColor(QColor(70, 170, 250), QColor(138, 202, 255), highlight)) : palette().link());
             const auto x = isRightToLeft() ? width() - used : 0.;
             painter.drawRoundedRect(QRectF(x, 0, used, height()), radius, radius);
         }
@@ -230,13 +231,13 @@ private:
             qint64 units = bytes;
             while (units >= 1000)
                 units /= 1000;
-            const int decimals = explorer && units >= 100 ? 0 : 2;
+            const int decimals = onyx && units >= 100 ? 0 : 2;
             return QLocale().formattedDataSize(bytes, decimals, QLocale::DataSizeSIFormat).replace(QLatin1Char(' '), QChar::Nbsp);
         };
         caption->setText(label("%1 free of %2").arg(quantity(freeBytes), quantity(totalBytes)));
     }
 
-    bool explorer = false;
+    bool onyx = false;
     qreal highlight = 0.;
     DolphinTransition fill{this, 350, [this](qreal) { update(); }};
     qint64 freeBytes = 0;
@@ -306,7 +307,7 @@ protected:
         painter.setBrush(tint);
         tint.setAlphaF(.34 * hover.value());
         painter.setPen(tint);
-        const auto radius = explorerTheme() ? 5 : 10;
+        const auto radius = onyxTheme() ? 5 : 10;
         painter.drawRoundedRect(QRectF(rect()).adjusted(1., 1., -1., -1.), radius, radius);
     }
 
@@ -511,25 +512,25 @@ public:
 
     void refreshTheme()
     {
-        const bool enabled = explorerTheme();
-        if (enabled == explorer)
+        const bool enabled = onyxTheme();
+        if (enabled == onyx)
             return;
-        explorer = enabled;
+        onyx = enabled;
         // Scope overrides to the drive page. Clearing the sheet restores the inherited style.
-        scroll->widget()->setStyleSheet(explorer ? QStringLiteral(
+        scroll->widget()->setStyleSheet(onyx ? QStringLiteral(
             "QPushButton#DolphinComputerCard { background: transparent; border: 1px solid transparent;"
             " border-radius: 5px; padding: 0; }"
             "QPushButton#DolphinComputerCard:enabled:pressed { background: rgba(145, 196, 241, 49); }"
             "QPushButton#DolphinComputerCard[dolphinKeyboardFocus=\"true\"]:focus { border-color: #9ed5ff; }"
-            "QLabel#DolphinComputerHeading, QLabel#DolphinComputerCount { color: #a4caef; padding: 0; }"
+            "QLabel#DolphinComputerHeading, QLabel#DolphinComputerCount { color: #a4caef; padding: 0; background: transparent; border: 0; }"
             "QLabel#DolphinComputerCount { font-weight: 600; padding-right: 5px; }"
             "QFrame#DolphinComputerRule { background: #495463; border: 0; }"
             "QLabel#DolphinComputerDescription, QLabel#DolphinComputerFree,"
             "QLabel#DolphinComputerUnmounted { color: #d3d4d7; background: transparent; }")
             : QString());
-        body->setContentsMargins(explorer ? QMargins(15, 11, 15, 12) : QMargins(12, 18, 12, 12));
+        body->setContentsMargins(onyx ? QMargins(15, 11, 15, 12) : QMargins(12, 18, 12, 12));
         for (auto *section : {&drives, &networks, &removable, &offline}) {
-            section->header->setSpacing(explorer ? 5 : 13);
+            section->header->setSpacing(onyx ? 5 : 13);
             for (const auto &card : std::as_const(section->cards))
                 applyCardTheme(card);
         }
@@ -729,7 +730,7 @@ private:
     int sortMode = 0;
     bool listMode = false;
     bool arranging = false;
-    bool explorer = false;
+    bool onyx = false;
     const DolphinDriveAction navigate;
     const DolphinDriveAction openTab;
     QSet<QUrl> revealedVolumes;
@@ -961,11 +962,11 @@ private:
 
     void applyCardTheme(const Card &card) const
     {
-        card.icon->setExplorer(explorer);
-        card.meter->setExplorer(explorer, card.caption);
-        card.options->setFixedSize(explorer ? 25 : 30, explorer ? 26 : 30);
+        card.icon->setOnyx(onyx);
+        card.meter->setOnyx(onyx, card.caption);
+        card.options->setFixedSize(onyx ? 25 : 30, onyx ? 26 : 30);
         if (card.node)
-            card.node->setVisible(!explorer);
+            card.node->setVisible(!onyx);
         if (!card.percent->text().isEmpty())
             card.button->setAccessibleDescription(card.percent->text() + QStringLiteral(", ") + card.caption->text());
     }
@@ -1075,7 +1076,7 @@ private:
             caption->setEnabled(false);
             icon->setEnabled(false);
         }
-        if (explorer)
+        if (onyx)
             applyCardTheme(section.cards.constLast());
         // Never block the GUI on statvfs, and never contact a saved network
         // location just because its card became visible. KIO owns the worker.
@@ -1179,13 +1180,13 @@ private:
         collator.setNumericMode(true);
         int total = 0;
         int shown = 0;
-        body->setSpacing(explorer ? (listMode ? 10 : 14) : (listMode ? 12 : 21));
+        body->setSpacing(onyx ? (listMode ? 10 : 14) : (listMode ? 12 : 21));
         QWidget *previous = nullptr;
         for (auto *section : {&drives, &networks, &removable, &offline}) {
             section->visible.clear();
             section->columns = 0;
-            section->grid->setVerticalSpacing(explorer ? (listMode ? 2 : 5) : (listMode ? 6 : 13));
-            section->group->layout()->setSpacing(explorer ? (listMode ? 4 : 7) : (listMode ? 6 : 11));
+            section->grid->setVerticalSpacing(onyx ? (listMode ? 2 : 5) : (listMode ? 6 : 13));
+            section->group->layout()->setSpacing(onyx ? (listMode ? 4 : 7) : (listMode ? 6 : 11));
             for (int i = 0; i < section->cards.size(); ++i) {
                 const auto &card = section->cards.at(i);
                 const bool match = filter.isEmpty() || card.searchText.contains(filter, Qt::CaseInsensitive);
@@ -1216,7 +1217,7 @@ private:
                 previous = card.options;
             }
             const auto count = QString::number(section->visible.size());
-            section->count->setText(explorer ? QStringLiteral("(%1)").arg(count) : count);
+            section->count->setText(onyx ? QStringLiteral("(%1)").arg(count) : count);
             const bool closed = filter.isEmpty() ? section->closed : section->filterClosed;
             section->toggle->setChecked(closed);
             section->fold->setClosed(closed, false);
@@ -1251,8 +1252,8 @@ private:
         for (auto *section : {&drives, &networks, &removable, &offline}) {
             const bool network = section == &networks;
             const int limit = listMode || section == &removable || section == &offline ? 1 :
-                              network || (explorer && section->visible.size() == 3) ? 3 : 2;
-            const int minimum = network || (explorer && limit == 3) ? qMax(258, fontMetrics().averageCharWidth() * 20 + 126)
+                              network || (onyx && section->visible.size() == 3) ? 3 : 2;
+            const int minimum = network || (onyx && limit == 3) ? qMax(258, fontMetrics().averageCharWidth() * 20 + 126)
                                         : qMax(314, fontMetrics().averageCharWidth() * 24 + 122);
             const int count = section->visible.size();
             const auto columns = [&](int space) {
@@ -1267,8 +1268,8 @@ private:
             const int primary = wrap ? pitch - gap : (room + gap) / used - gap;
             const int extra = wrap && used > narrow ? (room + gap - pitch * narrow) / (used - narrow) - gap : primary;
             const int classicHeight = listMode ? (network ? 53 : 60) : network ? 79 : section == &removable ? 83 : 89;
-            const int explorerHeight = listMode ? (network ? 47 : 56) : network ? 64 : 70;
-            const int height = explorer ? explorerHeight : classicHeight;
+            const int onyxHeight = listMode ? (network ? 47 : 56) : network ? 64 : 70;
+            const int height = onyx ? onyxHeight : classicHeight;
             const bool reflow = section->columns != used;
             if (reflow) {
                 section->columns = used;
@@ -1279,9 +1280,9 @@ private:
             for (const int index : std::as_const(section->visible)) {
                 const auto &card = section->cards.at(index);
                 const int cell = position % used < narrow ? primary : extra;
-                const bool compact = listMode || cell < (explorer ? (network ? 248 : 346) : (network ? 242 : 303));
-                const int badge = compact ? (explorer && !listMode && cell >= 286 ? 44 : 30)
-                                          : explorer ? (network ? 48 : 52) : 44;
+                const bool compact = listMode || cell < (onyx ? (network ? 248 : 346) : (network ? 242 : 303));
+                const int badge = compact ? (onyx && !listMode && cell >= 286 ? 44 : 30)
+                                          : onyx ? (network ? 48 : 52) : 44;
                 if (wrap && position >= narrow) {
                     const auto opacity = qMin(1., qAbs(panelFraction - .5) * 2.8);
                     fadeDriveWidget(card.button, opacity);
@@ -1289,7 +1290,7 @@ private:
                     card.button->setGraphicsEffect(nullptr);
                 }
                 auto *row = card.button->layout();
-                if (explorer) {
+                if (onyx) {
                     const int vertical = listMode ? 2 : 5;
                     row->setContentsMargins(compact ? 7 : (network ? 16 : 20), vertical, 4, vertical);
                     row->setSpacing(compact ? 6 : (network ? 9 : 12));
@@ -1299,7 +1300,7 @@ private:
                 }
                 card.icon->setFixedSize(badge, badge);
                 card.icon->setVisible(cell >= 175);
-                card.text->setSpacing(listMode ? 2 : explorer ? 4 : 5);
+                card.text->setSpacing(listMode ? 2 : onyx ? 4 : 5);
                 if (card.action)
                     card.action->setVisible(cell >= 172 + card.action->sizeHint().width());
                 if (!card.percent->text().isEmpty()) {
@@ -1307,7 +1308,7 @@ private:
                     const int actionWidth = card.action && !card.action->isHidden() ? card.action->width() + row->spacing() : 0;
                     const int threshold = 82 + badge + fontMetrics().averageCharWidth() * 11 +
                                           card.percent->sizeHint().width() + actionWidth;
-                    card.percent->setVisible(!explorer && cell >= threshold);
+                    card.percent->setVisible(!onyx && cell >= threshold);
                 }
                 const int needed = qMax(row->minimumSize().height(), row->totalHeightForWidth(cell));
                 if (position % used < narrow)

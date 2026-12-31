@@ -1,6 +1,6 @@
 [← Dolphin Design](../README.md) · **English** · [Français](guide.fr.md)
 
-# Install and maintain Dolphin Design 2.11.0
+# Install and maintain Dolphin Design 2.12.0
 
 [Verify](#verify-the-installer) · [Requirements](#requirements) · [Install](#installation) · [Update](#updates) · [Build](#build-from-source) · [Restore](#recovery) · [Troubleshoot](#troubleshooting) · [Local data](#local-data)
 
@@ -10,19 +10,19 @@ Save these three files in the same local folder. **Verify the launcher before op
 
 | Download | Purpose |
 | --- | --- |
-| [dolphin-design-2.11.0-kde.desktop](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.11.0/dolphin-design-2.11.0-kde.desktop) | Standalone KDE launcher with the kit and source code |
-| [dolphin-design-2.11.0-kde.desktop.sig](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.11.0/dolphin-design-2.11.0-kde.desktop.sig) | Detached Ed25519 signature |
-| [release.pub](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.11.0/release.pub) | Project public key |
+| [dolphin-design-2.12.0-kde.desktop](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.12.0/dolphin-design-2.12.0-kde.desktop) | Standalone KDE launcher with the kit and source code |
+| [dolphin-design-2.12.0-kde.desktop.sig](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.12.0/dolphin-design-2.12.0-kde.desktop.sig) | Detached Ed25519 signature |
+| [release.pub](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.12.0/release.pub) | Project public key |
 
 Open a terminal in that folder. The first check compares the key file with the project's published SHA-256 fingerprint. The second verifies the launcher signature. If you already have a trusted copy of the key, use it.
 
 ```bash
-kit=dolphin-design-2.11.0-kde.desktop
+kit=dolphin-design-2.12.0-kde.desktop
 echo '367d786e962449360dbf53e4c7dfe44ee4dfef0ef9d4a14273987b5216c09fc5  release.pub' | sha256sum --check - &&
 openssl pkeyutl -verify -rawin -pubin -inkey release.pub -sigfile "$kit.sig" -in "$kit"
 ```
 
-**Stop if either check fails.** Download a fresh copy from [the release](https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.11.0). For another signed file, change the value of `kit` to its exact filename and use the matching `.sig`.
+**Stop if either check fails.** Download a fresh copy from [the release](https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.12.0). For another signed file, change the value of `kit` to its exact filename and use the matching `.sig`.
 
 ## Requirements
 
@@ -52,7 +52,7 @@ python3 installer.py install --updates manual
 python3 installer.py check
 ```
 
-For a first installation you can add `--theme graphite`, `--theme slate`, `--theme porcelain` or `--theme explorer` to the install command.
+New installations use **Onyx** by default. To choose a theme, add `--theme onyx`, `--theme graphite`, `--theme slate` or `--theme porcelain` to the command. Updates keep your current theme unless you specify a new one.
 
 </details>
 
@@ -72,7 +72,7 @@ The manager looks for a signed distribution kit, then a Linux archive for your C
 
 ## Build from source
 
-Use a checkout or download the [source archive](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.11.0/dolphin-design-2.11.0-source.tar.gz) and its [signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.11.0/dolphin-design-2.11.0-source.tar.gz.sig). [Verify](#verify-the-installer) the archive before extracting it. Build in an environment matching your desktop.
+Use a checkout or download the [source archive](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.12.0/dolphin-design-2.12.0-source.tar.gz) and its [signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.12.0/dolphin-design-2.12.0-source.tar.gz.sig). [Verify](#verify-the-installer) the archive before extracting it. Build in an environment matching your desktop.
 
 | Component | Required tools and development files |
 | --- | --- |
@@ -94,7 +94,11 @@ Package names vary by distribution. For extracted development files, use `./buil
 </details>
 
 > [!WARNING]
-> To try a temporary profile before installing, run `python3 preview.py` for Graphite or `python3 preview.py --explorer` for Explorer 11. The preview can access **real drives and files** with your account's permissions. Keep personal files out of the temporary folder, which is normally deleted on exit.
+> To try a temporary profile before installing, run `python3 preview.py` for Onyx or `python3 preview.py --graphite` for Graphite. The preview can access **real drives and files** with your account's permissions. Keep personal files out of the temporary folder, which is normally deleted on exit.
+
+## After a KDE update
+
+Open **Dolphin Design → Maintenance → Compatibility** to check the Dolphin and Qt versions and the active widget style. The launcher can open native Dolphin while a repair is pending. [Diagnostics, native mode and local rebuilds](2.12.0/README.md)
 
 ## Recovery
 
@@ -132,7 +136,7 @@ Replace `ID` with the selected backup ID. The separate `rollback` command uses a
 
 ## Troubleshooting
 
-- **The launcher opens as text or does nothing.** Save it locally and open it from Dolphin. Alternatively, download the [terminal installer](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.11.0/dolphin-design-2.11.0-fedora45-x86_64.run) and its [signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.11.0/dolphin-design-2.11.0-fedora45-x86_64.run.sig). [Verify it](#verify-the-installer) with `kit=dolphin-design-2.11.0-fedora45-x86_64.run`, then run `python3 -I "$kit" --check && python3 -I "$kit"` in the same terminal.
+- **The launcher opens as text or does nothing.** Save it locally and open it from Dolphin. Alternatively, download the [terminal installer](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.12.0/dolphin-design-2.12.0-fedora45-x86_64.run) and its [signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.12.0/dolphin-design-2.12.0-fedora45-x86_64.run.sig). [Verify it](#verify-the-installer) with `kit=dolphin-design-2.12.0-fedora45-x86_64.run`, then run `python3 -I "$kit" --check && python3 -I "$kit"` in the same terminal.
 - **An older manager only offers a GitHub link.** Select the stable channel and try **Check now**. If the kit is still unavailable, open the verified KDE launcher and apply the local kit.
 - **Dolphin lost the design after a system update.** The per-user launcher at `~/.local/bin/dolphin` uses `LD_PRELOAD` to load two modules that depend on Dolphin's private interfaces. If validation fails, it launches Dolphin without the modules. Switch to native mode to restore the palette and icons too. A new Dolphin series may require a local rebuild.
 - **A file is damaged.** Check **Maintenance**. Run `python3 installer.py audit` from the local kit. Repair requires the kit matching the installed version.

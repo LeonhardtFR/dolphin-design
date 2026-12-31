@@ -1,4 +1,4 @@
-// Window-local presentation of the process-wide KIO copy jobs. This child
+// Window-local presentation of the process-wide KIO and Ark jobs. This child
 // surface never grabs the mouse, runs a nested event loop or owns a job.
 namespace TransferUI {
 using Job = DolphinTransfer;
@@ -29,6 +29,7 @@ QColor tone(const QPalette &pal, Job::State state)
 
 struct Totals {
     int active=0, running=0, paused=0, failed=0, cancelled=0;
+    int extractions=0, runningCopies=0, reported=-1;
     bool unknown=false, suspendable=false, resumable=false;
     quint64 bytes=0, total=0, speed=0;
     explicit Totals(const QList<Job> &jobs)
@@ -41,12 +42,15 @@ struct Totals {
             if (j.state==Job::Cancelled) { ++cancelled; continue; }
             if (j.active()) {
                 ++active;
+                if (j.extracting) ++extractions;
+                if (!j.total && j.percent>0) reported=j.percent;
                 if (!j.total) unknown=true;
                 if (j.state==Job::Paused) {
                     ++paused;
                     resumable|=j.canPause;
                 } else {
                     ++running;
+                    if (!j.extracting) ++runningCopies;
                     speed+=j.speed;
                     suspendable|=j.canPause;
                 }
@@ -55,16 +59,22 @@ struct Totals {
             bytes+=qMin(j.bytes,j.total);
         }
     }
-    int percent() const { return unknown || !total ? -1 : int(100.*bytes/total); }
+    int percent() const
+    {
+        if (unknown || !total) return active==1 ? reported : -1;
+        return int(100.*bytes/total);
+    }
     QString caption() const
     {
+        if (active && extractions==active)
+            return active==1 ? label("Extracting") : label("%1 extractions").arg(active);
         if (active) return active==1 ? label("1 transfer") : label("%1 transfers").arg(active);
         if (failed) return failed==1?label("Transfer failed"):label("%1 failed transfers").arg(failed);
         return cancelled ? label("Transfers stopped") : label("Completed");
     }
 };
 
-enum Glyph { Pause, Resume, Close, Stop, Retry, Folder, Clear, Up, Down, Check, Warning, Transfer, Keep, Confirm };
+enum Glyph { Pause, Resume, Close, Stop, Retry, Folder, Clear, Up, Down, Check, Warning, Transfer, Pin, Keep, Confirm };
 
 void glyph(QPainter &p, Glyph id, QPointF center, QColor color, qreal scale=1.)
 {
@@ -102,6 +112,10 @@ void glyph(QPainter &p, Glyph id, QPointF center, QColor color, qreal scale=1.)
         const int s=id==Up?1:-1;
         p.drawLine(-5,2*s,0,-3*s); p.drawLine(0,-3*s,5,2*s); break;
     }
+    case Pin:
+        p.drawPolygon(QPolygonF{{2,-7},{7,-2},{4,-1},{1,2},{1,6},{-6,-1},{-2,-1},{1,-4}});
+        p.drawLine(-6,6,-2,2);
+        break;
     case Transfer:
         p.drawPolyline(QPolygonF{{-6,-2.5},{6,-2.5},{2.5,-6}});
         p.drawPolyline(QPolygonF{{6,2.5},{-6,2.5},{-2.5,6}}); break;
@@ -138,14 +152,15 @@ public:
         p.setRenderHint(QPainter::Antialiasing);
         const auto pal=palette();
         const auto bg=pal.window().color(),ink=pal.windowText().color();
-        const auto fg=shape==Stop ? tone(pal,Job::Failed) : ink;
+        const auto fg=shape==Stop ? tone(pal,Job::Failed) :
+            isChecked()?designReadableAccent(pal.link().color(),bg,ink):ink;
         const bool choice=shape==Keep || shape==Confirm;
         const qreal level=isDown()?1.:qMax(hasFocus()?.6:0.,hover.value());
-        if (choice || level>0.) {
+        if (choice || isChecked() || level>0.) {
             const auto focus=designReadableAccent(pal.link().color(),bg,ink);
             p.setPen(hasFocus()?QPen(focus,1.5):QPen(Qt::NoPen));
             p.setBrush(shape==Confirm ? QColor("#b62d41").darker(100+qRound(16*level)) :
-                dolphinMixColor(bg,fg,(choice?.12:.03)+level*.09));
+                dolphinMixColor(bg,fg,(choice||isChecked()?.12:.03)+level*.09));
             p.drawRoundedRect(QRectF(rect()).adjusted(1,1,-1,-1),7,7);
         }
         if (choice) {
@@ -156,6 +171,7 @@ public:
         glyph(p,shape,QPointF(15,height()/2.),fg);
         if (!caption.isEmpty()) {
             p.setPen(fg);
+            if (width()<=36) return;
             const auto r=rect().adjusted(29,0,-6,0);
             p.drawText(r,Qt::AlignVCenter|Qt::AlignLeft,fontMetrics().elidedText(caption,Qt::ElideRight,r.width()));
         }
@@ -165,10 +181,34 @@ public:
     void hideEvent(QHideEvent *e) override { QAbstractButton::hideEvent(e); hover.move(0.,false); }
 };
 
+// Only animate indeterminate jobs while their indicator is on screen.
+// No guessed percentage, timer while idle or motion when effects are off.
+class Activity final : public QVariantAnimation {
+public:
+    explicit Activity(QWidget *target):QVariantAnimation(target)
+    {
+        setStartValue(0.);
+        setEndValue(1.);
+        setLoopCount(-1);
+        connect(this,&QVariantAnimation::valueChanged,target,[target]{ target->update(); });
+    }
+    void sync(QWidget *target, bool busy)
+    {
+        if (!busy || !target->isVisible() || !designFlag("fxPanel") || !dolphinMotionEnabled(target)) {
+            stop();
+        } else if (state()!=Running) {
+            setDuration(qBound(850,dolphinDuration(1400),3200));
+            start();
+        }
+    }
+    qreal phase() const { return state()==Running ? currentValue().toReal() : .25; }
+};
+
 class Badge final : public QAbstractButton {
     Totals info{QList<Job>{}};
-    bool top, expanded=false;
+    bool top, expanded=false, idle=false;
     QString caption,detail;
+    Activity activity{this};
     DolphinTransition progress;
     qreal value=0, lastTarget=-1;
 public:
@@ -183,15 +223,17 @@ public:
         setProperty("transferFailures",0);
         hide();
     }
-    void sync(const Totals &t, int room, bool open)
+    void sync(const Totals &t, int room, bool open, bool resting)
     {
         expanded=open;
         info=t;
         if (property("transferCount").toInt()!=t.active) setProperty("transferCount",t.active);
         if (property("transferFailures").toInt()!=t.failed) setProperty("transferFailures",t.failed);
-        caption=t.caption();
+        idle=resting;
+        caption=idle?label("No transfers"):t.caption();
         detail=t.active && t.failed?label("Alert"):t.percent()>=0 && t.active?QString::number(t.percent())+" %":QString();
         auto hint=caption+(detail.isEmpty()?QString():" · "+detail);
+        if (idle) hint=label("Transfers")+" · "+caption;
         if (t.speed) hint+=" · "+label("%1/s").arg(sizeText(t.speed));
         if (accessibleName()!=hint) {
             setToolTip(Qt::convertFromPlainText(hint));
@@ -205,6 +247,7 @@ public:
         if (room<reduced) caption.clear();
         const int w=caption.isEmpty()?32:detail.isEmpty()?reduced:full;
         if(width()!=w)setFixedWidth(w);
+        activity.sync(this,t.running && t.percent()<0 && !t.failed);
         const double target=t.percent()<0?.22:t.percent()/100.;
         if (!qFuzzyCompare(1.+target,1.+lastTarget)) {
             lastTarget=target;
@@ -212,6 +255,12 @@ public:
         }
         update();
     }
+    void showEvent(QShowEvent *e) override
+    {
+        QAbstractButton::showEvent(e);
+        activity.sync(this,info.running && info.percent()<0 && !info.failed);
+    }
+    void hideEvent(QHideEvent *e) override { activity.stop(); QAbstractButton::hideEvent(e); }
     void enterEvent(QEnterEvent *e) override { QAbstractButton::enterEvent(e);update(); }
     void leaveEvent(QEvent *e) override { QAbstractButton::leaveEvent(e);update(); }
     void paintEvent(QPaintEvent *) override
@@ -220,17 +269,23 @@ public:
         const auto pal=palette();
         const bool paused=info.paused && !info.running;
         const QColor fg=pal.windowText().color(),base=pal.window().color();
-        const auto signal=info.failed?tone(pal,Job::Failed):paused?tone(pal,Job::Paused):
+        const auto signal=idle?dolphinMixColor(base,fg,.80):info.failed?tone(pal,Job::Failed):paused?tone(pal,Job::Paused):
             !info.active?tone(pal,info.cancelled?Job::Cancelled:Job::Done):designReadableAccent(pal.link().color(),base,fg);
-        p.setBrush(dolphinMixColor(base,signal,underMouse()||isDown()?.27:expanded?.21:.14));
+        p.setBrush(dolphinMixColor(base,signal,underMouse()||isDown()?.22:expanded?.15:idle?.065:.14));
         p.setPen(hasFocus()?QPen(signal):QPen(Qt::NoPen));
         p.drawRoundedRect(QRectF(rect()).adjusted(.5,.5,-.5,-.5),8,8);
         const QRectF ring(6,height()/2.-9.5,19,19);
+        if (idle) {
+            glyph(p,Transfer,ring.center(),signal,1.08);
+        } else {
         p.setPen(QPen(dolphinMixColor(base,signal,.32),2));
         p.setBrush(Qt::NoBrush);p.drawEllipse(ring);
         p.setPen(QPen(signal,2.1,Qt::SolidLine,Qt::RoundCap));
-        p.drawArc(ring,90*16,-qRound(qMax(.025,value)*5760));
+        if (info.running && info.percent()<0 && !info.failed)
+            p.drawArc(ring,90*16-qRound(5760*activity.phase()),-90*16);
+        else p.drawArc(ring,90*16,-qRound(qMax(.025,value)*5760));
         glyph(p,info.failed?Warning:paused?Pause:info.active?Transfer:info.cancelled?Stop:Check,ring.center(),signal,.82);
+        }
         if (caption.isEmpty())return;
         const int d=detail.isEmpty()?0:fontMetrics().horizontalAdvance(detail)+8;
         p.setPen(fg);
@@ -249,6 +304,7 @@ class Row final : public QWidget {
     bool confirming=false;
     QIcon art;
     QString artStyle;
+    Activity activity{this};
     DolphinTransition progress;
     qreal fraction=0, lastRatio=-1;
     int baseHeight() const { return qMax(98,fontMetrics().height()*3+47); }
@@ -315,7 +371,7 @@ class Row final : public QWidget {
         stop->setVisible(!confirming && (!job.active() || job.canCancel));
         if (confirming) {
             if (!question)createConfirmation();
-            question->setText(label(job.moving?"Stop this move?":"Stop this copy?"));
+            question->setText(label(job.extracting?"Stop this extraction?":job.moving?"Stop this move?":"Stop this copy?"));
             confirm->setAccessibleDescription(question->text()+" "+job.name);
         }
         layoutControls();
@@ -393,11 +449,13 @@ public:
         if(identity) {
             setProperty("sourceName",job.name);
             auto text=job.name+" · "+job.destination;
+            if (job.extracting) text=label("Extraction")+" · "+text;
             if (!job.error.isEmpty()) text+="\n"+job.error;
             setToolTip(Qt::convertFromPlainText(text));
             setAccessibleName(text);
         }
         if (sourceChange || artStyle!=designIconStyle())refreshArt();
+        activity.sync(this,job.extracting && job.state==Job::Running && !job.total && !job.percent);
         const auto ratio=job.state==Job::Done?1.:job.total?double(job.bytes)/job.total:job.percent/100.;
         const qreal target=qBound(0.,ratio,1.);
         if (stateChange || !qFuzzyCompare(1.+target,1.+lastRatio)) {
@@ -406,6 +464,12 @@ public:
         }
         update();
     }
+    void showEvent(QShowEvent *e) override
+    {
+        QWidget::showEvent(e);
+        activity.sync(this,job.extracting && job.state==Job::Running && !job.total && !job.percent);
+    }
+    void hideEvent(QHideEvent *e) override { activity.stop(); QWidget::hideEvent(e); }
     void resizeEvent(QResizeEvent *) override { layoutControls(); }
     void changeEvent(QEvent *event) override
     {
@@ -430,9 +494,10 @@ public:
                        p.fontMetrics().elidedText(s,Qt::ElideMiddle,rect.width()));
         };
         auto f=font();f.setWeight(QFont::DemiBold);p.setFont(f);
-        draw({45,8,span,line+1},job.sourceCount>1 ? label("%1 items").arg(job.sourceCount) : job.name,fg);
+        draw({45,8,span,line+1},job.sourceCount>1 ? label("%1 items").arg(job.sourceCount) : job.extracting && job.name.isEmpty()?label("Archive"):job.name,fg);
         f=font();f.setPointSizeF(qMax(8.,fontInfo().pointSizeF()-.75));p.setFont(f);
-        const auto detail=label(job.moving?"Moving to %1":"Copying to %1").arg(job.destination);
+        const auto detail=job.extracting && job.destination.isEmpty()?label("Extraction"):
+            label(job.extracting?"Extract to %1":job.moving?"Moving to %1":"Copying to %1").arg(job.destination);
         draw({45,10+line,span,line},detail,sub);
         const auto track=QRectF(1,y,w-2,5);
         p.setPen(Qt::NoPen);
@@ -441,7 +506,11 @@ public:
         fill.setColorAt(0,job.state==Job::Running?dolphinMixColor(color,pal.link().color(),.6):color);
         fill.setColorAt(1,color);
         p.setBrush(fill);
-        p.drawRoundedRect(QRectF(1,y,(w-2)*fraction,5),2.5,2.5);
+        if (job.extracting && job.state==Job::Running && !job.total && !job.percent) {
+            const auto part=(w-2)*.24;
+            const auto phase=1.-qAbs(2.*activity.phase()-1.);
+            p.drawRoundedRect(QRectF(1+phase*(w-2-part),y,part,5),2.5,2.5);
+        } else p.drawRoundedRect(QRectF(1,y,(w-2)*fraction,5),2.5,2.5);
         const auto percent=job.state==Job::Done?100:job.total?qMin(100,int(100.*job.bytes/job.total)):job.percent;
         const bool known=job.total || job.state==Job::Done || percent>0;
         const QString mark=known && job.state!=Job::Failed?QString::number(percent)+" %":QString();
@@ -456,14 +525,14 @@ public:
         else if (job.speed) {
             hint=label("%1/s").arg(sizeText(job.speed));
             if (job.total>job.bytes)hint+=" · "+duration((job.total-job.bytes)/job.speed);
-        } else hint=job.bytes || job.percent ? label("In progress") : label("Preparing…");
+        } else hint=job.extracting?label("Extracting…"):job.bytes || job.percent ? label("In progress") : label("Preparing…");
         if (job.state==Job::Failed) {
             draw({1,dy,w-3,line},hint,color);
         } else {
             const int right=qMin(w/2,p.fontMetrics().horizontalAdvance(hint)+1);
             draw({w-right-2,dy,right,line},hint,sub,true);
             const auto sizes=job.total?label("%1 of %2").arg(sizeText(job.bytes),sizeText(job.total)):sizeText(job.bytes);
-            if(w-right-left>60)draw({left+10,dy,w-right-left-19,line},sizes,sub);
+            if((!job.extracting || job.total || job.bytes) && w-right-left>60)draw({left+10,dy,w-right-left-19,line},sizes,sub);
         }
         p.setPen(dolphinMixColor(bg,fg,.12)); p.drawLine(0,height()-1,w,height()-1);
     }
@@ -474,13 +543,20 @@ class Panel final : public QWidget {
     QPointer<Badge> bottom,top;
     QPointer<QAction> topAction;
     QAction *history;
-    Control *fold,*batch,*clear;
+    QMainWindow *const owner;
+    QWidget *const footer;
+    Control *fold,*pin,*batch,*clear;
     QScrollArea *area;
     QWidget *list;
     QVBoxLayout *stack;
     QHash<quint64,Row*> views;
     Totals info{QList<Job>{}};
-    bool expanded=false,atTop=false,shown=false;
+    // Pinning controls availability of the badge, never the popup.
+    bool expanded=false,atTop=false,shown=false,pinned=false;
+    int lastBarWidth=-1, lastOwnerWidth=-1;
+    QFont lastFont;
+    QTimer autoFold;
+    QLabel *empty;
     int header=80,foot=45;
     quint64 latest=0, firstError=0;
     QTimer expire,sample;
@@ -502,9 +578,27 @@ class Panel final : public QWidget {
         if (v<1.)alpha->setOpacity(v);
         position();
     }
+    void paintGraph(QPainter &p,int end,int bottomY,const QPalette &pal)
+    {
+        const auto peak=*std::max_element(speeds.cbegin(),speeds.cend());
+        const qreal step=98./qMax<qsizetype>(7,speeds.size()-1);
+        QPainterPath curve;
+        for (int i=0;i<speeds.size();++i) {
+            const QPointF point(end-(speeds.size()-1-i)*step,
+                    bottomY-20.*speeds.at(i)/qMax<quint64>(1,peak));
+            if(i==0)curve.moveTo(point);else curve.lineTo(point);
+        }
+        p.setPen(QPen(tone(pal,Job::Running),1.6,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+        p.setBrush(Qt::NoBrush);p.drawPath(curve);
+    }
+    bool showVolume() const
+    {
+        return (!info.failed || info.active) && (clear->isHidden() || batch->isHidden()) &&
+               (info.unknown || info.total) && !(info.extractions && info.unknown);
+    }
     void position()
     {
-        auto *win=parentWidget();
+        auto *win=owner;
         auto *b=anchor();
         if (!win || !b || !isVisible())return;
         const int room=qMax(0,win->width()-20);
@@ -514,15 +608,20 @@ class Panel final : public QWidget {
         const int edge=bar && b->isVisible()?bar->mapTo(win,atTop?QPoint(0,bar->height()):QPoint()).y():
             atTop?0:win->height();
         const int limit=qMax(1,(atTop?win->height()-edge:edge)-2*pad);
-        int contentHeight=0;
+        foot=(!batch->isHidden() || !clear->isHidden() || showVolume())?45:0;
+        int contentHeight=stack->count()?0:qMax(58,2*fontMetrics().height()+16);
         for (int i=0;i<qMin(4,stack->count());++i)
             contentHeight+=stack->itemAt(i)->widget()->minimumHeight();
         header=qMax(76,2*fontMetrics().height()+39);
         const int h=qMin(limit,header+foot+contentHeight);
         const int slide=qRound((1.-flight.value())*11)*(atTop?-1:1);
-        setGeometry(qMax(0,win->width()-w-10),(atTop?edge+pad:edge-pad-h)+slide,w,h);
+        const int right=bar && b->isVisible()?bar->mapTo(win,QPoint(bar->width(),0)).x():win->width();
+        const int left=qBound(10,right-w-10,qMax(10,win->width()-w-10));
+        setGeometry(left,(atTop?edge+pad:edge-pad-h)+slide,w,h);
         area->setGeometry(12,header,w-24,qMax(0,h-header-foot));
+        empty->setGeometry(area->geometry());
         fold->move(w-46,11);
+        pin->move(w-81,11);
         const int maxButton=qMax(0,(w-26)/2);
         const int bw=qMin(maxButton,fontMetrics().horizontalAdvance(batch->caption)+42);
         batch->setFixedWidth(bw);
@@ -532,13 +631,48 @@ class Panel final : public QWidget {
         clear->move(batch->isVisible()?10:w-11-cw,h-foot+7);
     }
 
+    void updatePin()
+    {
+        pin->setChecked(pinned);
+        pin->configure(Pin,pinned?label("Unpin transfer indicator"):label("Pin transfer indicator"));
+        pin->setVisible(designTransfersEnabled());
+    }
+
+    void savePin()
+    {
+        const auto path=designConfigPath("dolphin-design.json");
+        QLockFile lock(path+".lock");
+        // Patch just this flag on the latest saved profile. Never serialize
+        // an in-progress preview or overwrite a damaged settings file.
+        const auto change=[&] {
+            if (!lock.tryLock(0) || QFileInfo(path).isSymLink()) return false;
+            const auto doc=designDocument(path);
+            if (!doc || (QFileInfo::exists(path) && !designValidPreset(*doc))) return false;
+            auto next=doc->isEmpty()?designDefaults():*doc;
+            next["transferPinned"]=!pinned;
+            if (!designWriteJson(path,next)) return false;
+            designPreferences()["transferPinned"]=!pinned;
+            return true;
+        };
+        if (!change()) {
+            updatePin();
+            QToolTip::showText(pin->mapToGlobal(QPoint(0,0)),label("Could not save the pin setting."),pin);
+            return;
+        }
+        // Keep the page in other Dolphin windows in sync without forcing
+        // the settings dialog to save unrelated changes.
+        for (auto *w : QApplication::topLevelWidgets())
+            if (w->inherits("DolphinMainWindow"))
+                QCoreApplication::postEvent(w,new QEvent(studioChangedEvent()));
+        layoutChanged(atTop);
+    }
+
     void setExpanded(bool showPanel)
     {
-        if (showPanel==expanded || (showPanel && jobs->items().isEmpty()))return;
+        if (showPanel==expanded) return;
+        autoFold.stop();
         expanded=showPanel;
         if (expanded) {
-            shown=true;
-            expire.stop();
             transition(flight.value());
             show();
             raise();
@@ -549,7 +683,6 @@ class Panel final : public QWidget {
             qApp->removeEventFilter(this);
             sample.stop();
             for(auto *r:std::as_const(views)) r->resetConfirmation();
-            if (!info.active && !info.failed)expire.start(2100);
         }
         updateBadges();
         flight.move(expanded?1.:0.,designFlag("fxPanel"));
@@ -621,12 +754,22 @@ class Panel final : public QWidget {
             stack->removeWidget(r);r->hide();r->deleteLater();
             i=views.erase(i);
         }
+        empty->setVisible(n==0);
+        area->setVisible(n!=0);
         clear->setVisible(n>info.active+info.failed);
         const auto caption=info.suspendable?label("Pause all"):label("Resume all");
         batch->configure(info.suspendable?Pause:Resume,caption);
         batch->caption=caption;
-        batch->setVisible(info.suspendable || info.resumable);
-        if (!info.running || !designFlag("transferGraph")) sample.stop();
+        // Ark can cancel an extraction but cannot always pause it. Do not
+        // offer "Pause all" for a group only partially supporting the action.
+        const bool allControllable=std::none_of(snapshot.cbegin(),snapshot.cend(),[](const Job &j){
+            return j.active() && !j.canPause;
+        });
+        batch->setVisible(allControllable && (info.suspendable || info.resumable));
+        if ((!info.runningCopies && !info.speed) || !designFlag("transferGraph")) {
+            sample.stop();
+            speeds.clear();
+        }
         else if (!sample.isActive())sample.start();
         position();
         update();
@@ -640,42 +783,50 @@ class Panel final : public QWidget {
         latest=qMax(latest,first);
         const bool wasActive=info.active;
         info=Totals(items);
-        history->setEnabled(!items.isEmpty());
+        history->setEnabled(!items.isEmpty() || (pinned && designTransfersEnabled()));
+        if (info.active || info.failed || items.isEmpty()) autoFold.stop();
+        // Changes only refresh the badge. Only a user action opens details.
         if (items.isEmpty()) {
             expire.stop();speeds.clear();shown=false;
-            setExpanded(false);
-        } else if(info.active || info.failed || expanded) {
+            if (!pinned) setExpanded(false);
+        } else if (info.active || info.failed) {
             expire.stop();shown=true;
-        } else if(fresh || wasActive || (shown && !expire.isActive())) {
+        } else if (fresh || wasActive || (shown && !expire.isActive())) {
             shown=true;
             expire.start(3600);
         }
+        if (expanded && designFlag("transferAutoFold",false) && !info.failed && !info.active &&
+            (wasActive || fresh) && !items.isEmpty()) autoFold.start(3600);
         updateBadges();
         syncRows();
     }
     void updateBadges()
     {
         if (!bottom || !topAction || !top)return;
-        const bool showIndicator=shown && designTransfersEnabled();
+        const bool showIndicator=(shown || pinned || expanded) && designTransfersEnabled();
+        const bool idle=jobs->items().isEmpty() || (!shown && !info.active && !info.failed);
         auto *bar=bottom->parentWidget();
-        const int room=bar->width()-(bar->width()>510?236:188);
+        lastBarWidth=bar->width();
+        lastOwnerWidth=owner->width();
+        lastFont=bottom->font();
+        const int room=lastBarWidth-(lastBarWidth>510?236:188);
         const bool previous=!bottom->isHidden();
         const bool beforeTop=topAction->isVisible();
         const int lastTop=top->width();
         if (showIndicator) {
-            bottom->sync(info,room,expanded);
-            top->sync(info,parentWidget()->width()>=1060?220:32,expanded);
+            if (atTop) top->sync(info,lastOwnerWidth>=1060?220:32,expanded,idle);
+            else bottom->sync(info,qMax(0,room),expanded,idle);
         }
-        bottom->setVisible(showIndicator&&!atTop);
+        bottom->setVisible(showIndicator && !atTop);
         topAction->setVisible(showIndicator&&atTop);
         if (previous!=!bottom->isHidden() || beforeTop!=topAction->isVisible() ||
             (topAction->isVisible() && lastTop!=top->width()))changed();
-        if (expanded)QTimer::singleShot(0,this,[this]{position();});
+        if (expanded) QTimer::singleShot(0,this,[this]{position();});
     }
 public:
     Panel(QMainWindow *win, QWidget *status, QHBoxLayout *row, QToolBar *bar, QAction *tail,
           QAction *entry, std::function<void()> refresh, std::function<void(const QUrl &)> go)
-        :QWidget(win),jobs(DolphinTransferJobs::instance()),history(entry),
+        :QWidget(win),jobs(DolphinTransferJobs::instance()),history(entry),owner(win),footer(status),
          flight(this,195,[this](qreal v){transition(v);}),changed(std::move(refresh)),navigate(std::move(go))
     {
         setObjectName("DolphinTransferPanel");
@@ -693,6 +844,15 @@ public:
         setGraphicsEffect(alpha);alpha->setEnabled(false);
         fold=new Control(this,"DolphinTransferFold",Down,label("Collapse transfers"));
         connect(fold,&QAbstractButton::clicked,this,[this]{setExpanded(false);});
+        pin=new Control(this,"DolphinTransferPin",Pin,{});
+        pin->setCheckable(true);
+        connect(pin,&QAbstractButton::clicked,this,[this]{savePin();});
+        empty=new DolphinElidedLabel(Qt::ElideRight,this);
+        empty->setText(label("Copies, moves and extractions will appear here."));
+        empty->setObjectName("DolphinTransferEmpty");
+        empty->setAlignment(Qt::AlignCenter);
+        empty->setWordWrap(true);
+        empty->hide();
         area=new QScrollArea(this);
         area->setFrameShape(QFrame::NoFrame);
         area->setWidgetResizable(true);
@@ -717,9 +877,13 @@ public:
                     jobs->pause(item.id,suspend);
             }
         });
+        autoFold.setSingleShot(true);
+        connect(&autoFold,&QTimer::timeout,this,[this]{
+            if (!info.active && !info.failed && designFlag("transferAutoFold",false))setExpanded(false);
+        });
         expire.setSingleShot(true);
         connect(&expire,&QTimer::timeout,this,[this]{
-            if (!expanded && !info.active && !info.failed) { shown=false;updateBadges(); }
+            if (!info.active && !info.failed) { shown=false;updateBadges(); }
         });
         sample.setInterval(600);
         connect(&sample,&QTimer::timeout,this,[this]{
@@ -733,6 +897,10 @@ public:
         // A newly attached window inherits live jobs and unresolved errors,
         // without replaying old completion notifications.
         if (!jobs->items().isEmpty()) latest=jobs->items().first().id;
+        pinned=designFlag("transferPinned");
+        atTop=designTransfersOnTop() && !bar->isHidden();
+        updatePin();
+        fold->configure(atTop?Up:Down,label("Collapse transfers"));
         jobs->watch(this,[this]{sync();});
         sync();
     }
@@ -741,11 +909,25 @@ public:
     void layoutChanged(bool topAvailable)
     {
         const bool next=designTransfersOnTop() && topAvailable;
+        const bool wasPinned=pinned;
+        pinned=designFlag("transferPinned");
+        if (!designFlag("transferAutoFold",false)) autoFold.stop();
+        if (!designTransfersEnabled() && expanded && !pin->isHidden()) setExpanded(false);
+        const bool changedSettings=pinned!=wasPinned || pin->isHidden()==designTransfersEnabled();
+        const bool moved=next!=atTop;
+        if (changedSettings) {
+            updatePin();
+            history->setEnabled(!jobs->items().isEmpty() || (pinned && designTransfersEnabled()));
+        }
         if (next!=atTop) {
             atTop=next;
             fold->configure(atTop?Up:Down,label("Collapse transfers"));
         }
-        if (shown || inFooter() || toolbarWidth())updateBadges();
+        // Selection changes also request layout. Only measure and repaint
+        // the indicator when its available space, font or settings changed.
+        if (changedSettings || moved || lastBarWidth!=footer->width() ||
+            lastOwnerWidth!=owner->width() || (bottom && lastFont!=bottom->font()))
+            updateBadges();
         if(expanded)position();
     }
 protected:
@@ -755,7 +937,7 @@ protected:
         if ((event->type()==QEvent::ShortcutOverride || event->type()==QEvent::KeyPress) &&
             static_cast<QKeyEvent*>(event)->key()==Qt::Key_Escape) {
             auto *w=qobject_cast<QWidget *>(watched);
-            if (w && w->window()==parentWidget()){
+            if (w && w->window()==owner){
                 if (event->type()==QEvent::ShortcutOverride) {
                     event->accept();
                     return true;
@@ -770,7 +952,15 @@ protected:
             auto *b=anchor();
             if (!rect().contains(mapFromGlobal(pt)) && (!b || !b->isVisible() || !b->rect().contains(b->mapFromGlobal(pt))))
                 setExpanded(false);
-        } else if(watched==parentWidget() && (event->type()==QEvent::WindowDeactivate || event->type()==QEvent::Hide))
+        } else if (watched==owner && event->type()==QEvent::WindowDeactivate) {
+            // Without Plasma's notification service KDE may auto-show a
+            // progress widget. This must not close a manually opened list.
+            QTimer::singleShot(0,this,[this] {
+                auto *front=QApplication::activeWindow();
+                if (front && front->inherits("KWidgetJobTrackerPrivate::ProgressWidget")) return;
+                setExpanded(false);
+            });
+        } else if (watched==owner && event->type()==QEvent::Hide)
             setExpanded(false);
         return false;
     }
@@ -784,46 +974,44 @@ protected:
         const auto edge=dolphinMixColor(base,fg,.15);
         const QRectF box=QRectF(rect()).adjusted(.5,.5,-.5,-.5);
         QLinearGradient surface(0,0,0,header);
-        surface.setColorAt(0,dolphinMixColor(base,accent,.085));surface.setColorAt(1,base);
+        // Blend only the background into the view. Keep the text, controls and
+        // progress bars solid without capturing the underlying file list.
+        const int transparency=designPreferences().value("transferTransparency").toInt(defaultTransferTransparency);
+        auto tint=dolphinMixColor(base,accent,.085), body=base;
+        const qreal opacity=1.-qBound(0,transparency,maxTransferTransparency)/100.;
+        tint.setAlphaF(opacity);
+        body.setAlphaF(opacity);
+        surface.setColorAt(0,tint);
+        surface.setColorAt(1,body);
         p.setPen(edge);p.setBrush(surface);p.drawRoundedRect(box,15,15);
-        p.setPen(edge);p.drawLine(1,header-1,width()-2,header-1);
-        p.drawLine(1,height()-foot,width()-2,height()-foot);
+        p.setPen(edge);
+        p.drawLine(1,header-1,width()-2,header-1);
+        if (foot) p.drawLine(1,height()-foot,width()-2,height()-foot);
         auto f=font(); f.setWeight(QFont::DemiBold);f.setPointSizeF(fontInfo().pointSizeF()+2);
         p.setFont(f);p.setPen(fg);
         const auto title=label("Transfers");
         glyph(p,Transfer,QPointF(26,25.5),designReadableAccent(accent,bg,fg),1.25);
-        p.drawText(44,9,width()-96,33,Qt::AlignVCenter|Qt::AlignLeft,title);
+        p.drawText(44,9,width()-133,33,Qt::AlignVCenter|Qt::AlignLeft,p.fontMetrics().elidedText(title,Qt::ElideRight,qMax(0,width()-133)));
         const int x=54+p.fontMetrics().horizontalAdvance(title);
         p.setFont(font());
-        if(info.active && x<width()-80) {
+        if(info.active && x<width()-117) {
             p.setPen(Qt::NoPen);p.setBrush(dolphinMixColor(base,accent,.21));
             p.drawRoundedRect(QRect(x,16,30,20),6,6);
             p.setPen(designReadableAccent(accent,bg,fg));
             p.drawText(x,16,30,20,Qt::AlignCenter,QString::number(info.active));
         }
-        auto status=info.failed?label("Action required"):info.running?
+        auto status=jobs->items().isEmpty()?label("No transfers in progress"):info.failed?label("Action required"):info.running?
             label("%1 active").arg(info.running):info.paused?label("Paused"):info.caption();
         if (!info.failed && info.running && info.paused)
             status+=" · "+label("%1 paused").arg(info.paused);
         const auto summary=info.speed?label("%1/s").arg(sizeText(info.speed))+"   ·   "+status:status;
-        const bool graph=designFlag("transferGraph") && info.running && width()>340;
+        const bool graph=designFlag("transferGraph") && (info.runningCopies || info.speed) && width()>340;
         const int avail=width()-(graph?144:36);
         p.setPen(sub);
         p.drawText(18,header-34,avail,24,Qt::AlignVCenter|Qt::AlignLeft,
                    fontMetrics().elidedText(summary,Qt::ElideRight,avail));
-        if (graph && speeds.size()>1) {
-            const auto peak=*std::max_element(speeds.cbegin(),speeds.cend());
-            const qreal step=98./qMax<qsizetype>(7,speeds.size()-1);
-            QPainterPath curve;
-            for (int i=0;i<speeds.size();++i) {
-                const QPointF point(width()-18-(speeds.size()-1-i)*step,
-                        header-12-20.*speeds.at(i)/qMax<quint64>(1,peak));
-                if(i==0)curve.moveTo(point);else curve.lineTo(point);
-            }
-            p.setPen(QPen(tone(pal,Job::Running),1.6,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
-            p.setBrush(Qt::NoBrush);p.drawPath(curve);
-        }
-        if ((!info.failed || info.active) && (!clear->isVisible() || !batch->isVisible()) && (info.unknown || info.total)) {
+        if (graph && speeds.size()>1) paintGraph(p,width()-18,header-12,pal);
+        if (showVolume()) {
             const auto text=info.unknown?label("Calculating size…"):label("%1 of %2").arg(sizeText(info.bytes),sizeText(info.total));
             p.setPen(sub);
             p.drawText(17,height()-foot,width()/2-18,foot,Qt::AlignVCenter|Qt::AlignLeft,

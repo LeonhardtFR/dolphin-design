@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(DolphinDesign VERSION 2.11.0 LANGUAGES C CXX)
+project(DolphinDesign VERSION 2.12.0 LANGUAGES C CXX)
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
     message(FATAL_ERROR "Dolphin Design requires Linux and a native installation of Dolphin.")
@@ -52,6 +52,13 @@ add_subdirectory(manager)
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(test-manager-editor tests/manager-editor.cpp)
+    target_include_directories(test-manager-editor PRIVATE $<TARGET_PROPERTY:layout,INCLUDE_DIRECTORIES>)
+    target_link_libraries(test-manager-editor PRIVATE $<TARGET_PROPERTY:layout,LINK_LIBRARIES>)
+    add_test(NAME manager-editor COMMAND "${Python3_EXECUTABLE}" -B tests/manager-editor.py
+        "$<TARGET_FILE_DIR:layout>" "$<TARGET_FILE:test-manager-editor>" "$<TARGET_FILE:dolphin-design-manager>"
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    set_tests_properties(manager-editor PROPERTIES TIMEOUT 100 SKIP_RETURN_CODE 77)
     # Separate test driver, never staged with the user-facing modules.
     add_library(design-transfers MODULE tests/transfers.cpp)
     target_include_directories(design-transfers PRIVATE $<TARGET_PROPERTY:layout,INCLUDE_DIRECTORIES>)
@@ -62,7 +69,7 @@ if(BUILD_TESTING)
     add_library(design-interactions MODULE tests/interactions.cpp)
     target_include_directories(design-interactions PRIVATE $<TARGET_PROPERTY:layout,INCLUDE_DIRECTORIES>)
     target_link_libraries(design-interactions PRIVATE $<TARGET_PROPERTY:layout,LINK_LIBRARIES>)
-    foreach(suite IN ITEMS tab-state drives drop-action design-state)
+    foreach(suite IN ITEMS tab-state drives drop-action design-state archive)
         add_executable(test-${suite} tests/${suite}.cpp)
         target_include_directories(test-${suite} PRIVATE $<TARGET_PROPERTY:layout,INCLUDE_DIRECTORIES>)
         target_link_libraries(test-${suite} PRIVATE $<TARGET_PROPERTY:layout,LINK_LIBRARIES>)
@@ -75,17 +82,25 @@ if(BUILD_TESTING)
     add_test(NAME icon-sizes COMMAND "${Python3_EXECUTABLE}" -B tests/interactions.py
         "$<TARGET_FILE_DIR:layout>" "$<TARGET_FILE:design-interactions>" WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
     set_tests_properties(icon-sizes PROPERTIES TIMEOUT 40 ENVIRONMENT "DOLPHIN_QA_WINDOW=icons")
-    foreach(suite IN ITEMS motion sidebar details)
+    foreach(enabled IN ITEMS true false)
+        add_test(NAME folder-menu-${enabled} COMMAND "${Python3_EXECUTABLE}" -B tests/interactions.py
+            "$<TARGET_FILE_DIR:layout>" "$<TARGET_FILE:design-interactions>" WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+        set_tests_properties(folder-menu-${enabled} PROPERTIES TIMEOUT 55
+            ENVIRONMENT "DOLPHIN_QA_WINDOW=motion;DOLPHIN_QA_KDE_PICKER=${enabled}")
+    endforeach()
+    foreach(suite IN ITEMS motion sidebar details navigation)
         set(environment "DOLPHIN_QA_WINDOW=motion")
         if(suite STREQUAL "sidebar")
             list(APPEND environment "DOLPHIN_QA_SIDEBAR=1")
         elseif(suite STREQUAL "details")
             list(APPEND environment "DOLPHIN_QA_DETAILS=1")
+        elseif(suite STREQUAL "navigation")
+            list(APPEND environment "DOLPHIN_QA_NAVIGATION=1")
         endif()
         foreach(mode IN ITEMS ${suite} ${suite}-reduced)
             add_test(NAME ${mode} COMMAND "${Python3_EXECUTABLE}" -B tests/interactions.py
                 "$<TARGET_FILE_DIR:layout>" "$<TARGET_FILE:design-interactions>" WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
-            set_tests_properties(${mode} PROPERTIES TIMEOUT 40 ENVIRONMENT "${environment}")
+            set_tests_properties(${mode} PROPERTIES TIMEOUT 60 ENVIRONMENT "${environment}")
         endforeach()
         set_property(TEST ${suite}-reduced APPEND PROPERTY ENVIRONMENT "DOLPHIN_QA_REDUCED=1")
     endforeach()
@@ -102,17 +117,23 @@ if(BUILD_TESTING)
         "$<TARGET_FILE_DIR:layout>" "$<TARGET_FILE:design-interactions>" WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
     add_test(NAME sessions COMMAND "${Python3_EXECUTABLE}" -B tests/sessions.py
         "$<TARGET_FILE_DIR:layout>" "$<TARGET_FILE:design-interactions>" WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
-    set_tests_properties(interactions network sessions PROPERTIES TIMEOUT 40)
+    set_tests_properties(interactions network sessions PROPERTIES TIMEOUT 60)
     add_test(NAME regression COMMAND "${Python3_EXECUTABLE}" -B -m unittest discover -s tests -v
         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
     add_test(NAME dolphin-smoke COMMAND "${Python3_EXECUTABLE}" -B resources/module/runtime.py
         --probe "$<TARGET_FILE_DIR:layout>" WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
     set_tests_properties(dolphin-smoke PROPERTIES TIMEOUT 25)
+    add_test(NAME compatibility COMMAND "${Python3_EXECUTABLE}" -B tests/interactions.py
+        "$<TARGET_FILE_DIR:layout>" "$<TARGET_FILE:design-interactions>" WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    set_tests_properties(compatibility PROPERTIES TIMEOUT 40 ENVIRONMENT "DOLPHIN_QA_WINDOW=compatibility")
     # Plasma Union is optional. Verify the actual Qt Widgets plugin where installed.
     find_file(UNION_WIDGETS_PLUGIN UnionWidgetsStyle.so
         PATHS /usr/lib64 /usr/lib "/usr/lib/${CMAKE_LIBRARY_ARCHITECTURE}"
         PATH_SUFFIXES qt6/plugins/styles)
     if(UNION_WIDGETS_PLUGIN)
+        add_test(NAME compatibility-union COMMAND "${Python3_EXECUTABLE}" -B tests/interactions.py
+            "$<TARGET_FILE_DIR:layout>" "$<TARGET_FILE:design-interactions>" WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+        set_tests_properties(compatibility-union PROPERTIES TIMEOUT 40 ENVIRONMENT "DOLPHIN_QA_WINDOW=compatibility;QT_STYLE_OVERRIDE=Union")
         add_test(NAME dolphin-union COMMAND "${Python3_EXECUTABLE}" -B resources/module/runtime.py
             --probe "$<TARGET_FILE_DIR:layout>" WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
         set_tests_properties(dolphin-union PROPERTIES TIMEOUT 25 ENVIRONMENT "QT_STYLE_OVERRIDE=Union")

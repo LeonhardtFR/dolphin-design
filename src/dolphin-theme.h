@@ -1,5 +1,7 @@
 constexpr auto graphiteScheme = "DolphinGraphiteV3";
-constexpr auto explorerScheme = "DolphinExplorer11";
+// KDE uses the .colors file stem in dolphinrc and exported profiles.
+// Keep this identifier stable across the Onyx rename.
+constexpr auto onyxScheme = "DolphinExplorer11";
 
 QObject *dolphinThemeManager()
 {
@@ -14,11 +16,11 @@ QString activeDolphinTheme()
     return manager && active ? active(manager) : QString();
 }
 
-bool explorerTheme()
+bool onyxTheme()
 {
     // The manager changes immediately, while dolphinrc can lag behind a live switch.
     // Comparing the ID also handles a custom accent or an identical system palette.
-    return activeDolphinTheme() == QLatin1String(explorerScheme);
+    return activeDolphinTheme() == QLatin1String(onyxScheme);
 }
 
 QColor dolphinActiveTabColor(const QPalette &palette)
@@ -109,12 +111,12 @@ void refreshDolphinStyle()
     static QPalette basePalette;
     static QString lastColor;
     static int lastRadius = -1;
-    static bool lastExplorer = false;
+    static bool lastOnyx = false;
     const auto native = qApp->palette();
     const auto requested = designPreferences().value("accent").toString();
-    const bool explorer = explorerTheme();
+    const bool onyx = onyxTheme();
     const int radius = designPreferences().value("radius").toInt(8);
-    if (native == paintedPalette && lastColor == requested && lastExplorer == explorer && lastRadius == radius)
+    if (native == paintedPalette && lastColor == requested && lastOnyx == onyx && lastRadius == radius)
         return;
     if (native != paintedPalette)
         basePalette = native;
@@ -176,9 +178,9 @@ void refreshDolphinStyle()
              dolphinMixColor(paper, ink, paper.lightnessF() < .5 ? .75 : .72).name(),
              dolphinMixColor(paper, ink, .08).name());
     paintedPalette = palette;
-    lastExplorer = explorer;
+    lastOnyx = onyx;
     qApp->setStyleSheet(base + marker + hover + panel + dolphinAccentStyle(palette)
-                        + (explorer ? explorerStyle(palette) : QString())
+                        + (onyx ? onyxStyle(palette) : QString())
                         + QStringLiteral("QToolBar#DolphinCommands > QToolButton, QWidget#DolphinLocationTrail,"
                           "QLineEdit#DolphinSearchInput, QMenu, QMenu::item { border-radius: %1px; }").arg(radius));
 }
@@ -212,19 +214,50 @@ private:
     QTimer update;
 };
 
+// Older Frameworks expose the same schemes through model indexes. Keep
+// previews temporary and use that version's public save method on commit.
+struct DolphinSchemeApi
+{
+    QModelIndex (*find)(const QObject *, const QString &) = symbol<decltype(find)>(
+        "_ZNK19KColorSchemeManager16indexForSchemeIdERK7QString");
+    void (*activate)(QObject *, const QString &) = symbol<decltype(activate)>(
+        "_ZN19KColorSchemeManager16activateSchemeIdERK7QString");
+    void (*byIndex)(QObject *, const QModelIndex &) = symbol<decltype(byIndex)>(
+        "_ZN19KColorSchemeManager14activateSchemeERK11QModelIndex");
+    void (*autosave)(QObject *, bool) = symbol<decltype(autosave)>(
+        "_ZN19KColorSchemeManager18setAutosaveChangesEb");
+    void (*write)(const QObject *, const QString &) = symbol<decltype(write)>(
+        "_ZNK19KColorSchemeManager24saveSchemeIdToConfigFileERK7QString");
+    void (*writeName)(const QObject *, const QString &) = symbol<decltype(writeName)>(
+        "_ZNK19KColorSchemeManager22saveSchemeToConfigFileERK7QString");
+
+    bool available() const
+    {
+        return find && (activate || byIndex) && autosave && (write || writeName)
+            && symbol<void *>("_ZNK19KColorSchemeManager14activeSchemeIdEv") && dolphinThemeManager();
+    }
+};
+
+static const DolphinSchemeApi &dolphinSchemes()
+{
+    static const DolphinSchemeApi api;
+    return api;
+}
+
 static bool designActivateScheme(const QString &id, bool commit)
 {
-    static const auto activate = symbol<void (*)(QObject *, const QString &)>(
-        "_ZN19KColorSchemeManager16activateSchemeIdERK7QString");
-    static const auto save = symbol<void (*)(QObject *, bool)>("_ZN19KColorSchemeManager18setAutosaveChangesEb");
-    static const auto write = symbol<void (*)(const QObject *, const QString &)>(
-        "_ZNK19KColorSchemeManager24saveSchemeIdToConfigFileERK7QString");
+    const auto &api = dolphinSchemes();
     auto *manager = dolphinThemeManager();
-    if (!manager || !activate || !save || !write) return false;
+    if (!api.available()) return false;
+    const auto entry = api.find(manager, id);
+    if (!entry.isValid() && !id.isEmpty()) return false;
     if (activeDolphinTheme() != id) {
-        save(manager, false);
-        activate(manager, id);
-        save(manager, true);
+        api.autosave(manager, false);
+        if (api.activate)
+            api.activate(manager, id);
+        else
+            api.byIndex(manager, entry);
+        api.autosave(manager, true);
         refreshDolphinStyle();
         for (auto *w : QApplication::topLevelWidgets())
             if (w->inherits("DolphinMainWindow") && w->isVisible()) {
@@ -234,30 +267,47 @@ static bool designActivateScheme(const QString &id, bool commit)
             }
     }
     if (activeDolphinTheme() != id) return false;
-    if (commit) write(manager, id);
+    if (commit) {
+        if (api.write)
+            api.write(manager, id);
+        else
+            api.writeName(manager, id);
+    }
     return true;
 }
 
 void addDolphinThemeMenu(QMenu *appearance)
 {
+    // KF6 releases before activateSchemeId() read a localized display
+    // name from dolphinrc. Our installer and profiles store portable IDs.
+    // Resolve only the four owned IDs, once, without rewriting the profile.
+    static const bool initialized = [] {
+        const auto &api = dolphinSchemes();
+        if (api.available() && !api.activate && activeDolphinTheme().isEmpty()) {
+            const QSettings rc(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+                               + QStringLiteral("/dolphinrc"), QSettings::IniFormat);
+            const auto id = rc.value("UiSettings/ColorScheme").toString();
+            if (id == onyxScheme || id == graphiteScheme || id == "DolphinArdoise" || id == "DolphinPorcelaine")
+                designActivateScheme(id, false);
+        }
+        return true;
+    }();
+    Q_UNUSED(initialized)
     static const auto *watcher = new DolphinPaletteWatcher;
     Q_UNUSED(watcher)
-    static const auto find = symbol<QModelIndex (*)(const QObject *, const QString &)>(
-        "_ZNK19KColorSchemeManager16indexForSchemeIdERK7QString");
-    static const auto activate = symbol<void (*)(QObject *, const QString &)>(
-        "_ZN19KColorSchemeManager16activateSchemeIdERK7QString");
+    const auto &api = dolphinSchemes();
     auto *manager = dolphinThemeManager();
-    if (!manager || !find || !activate || !find(manager, QString::fromLatin1(graphiteScheme)).isValid())
+    if (!api.available() || !api.find(manager, QString::fromLatin1(graphiteScheme)).isValid())
         return;
 
     auto *menu = appearance->addMenu(QIcon::fromTheme(QStringLiteral("preferences-desktop-color")), label("Theme"));
     menu->setObjectName(QStringLiteral("DolphinThemeMenu"));
     auto *group = new QActionGroup(menu);
     for (const auto &[id, title] : std::array<std::pair<const char *, const char *>, 5>{
-             {{graphiteScheme, "Graphite dark"}, {"DolphinArdoise", "Slate"},
-              {"DolphinPorcelaine", "Porcelain"}, {explorerScheme, "Explorer 11"}, {"", "System"}}}) {
+             {{onyxScheme, "Onyx"}, {graphiteScheme, "Graphite dark"}, {"DolphinArdoise", "Slate"},
+              {"DolphinPorcelaine", "Porcelain"}, {"", "System"}}}) {
         const auto scheme = QString::fromLatin1(id);
-        const auto entry = find(manager, scheme);
+        const auto entry = api.find(manager, scheme);
         if (!entry.isValid())
             continue;
         auto *choice = menu->addAction(qvariant_cast<QIcon>(entry.data(Qt::DecorationRole)), label(title));
@@ -265,9 +315,8 @@ void addDolphinThemeMenu(QMenu *appearance)
         choice->setData(scheme);
         group->addAction(choice);
     }
-    QObject::connect(group, &QActionGroup::triggered, menu, [manager](QAction *choice) {
-        if (!designActivateScheme(choice->data().toString(), true))
-            activate(manager, choice->data().toString());
+    QObject::connect(group, &QActionGroup::triggered, menu, [](QAction *choice) {
+        designActivateScheme(choice->data().toString(), true);
         refreshDolphinStyle();
     });
     QObject::connect(menu, &QMenu::aboutToShow, menu, [group] {

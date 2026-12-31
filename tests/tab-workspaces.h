@@ -7,6 +7,54 @@ void middleButton(QTabBar *tabs, QPoint point, QEvent::Type type)
     QApplication::sendEvent(tabs, &event);
 }
 
+void testTabArrival(QMainWindow *window, QTabWidget *pages, bool animated)
+{
+    auto *tabs = part<QTabBar>(window, "DolphinHeaderTabs");
+    auto *add = part<QToolButton>(window, "DolphinAddTab");
+    auto *entry = part<QVariantAnimation>(tabs, "DolphinTabArrival");
+    auto *slide = part<QVariantAnimation>(tabs, "DolphinTabActivation");
+    auto *original = pages->currentWidget();
+    const auto previous = tabs->tabRect(tabs->currentIndex());
+    const int count = tabs->count();
+    gesture(add, add->rect().center(), true);
+    until([&] {
+        return tabs->count() == count + 1 && pages->currentWidget() != original &&
+               tabs->currentIndex() == pages->currentIndex() && tabs->rect().contains(tabs->tabRect(tabs->currentIndex()));
+    }, "new tab reaches its final slot");
+    const int index = tabs->currentIndex();
+    auto *close = part<QToolButton>(tabs->tabButton(index, QTabBar::RightSide), "DolphinTabClose");
+    auto *effect = qobject_cast<QGraphicsOpacityEffect *>(close->graphicsEffect());
+    require(effect && close->isVisible(), "new close button available");
+    if (animated) {
+        require(slide->state() == QAbstractAnimation::Running && entry->state() == QAbstractAnimation::Running,
+                "new tab runs both transitions");
+        entry->setCurrentTime(entry->duration()/4);
+        const auto opacity = effect->opacity();
+        entry->setCurrentTime(entry->duration());
+        // At the last millisecond of an OutCubic slide the difference should
+        // be subpixel. A stale pre-layout target makes the background jump.
+        slide->setCurrentTime(slide->duration()-1);
+        const auto before = tabs->grab().toImage();
+        slide->setCurrentTime(slide->duration());
+        const auto after = tabs->grab().toImage();
+        require(before.size() == after.size() && !after.isNull(), "stable tab strip dimensions");
+        int changed = 0;
+        for (int y=0; y<after.height(); ++y)
+            for (int x=0; x<after.width(); ++x)
+                changed += before.pixel(x,y) != after.pixel(x,y);
+        require(changed < after.width(), "no last-frame jump on new tab");
+        require(opacity > 0. && opacity < 1., "close button fades with its tab");
+    } else {
+        require(slide->state() == QAbstractAnimation::Stopped && entry->state() == QAbstractAnimation::Stopped,
+                "new tab respects reduced motion");
+    }
+    require(effect->opacity() == 1. && tabs->tabRect(pages->indexOf(original)) == previous,
+            "opening a tab leaves the previous caption in place");
+    close->click();
+    until([&] { return tabs->count() == count && pages->currentWidget() == original; }, "close returns to the original page");
+    wait(animated ? slide->duration()+60 : 60);
+}
+
 void testTabPointer(QMainWindow *window, QTabWidget *pages)
 {
     auto *tabs = part<QTabBar>(window, "DolphinHeaderTabs");
