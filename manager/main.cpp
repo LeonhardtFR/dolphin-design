@@ -22,6 +22,27 @@ protected:
     bool hitButton(const QPoint &point) const override { return rect().contains(point); }
 };
 
+// Use the label's actual (bold) font and the space left by the row actions.
+class BackupName final : public QLabel {
+    const QString fullName;
+public:
+    explicit BackupName(const QString &name) : fullName(name.simplified())
+    {
+        setObjectName("strong");
+        setTextFormat(Qt::PlainText);
+        setAccessibleName(fullName);
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+        setText(fullName);
+    }
+protected:
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QLabel::resizeEvent(event);
+        setText(fontMetrics().elidedText(fullName,Qt::ElideRight,contentsRect().width()));
+    }
+};
+
 QPushButton *button(const QString &title, const char *style, const QString &id)
 {
     auto *w = new FullButton(title);
@@ -204,7 +225,15 @@ class Manager final : public QWidget {
         const QSettings kde(dir+"/kdeglobals",QSettings::IniFormat);
         return prefs()["reduced"].toBool() || kde.value("KDE/AnimationDurationFactor",1).toDouble()==0;
     }
-    bool localUpdate() const { return installed() && (field("installed")!=field("version") || flag("replacement")); }
+    bool localUpdate() const { return installed() && !flag("olderKit") && field("installed")!=field("version"); }
+    QJsonObject scheduledCheck() const { return data.value("scheduledCheck").toObject(); }
+    QString onlineVersion() const
+    {
+        if (release.contains("checked"))
+            return release.value("available").toBool() ? release.value("version").toString() : QString();
+        const auto cached=scheduledCheck();
+        return cached.value("available").toBool() ? cached.value("latest").toString() : QString();
+    }
     QString name(const QString &key) const
     {
         const QStringList names{"Graphite",t("Slate","Ardoise"),t("Porcelain","Porcelaine"),t("Explorer 11","Explorateur 11")};
@@ -217,6 +246,7 @@ class Manager final : public QWidget {
     }
     QIcon icon(const QString &id, const QString &color={}) const
     {
+        if (id.isEmpty() || icons.value(id).toString().isEmpty()) return {};
         const QString svg = QStringLiteral("<svg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 24 24'>"
             "<path stroke='%1' stroke-width='1.8' fill='none' stroke-linecap='round' stroke-linejoin='round' d='%2'/></svg>")
             .arg(color.isEmpty()?muted:color,icons[id].toString());
@@ -375,7 +405,7 @@ class Manager final : public QWidget {
         logo->setPixmap(QIcon(asset("manager-icon.svg")).pixmap(34,28));
         h->addWidget(logo);
         h->addWidget(text("Dolphin Design","strong"));
-        if (side->width()>=210) h->addWidget(text("2.9.3","tag"));
+        if (side->width()>=210) h->addWidget(text("2.11.0","tag"));
         h->addStretch();
         rail->addWidget(brand);
         rail->addSpacing(17);
@@ -383,7 +413,7 @@ class Manager final : public QWidget {
         const QStringList symbols{"home","updates","clock","tool"};
         for (int i=0;i<4;i++) {
             QString title=titles[i];
-            if (i==1 && (localUpdate()||release.value("available").toBool())) title+="    1";
+            if (i==1 && (localUpdate() || !onlineVersion().isEmpty())) title+="    1";
             if (i==3 && (broken()||blocked())) title+="    !";
             auto *b=control("  "+title,"nav",symbols[i],[this,i]{showPage(i);},symbols[i]);
             b->setCheckable(true);
@@ -614,7 +644,8 @@ class Manager final : public QWidget {
             auto *swatch=text({},"sample");
             swatch->setPixmap(sample(key).pixmap(45,30));
             auto *check=text({},"green");
-            check->setPixmap(icon(key==theme?"check":"",accent).pixmap(18));
+            check->setFixedSize(18,18);
+            if (key==theme) check->setPixmap(icon("check",accent).pixmap(18));
             h->addWidget(swatch);
             h->addWidget(text(name(key),"strong"),1);
             h->addWidget(check);
@@ -650,15 +681,18 @@ class Manager final : public QWidget {
             row("refresh",t("Dolphin is open","Dolphin ouvert"),t("Check again after closing","Vérifier après fermeture"),
                 "refresh",[this]{run({"diagnose"});});
         } else {
-            bool available=localUpdate()||release.value("available").toBool();
+            const auto found=onlineVersion();
+            const bool available=localUpdate() || !found.isEmpty();
             row("updates",available?t("Update available","Mise à jour disponible"):t("Updates","Mises à jour"),
-                available?"Dolphin Design "+(localUpdate()?field("version"):release["version"].toString()):
+                available?"Dolphin Design "+(found.isEmpty()?field("version"):found):
                 t("Check GitHub Releases on demand","Vérifier les versions GitHub sur demande"),"news",[this]{showPage(1);});
         }
         auto history=data["backups"].toArray();
         if (!history.isEmpty()) {
             const auto obj=history.first().toObject();
-            row("clock",t("Latest backup","Dernière sauvegarde"),stamp(obj)+"  ·  "+obj["version"].toString(),
+            const auto summary=obj["invalid"].toBool()?t("Unreadable backup","Copie illisible"):
+                stamp(obj)+"  ·  "+obj["version"].toString();
+            row("clock",t("Latest backup","Dernière sauvegarde"),summary,
                 "last",[this]{showPage(2);});
         } else if (installed()) {
             row("clock",t("Create backup","Créer une sauvegarde"),t("Save your current design","Conserver le design actuel"),
@@ -673,37 +707,84 @@ class Manager final : public QWidget {
 
     void updates()
     {
-        header(t("Updates","Mises à jour"),"GitHub Releases  ·  LeonhardtFR/dolphin-design",
-               control(t("Check now","Vérifier"),"primary","check",[this]{run({"releases"});},"refresh"));
+        // The scheduled summary has no URLs or credentials. Only a fresh
+        // explicit check can expose a download action in this window.
+        const bool cached=!release.contains("checked");
+        const auto last=cached?scheduledCheck():release;
+        const bool failed=last.value("failed").toBool();
+        const bool available=last.value("available").toBool();
+        const auto checked=last.value("checked").toInteger();
+        const auto local=field(installed()?"installed":"version");
+        const auto stamp=QLocale(fr?QLocale::French:QLocale::English)
+            .toString(QDateTime::fromSecsSinceEpoch(checked),QLocale::ShortFormat);
+        const auto checkLabel=failed?t("Retry","Réessayer"):t("Check now","Vérifier");
+        header(t("Updates","Mises à jour"),"GitHub Releases  ·  "+
+               (installed()?t("Installed version","Version installée"):t("Local kit","Kit local"))+" "+local,
+               control(checkLabel,"primary","check",[this]{run({"releases"});},"refresh"));
         QString policy=updateModes().at(updateMode());
         if (updateMode()) policy+="  ·  "+(prefs()["frequency"].toString()=="daily"?t("Daily","Tous les jours"):
                                           t("Weekly","Toutes les semaines"));
         auto *h=card(policy,beta()?t("Beta channel","Canal bêta"):t("Stable channel","Canal stable"));
         h->addWidget(control(t("Preferences","Préférences"),"normal","policy",[this]{preferences();},"gear"));
-        if (!blocked() && (localUpdate() || !installed())) {
-            auto *local=card(t("Local kit","Kit local"),"Dolphin Design "+field("version"),"cube");
-            local->addWidget(control(t("Apply","Appliquer"),"normal","local",[this]{install();}));
+        if (flag("olderKit")) {
+            card(t("Older local kit","Ancien kit local"),field("version")+"  ·  "+
+                 t("Open the installed manager to check for updates.",
+                   "Ouvre le gestionnaire installé pour rechercher les mises à jour."),"info");
+        } else if (!blocked() && (localUpdate() || !installed() || flag("replacement"))) {
+            auto *kit=card(t("Local kit","Kit local"),"Dolphin Design "+field("version"),"cube");
+            kit->addWidget(control(t("Apply","Appliquer"),"normal","local",[this]{install();}));
         }
-        const bool available=release.value("available").toBool();
-        QString desc=installed()?t("Installed version","Version installée"):t("Manager","Gestionnaire");
-        if (release.value("available").isBool()&&!available) desc=t("No newer release found","Aucune version plus récente");
-        const auto kind=release["kind"].toString();
+        const auto kind=release.value("kind").toString();
         const bool source=kind=="source";
-        const QString problem=release["reason"].toString();
-        const bool canUpdate=release.contains("digest") && problem.isEmpty()
+        const QString problem=release.value("reason").toString();
+        const bool canUpdate=!cached && release.contains("digest") && problem.isEmpty()
             && (!blocked() || field("code")=="build") && !broken();
-        if (available) {
-            const QString method=source?t("Build from source","Compilation locale"):
-                kind=="linux"?t("Linux kit","Kit Linux"):t("Native kit","Kit natif");
-            desc=release.value("target").toString();
-            if (release.contains("digest"))
-                desc+="\n"+method+"  ·  "+sizeLabel(release["size"].toInteger());
-            if (!problem.isEmpty()) desc+="\n"+problem;
-            else if (!canUpdate) desc+="\n"+t("Check Maintenance before updating.",
-                                               "Consulte Maintenance avant la mise à jour.");
+        QString title, desc, symbol="updates";
+        if (!checked) {
+            title=t("No check yet","Vérification en attente");
+            desc=updateMode()?t("Check now or wait for the next scheduled check.",
+                               "Vérifie maintenant ou attends le prochain contrôle planifié."):
+                t("Click Check now to query GitHub. Background checks are off.",
+                  "Clique sur Vérifier pour interroger GitHub. Les contrôles en arrière-plan sont désactivés.");
+        } else if (failed) {
+            title=t("Check failed","Vérification impossible");
+            desc=last.value("error").toString(t("Unable to check GitHub. Retry when connected.",
+                "Impossible de vérifier le catalogue GitHub. Réessaie une fois connecté."));
+            symbol="warn";
+        } else if (available) {
+            title="Dolphin Design "+onlineVersion()+"  ·  "+t("Update available","Mise à jour disponible");
+            if (cached) {
+                desc=last.value("waiting").toBool()?
+                    t("The scheduled update is waiting for Dolphin to close.",
+                      "La mise à jour automatique attend la fermeture de Dolphin."):
+                    t("Click Check now to verify this release for your system.",
+                      "Clique sur Vérifier pour contrôler la compatibilité avec ton système.");
+            } else {
+                const auto method=source?t("Build from source","Compilation locale"):
+                    kind=="linux"?t("Linux kit","Kit Linux"):t("Native kit","Kit natif");
+                desc=release.value("target").toString();
+                if (release.contains("digest"))
+                    desc+="  ·  "+method+"  ·  "+sizeLabel(release["size"].toInteger());
+                if (!problem.isEmpty()) desc+="\n"+problem;
+                else if (!canUpdate) desc+="\n"+t("Check Maintenance before updating.",
+                                                  "Consulte Maintenance avant la mise à jour.");
+                else if (isOpen()) desc+="\n"+t("Finish transfers and close Dolphin before installing.",
+                                                "Termine les transferts et ferme Dolphin avant l’installation.");
+            }
+        } else {
+            const auto newest=last.value("latest").toString();
+            title=newest==local?t("Up to date","Version à jour"):
+                t("No newer release found","Aucune version plus récente");
+            if (!newest.isEmpty())
+                desc=(beta()?t("Latest release","Dernière publication"):
+                             t("Latest stable release","Dernière version stable"))+"  ·  "+newest;
+            symbol="check";
         }
-        auto *releaseRow=card("Dolphin Design "+(available?release["version"].toString():field(installed()?"installed":"version")),
-            desc,"updates");
+        if (checked) {
+            if (!desc.isEmpty()) desc+="\n";
+            desc+=(cached?t("Scheduled check","Contrôle planifié"):t("Last check","Dernière vérification"))+"  ·  "+stamp;
+        }
+        auto *releaseRow=card(title,desc,symbol);
         if (available && canUpdate)
             releaseRow->addWidget(control(source?t("Build and update","Compiler et installer"):
                 t("Update","Mettre à jour"),"primary","update",[this]{
@@ -713,7 +794,7 @@ class Manager final : public QWidget {
                     "Le gestionnaire vérifie la signature et la compatibilité. Si nécessaire, il compile et teste les sources avant l’installation. Aucun paquet système ne sera installé."),t("Install","Installer")))
                     act({"update","--channel",beta()?"beta":"stable","--confirm",release["digest"].toString()});
             }));
-        else if (available)
+        else if (available && !cached)
             releaseRow->addWidget(control(t("Release page","Voir sur GitHub"),"normal","github",[this]{
                 QDesktopServices::openUrl(QUrl(release["url"].toString()));},"external"));
         if (available && source)
@@ -728,9 +809,12 @@ class Manager final : public QWidget {
                   [this,en]{english=en;showPage(1,false);}));
         panel->addLayout(notes);
         QString body=release.value("notes").toString();
-        if (!available)
-            body=english?QStringLiteral("•  Open Design next to View to preview themes and search settings.\n•  Rearrange toolbar buttons and test eight animations individually.\n•  Appearance opens faster. All eight sections now use matching icons."):
-                QStringLiteral("•  Ouvre Design à côté d’Affichage pour essayer les thèmes et rechercher un réglage.\n•  Réorganise les commandes et teste les huit animations une par une.\n•  Apparence s’ouvre plus vite. Les huit rubriques ont des icônes harmonisées.");
+        if (cached && available)
+            body=english?QStringLiteral("Check now to read the release notes."):
+                QStringLiteral("Clique sur Vérifier pour lire les nouveautés de cette version.");
+        else if (!available)
+            body=english?QStringLiteral("•  Monitor file transfers in the status bar across all four themes.\n•  Check when updates were last verified and retry if the catalogue is unavailable."):
+                QStringLiteral("•  Suis les transferts de fichiers dans la barre d’état des quatre thèmes.\n•  Consulte la date du dernier contrôle et relance la vérification si le catalogue est indisponible.");
         else {
             auto re=QRegularExpression("(?ims)^#{1,4}[ \\t]*"+QString(english?"(?:EN|English)":"(?:FR|Français)")+
                                        "[ \\t]*\\n(.*?)(?=^#{1,4}[ \\t]*(?:EN|English|FR|Français)[ \\t]*$|\\z)");
@@ -796,7 +880,7 @@ class Manager final : public QWidget {
         int pinned=0;
         qint64 bytes=0;
         for (auto v:items) {
-            if (v.toObject()["pinned"].toBool()) ++pinned;
+            if (v.toObject()["pinned"].toBool() && !v.toObject()["invalid"].toBool()) ++pinned;
             bytes+=v.toObject()["size"].toInteger();
         }
         header(t("Backups","Sauvegardes"),QString::number(items.size())+t(" local  ·  "," en local  ·  ")+
@@ -817,35 +901,43 @@ class Manager final : public QWidget {
             if (label.isEmpty()) label=reason=="manual"?t("Manual backup","Sauvegarde manuelle"):
                 reason=="restore"?t("Before restore","Avant restauration"):
                 reason=="repair"?t("Before repair","Avant réparation"):t("Before upgrade","Avant la mise à jour");
-            if (o["invalid"].toBool()) label=t("Unreadable backup","Copie illisible");
+            const bool invalid=o["invalid"].toBool();
+            if (invalid) label=t("Unreadable backup","Copie illisible");
             auto *w=new QFrame;
             w->setObjectName("card");
             auto *r=line(8);
             r->setContentsMargins(12,9,12,9);
             w->setLayout(r);
-            auto *swatch=text({},"sample");
-            swatch->setPixmap(sample(o["theme"].toString()).pixmap(45,30));
-            r->addWidget(swatch);
-            auto *details=control({},"flat","inspect",[this,key,version,label,o]{
-                if (confirm(label,version+"  ·  "+name(o["theme"].toString())+"\n"+stamp(o)+
-                    "\n"+sizeLabel(o["size"].toInteger()),t("Verify backup","Vérifier la copie")))
-                    run({"verify-backup","--id",key});
-            });
-            details->setAccessibleName(label);
-            auto *inside=column(details,5,4);
-            inside->addWidget(text(fontMetrics().elidedText(label,Qt::ElideRight,260),"strong"));
-            inside->addWidget(text(stamp(o)+"  ·  "+version+"  ·  "+name(o["theme"].toString()),"sub",true));
-            details->setMinimumHeight(57);
-            r->addWidget(details,1);
-            r->addWidget(tool(pin?t("Unpin","Désépingler"):t("Pin","Épingler"),"pin","pin",[this,key,pin,limit]{
-                if (!pin || allowRetention(limit,1)) run({pin?"unpin":"pin","--id",key});
-            },pin));
-            r->addWidget(control(t("Restore","Restaurer"),"normal","restore",[this,key,label,version]{
-                if (confirm(t("Restore this backup?","Restaurer cette sauvegarde ?"),label+" · "+version+
-                    t("\n\nReplace the design and its preferences. An intact current design is backed up first. The manager stays installed.",
-                      "\n\nLe design et ses préférences seront remplacés. Une copie du design actuel sera créée s’il est intact. Le gestionnaire reste installé."),
-                    t("Restore","Restaurer"))) act({"restore","--id",key});
-            }));
+            if (invalid) {
+                r->addWidget(text(label+"  ·  "+key.left(8)+"\n"+
+                    t("Excluded from automatic cleanup. Cannot be restored.",
+                      "Exclue du nettoyage automatique. Restauration impossible."),"notes",true),1);
+            } else {
+                auto *swatch=text({},"sample");
+                swatch->setPixmap(sample(o["theme"].toString()).pixmap(45,30));
+                r->addWidget(swatch);
+                auto *details=control({},"flat","inspect",[this,key,version,label,o]{
+                    if (confirm(label,version+"  ·  "+name(o["theme"].toString())+"\n"+stamp(o)+
+                        "\n"+sizeLabel(o["size"].toInteger()),t("Verify backup","Vérifier la copie")))
+                        run({"verify-backup","--id",key});
+                });
+                details->setAccessibleName(label);
+                details->setToolTip(Qt::convertFromPlainText(label));
+                auto *inside=column(details,5,4);
+                inside->addWidget(new BackupName(label));
+                inside->addWidget(text(stamp(o)+"  ·  "+version+"  ·  "+name(o["theme"].toString()),"sub",true));
+                details->setMinimumHeight(57);
+                r->addWidget(details,1);
+                r->addWidget(tool(pin?t("Unpin","Désépingler"):t("Pin","Épingler"),"pin","pin",[this,key,pin,limit]{
+                    if (!pin || allowRetention(limit,1)) run({pin?"unpin":"pin","--id",key});
+                },pin));
+                r->addWidget(control(t("Restore","Restaurer"),"normal","restore",[this,key,label,version]{
+                    if (confirm(t("Restore this backup?","Restaurer cette sauvegarde ?"),label+" · "+version+
+                        t("\n\nReplace the design and its preferences. An intact current design is backed up first. The manager stays installed.",
+                          "\n\nLe design et ses préférences seront remplacés. Une copie du design actuel sera créée s’il est intact. Le gestionnaire reste installé."),
+                        t("Restore","Restaurer"))) act({"restore","--id",key});
+                }));
+            }
             r->addWidget(tool(t("Delete","Supprimer"),"delete","trash",[this,key,label]{
                 if (confirm(t("Delete this backup?","Supprimer cette sauvegarde ?"),label,
                            t("Delete","Supprimer"),true)) run({"delete","--id",key});
@@ -963,8 +1055,8 @@ class Manager final : public QWidget {
                 "Supprimer le gestionnaire, les préférences du design et les sauvegardes"),"purge",[this]{
                 bool ok=false;
                 auto input=QInputDialog::getText(this,t("Permanent removal","Suppression définitive"),
-                   t("Remove the design, its manager, settings and all restore points, including pinned copies.\nType SUPPRIMER to confirm.",
-                     "Supprimer le design, le gestionnaire, les réglages et toutes les copies, même épinglées.\nSaisis SUPPRIMER pour confirmer."),
+                   t("Remove the design, its manager, settings, saved tab layouts and all restore points, including pinned copies.\nType SUPPRIMER to confirm.",
+                     "Supprimer le design, le gestionnaire, les réglages, les dispositions d’onglets enregistrées et toutes les copies, même épinglées.\nSaisis SUPPRIMER pour confirmer."),
                     QLineEdit::Normal,{},&ok);
                 if (ok && input=="SUPPRIMER") act({"purge","--confirm",input});
             });
@@ -1036,22 +1128,31 @@ class Manager final : public QWidget {
         if (code || ((inspection||online) && !doc.isObject())) {
             retry.clear();
             const auto reason=(detail.trimmed().isEmpty()?log:detail).trimmed();
+            if (online) {
+                release={{"checked",QDateTime::currentSecsSinceEpoch()},{"failed",true}};
+                if (!reason.isEmpty()) release["error"]=reason.right(360);
+                showPage(1,false);
+                return;
+            }
             info("Dolphin Design",(restored?t("Previous state restored.\n","État précédent restauré.\n"):"")+
                  (reason.isEmpty()?t("Operation failed.","Échec de l’opération."):reason.right(540)),
                  (log+detail).right(9000));
-            if (online) {release={};showPage(1,false);}
-            else if (!inspection) run({"diagnose"});
+            if (!inspection) run({"diagnose"});
             else if (data.isEmpty()) close();
             return;
         }
         if (online) {
             release=doc.object();
+            release["checked"]=QDateTime::currentSecsSinceEpoch();
             showPage(1,false);
             return;
         }
         if (inspection) {
             const bool initial=data.isEmpty();
+            const auto oldVersion=field("installed");
             data=doc.object();
+            if (oldVersion!=field("installed") || scheduledCheck().value("checked").toInteger()>release.value("checked").toInteger())
+                release={};
             if (initial || !selected) theme=keys.contains(field("theme"))?field("theme"):"graphite";
             if (initial && (blocked()||broken()||removing)) page=3;
             showPage(page,initial);
@@ -1138,7 +1239,7 @@ public:
         });
         auto *help=new QShortcut(QKeySequence::HelpContents,this);
         connect(help,&QShortcut::activated,this,[this]{
-            info("Dolphin Design 2.9.3",t("Alt+1 to Alt+4 switch sections. Select a theme to preview it, then apply it. "
+            info("Dolphin Design 2.11.0",t("Alt+1 to Alt+4 switch sections. Select a theme to preview it, then apply it. "
                 "Choose an update mode in Preferences. Pin a backup to keep it outside automatic rotation.",
                 "Alt+1 à Alt+4 permettent de changer de section. Sélectionne un thème pour le prévisualiser puis applique-le. "
                 "Choisis le mode de mise à jour dans Préférences. Épingle une copie pour la conserver sans limite de durée."));

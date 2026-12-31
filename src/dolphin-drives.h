@@ -18,10 +18,26 @@ QIcon dolphinDeviceIcon(const char *name, const char *fallback)
 QIcon dolphinSidebarComputerIcon()
 {
     static const auto computer = dolphinDeviceIcon("computer", "computer");
+    if (designIconStyle()!="classic") {
+        const auto art=designArtwork("pc");
+        if (!art.isNull()) return art;
+    }
     return computer;
 }
 
+static QIcon dolphinClassicDriveIcon(const DolphinDrive &drive);
+
 QIcon dolphinSidebarDriveIcon(const DolphinDrive &drive)
+{
+    if (designIconStyle()!="classic") {
+        static constexpr const char *names[]={"system","drive","server","usb"};
+        const auto art=designArtwork(dolphinKdeConnect(drive.root)?"phone":names[drive.kind]);
+        if (!art.isNull()) return art;
+    }
+    return dolphinClassicDriveIcon(drive);
+}
+
+static QIcon dolphinClassicDriveIcon(const DolphinDrive &drive)
 {
     static const std::array<QIcon, 4> icons{
         dolphinDeviceIcon("system", "drive-harddisk"),

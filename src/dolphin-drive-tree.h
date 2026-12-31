@@ -836,10 +836,12 @@ private:
                 collator.setNumericMode(true);
                 auto names = folders->values();
                 std::ranges::sort(names, [&collator](const QString &a, const QString &b) { return collator(a, b); });
-                const auto icon = QIcon::fromTheme(QStringLiteral("folder"));
+                const auto icon = designArtwork("folder");
                 for (const auto &name : names) {
                     const auto childId = id + QLatin1Char('/') + name;
-                    auto *child = addNode(item, name, icon, {dolphinDriveChild(url, name), childId, {}, false});
+                    const auto childUrl=dolphinDriveChild(url,name);
+                    const auto custom=dolphinLocationIcon(childUrl);
+                    auto *child = addNode(item,name,custom.isNull()?icon:custom,{childUrl,childId,{},false});
                     if (expanded.contains(childId))
                         child->setExpanded(true);
                 }

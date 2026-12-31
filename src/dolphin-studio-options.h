@@ -43,12 +43,20 @@ static int studioScheme(const QString &id)
         if (id == QLatin1String(studioSchemes[i].id)) return i;
     return -1;
 }
+const QStringList transferPositions{QStringLiteral("bottom"), QStringLiteral("top"), QStringLiteral("hidden")};
+const QStringList studioIconStyles{QStringLiteral("fluent"), QStringLiteral("minimal"), QStringLiteral("classic")};
+// Zero keeps Dolphin's own zoom level. Presets store pixels, never slider positions.
+const QList<int> studioIconSizes{0,32,48,64,80,96,112,128};
+
 static bool validStudioOptions(const QJsonObject &obj)
 {
-    for (auto key : {"singleClick","largeText","tabPeek","updateBadge","navigationHistory","trashSummary"})
+    for (auto key : {"singleClick","largeText","tabPeek","updateBadge","navigationHistory","trashSummary","transferGraph","folderPreviews"})
         if (obj.contains(key) && !obj[key].isBool()) return false;
     for (const auto &fx : designEffects)
         if (obj.contains(fx.key) && !obj[fx.key].isBool()) return false;
+    if (obj.contains("transferPosition") && !transferPositions.contains(obj["transferPosition"].toString())) return false;
+    if (obj.contains("iconStyle") && !studioIconStyles.contains(obj["iconStyle"].toString())) return false;
+    if (obj.contains("gridIconSize") && !studioIconSizes.contains(obj["gridIconSize"].toInt(-1))) return false;
     if (obj.contains("scheme") && studioScheme(obj["scheme"].toString()) < 0) return false;
     if (obj.contains("radius") && (obj["radius"].toInt(-1) < 0 || obj["radius"].toInt() > 16)) return false;
     if (obj.contains("toolStyle") && !QStringList{"auto","icons","full"}.contains(obj["toolStyle"].toString())) return false;

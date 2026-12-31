@@ -25,6 +25,7 @@
 #include <QScrollArea>
 #include <QSet>
 #include <QScrollBar>
+#include <QSlider>
 #include <QSpinBox>
 #include <QGraphicsWidget>
 #include <QTabBar>
@@ -36,6 +37,7 @@
 #include <QLayout>
 #include <QListView>
 #include <QMainWindow>
+#include <QMessageBox>
 #include <QTreeWidget>
 #include <QMouseEvent>
 #include <QContextMenuEvent>
@@ -444,6 +446,38 @@ QDialog *openDesignSettings(QMainWindow *window)
     require(dialog && dialog->isVisible() && dialog->parentWidget() == window &&
             dialog->objectName() == "DolphinDesignSettings", "active design settings dialog");
     return dialog;
+}
+
+// Verify rendered grid cells, not just the saved preset or the native zoom
+// index. The default 60 px layout shares its index with explicit 48 px.
+void testIconSizes(QMainWindow *window)
+{
+    auto *menu=part<QMenu>(window,"DolphinAppearanceMenu");
+    menu->aboutToShow();
+    part<QToolButton>(menu,"DolphinGridMode")->click();
+    const auto sizeOf=reinterpret_cast<int (*)(const void *)>(
+        dlsym(RTLD_DEFAULT,"_ZNK15KItemListWidget8iconSizeEv"));
+    require(sizeOf,"native cell icon size");
+    const auto rendered=[&] {
+        for (auto *canvas:window->findChildren<QGraphicsView *>()) {
+            if (!canvas->isVisible() || !canvas->scene()) continue;
+            for (auto *item:canvas->scene()->items()) {
+                auto *cell=item->toGraphicsObject();
+                if (cell && cell->isVisible() && cell->inherits("KFileItemListWidget"))
+                    return sizeOf(cell);
+            }
+        }
+        return -1;
+    };
+    until([&]{return rendered()==60;},"native automatic grid layout");
+    for (int step:{2,0,1,7,5,4,6,3,2,0}) {
+        auto *dialog=openDesignSettings(window);
+        part<QSlider>(dialog,"DesignGridIconSize")->setValue(step);
+        dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+        const int expected=step?16*step+16:60;
+        until([&]{return rendered()==expected;},"saved icon size applied to visible cells");
+    }
+    finish();
 }
 
 void checkToolbarMenu(QMainWindow *window)
@@ -1327,6 +1361,8 @@ void run()
     for (auto *tabs : window->findChildren<QTabWidget *>())
         if (tabs->inherits("DolphinTabWidget"))
             pages = tabs;
+    if (pages && qEnvironmentVariable("DOLPHIN_QA_WINDOW") == "icons")
+        return testIconSizes(window);
     if (pages && qEnvironmentVariable("DOLPHIN_QA_WINDOW") == "drive-panel")
         return testDrivePanel(window, pages);
     if (pages && qEnvironmentVariable("DOLPHIN_QA_WINDOW") == "trash") {
@@ -1437,6 +1473,26 @@ void run()
     const QSize normalSize = prefs->size();
     auto *query=part<QLineEdit>(prefs,"DesignSearch");
     auto *designHits=part<QListWidget>(prefs,"DesignResults");
+    auto *fluent = part<QRadioButton>(prefs,"DesignIcon_fluent");
+    auto *minimal = part<QRadioButton>(prefs,"DesignIcon_minimal");
+    auto *classic = part<QRadioButton>(prefs,"DesignIcon_classic");
+    auto *gridSize = part<QSlider>(prefs,"DesignGridIconSize");
+    auto *gridValue = part<QLabel>(prefs,"DesignGridSizeValue");
+    auto *folderPreviews = part<QCheckBox>(prefs,"Design_folderPreviews");
+    auto *compareIcons = part<QPushButton>(prefs,"DesignCompareIcons");
+    auto *resetIcons = part<QPushButton>(prefs,"DesignResetIcons");
+    require(fluent->isChecked() && !minimal->isChecked() && !classic->isChecked() &&
+            folderPreviews->isChecked() && gridSize->value()==0, "Fluent, folder previews and native zoom by default");
+    query->setText(gridSize->accessibleName());
+    require(!query->text().isEmpty() && designHits->count()>0, "searchable grid size");
+    query->returnPressed();
+    require(pagesBar->currentRow()==1 && query->text().isEmpty(), "grid size shortcut opens Appearance");
+    const auto transferTitle=part<QComboBox>(prefs,"DesignTransferPosition")->accessibleName();
+    query->setText(transferTitle);
+    require(!transferTitle.isEmpty() && designHits->count()>0, "transfer settings are searchable");
+    query->returnPressed();
+    require(pagesBar->currentRow()==3 && query->text().isEmpty(), "search opens the transfer settings page");
+    pagesBar->setCurrentRow(1);
     auto *banner=part<QPushButton>(prefs,"DesignHero");
     const auto selectSection = [&](int row) {
         const auto area=pagesBar->visualItemRect(pagesBar->item(row));
@@ -1491,6 +1547,24 @@ void run()
             wait(25);
             for (auto *area : prefs->findChildren<QScrollArea *>())
                 require(!area->isVisible() || !area->horizontalScrollBar()->maximum(), "no horizontal scrolling in settings");
+            if (page==1) {
+                for (auto *button : {fluent,minimal,classic})
+                    require(button->isVisible() && !button->icon().isNull() && !button->accessibleName().isEmpty() &&
+                            button->width()>=button->fontMetrics().horizontalAdvance(button->accessibleName())+14,
+                            "icon choices have artwork and room for captions");
+                require(!fluent->geometry().intersects(minimal->geometry()) && !minimal->geometry().intersects(classic->geometry()),
+                        "icon style choices do not overlap");
+                const int collapsed = fluent->height();
+                compareIcons->click();
+                wait(40);
+                require(compareIcons->isChecked() && fluent->height()>collapsed &&
+                        fluent->height()==minimal->height() && fluent->height()==classic->height(),
+                        "compare expands the three styles together");
+                compareIcons->click();
+                wait(40);
+                require(!compareIcons->isChecked() && fluent->height()==collapsed && fluent->isChecked() &&
+                        !resetIcons->isEnabled(), "collapse restores the compact selector without editing preferences");
+            }
             if (page==4) {
                 const auto columns = checkGrid();
                 auto *hover = part<QCheckBox>(prefs,"Design_fxHover");
@@ -1519,6 +1593,22 @@ void run()
             "radius uses the same stepper as row spacing");
     lessRadius->click();
     require(radius->value()==originalRadius, "radius decremented once");
+    pagesBar->setCurrentRow(1);
+
+    pagesBar->setCurrentRow(3);
+    auto *position = part<QComboBox>(prefs,"DesignTransferPosition");
+    auto *graph = part<QCheckBox>(prefs,"Design_transferGraph");
+    require(position->count()==3 && position->currentIndex()==0 && graph->isChecked() && graph->isEnabled(),
+            "transfer indicator defaults to status bar with graph");
+    position->setCurrentIndex(2);
+    require(!graph->isEnabled() && graph->isChecked(),"hide transfer indicator without losing graph preference");
+    position->setCurrentIndex(1);
+    require(graph->isEnabled(),"top indicator can show speed graph");
+    graph->click();
+    part<QPushButton>(prefs,"DesignRestoreBar")->click();
+    require(position->currentIndex()==0 && graph->isChecked(),"restore toolbar resets transfer options");
+    part<QPushButton>(prefs,"DesignUndo")->click();
+    require(position->currentIndex()==1 && !graph->isChecked(),"undo transfer options reset");
     pagesBar->setCurrentRow(1);
 
     auto *tools = part<QListWidget>(prefs,"DesignTools");
@@ -1557,6 +1647,16 @@ void run()
     wait(210);
     require(hero->grab().toImage()==originalScene,"appearance survives global pixmap eviction");
     require(QPixmapCache::cacheLimit()==originalCacheLimit,"global cache budget unchanged");
+    minimal->click();
+    const auto minimalScene=hero->grab().toImage();
+    require(minimal->isChecked() && !fluent->isChecked() && minimalScene!=originalScene,"Minimal repaints the live scene");
+    classic->click();
+    require(classic->isChecked() && !minimal->isChecked() && hero->grab().toImage()!=minimalScene,
+            "Classic replaces Minimal in the live scene");
+    part<QPushButton>(prefs,"DesignUndo")->click();
+    require(minimal->isChecked() && hero->grab().toImage()==minimalScene,"undo restores Minimal");
+    part<QPushButton>(prefs,"DesignUndo")->click();
+    require(fluent->isChecked() && hero->grab().toImage()==originalScene,"undo restores Fluent");
     part<QPushButton>(prefs,"DesignColor_Mint")->click();
     wait(210);
     require(hero->grab().toImage()!=originalScene,"new accent repaints the cached preview");
@@ -1569,6 +1669,24 @@ void run()
     }
     wait(210);
     require(hero->isVisible() && hero->grab().toImage()==originalScene,"rapid navigation keeps the current preview");
+    require(gridSize->minimum()==0 && gridSize->maximum()==7 && !gridSize->hasTracking(), "discrete zoom, one edit per drag");
+    gridSize->setSliderDown(true);
+    gridSize->setSliderPosition(7);
+    require(gridValue->text()=="128 px" && gridSize->value()==0,"drag previews pixels before changing zoom");
+    gridSize->setSliderPosition(5);
+    gridSize->setSliderDown(false);
+    require(gridValue->text()=="96 px" && gridSize->value()==5, "release applies the chosen size");
+    part<QPushButton>(prefs,"DesignUndo")->click();
+    require(gridSize->value()==0,"undo a whole grid size drag");
+    part<QPushButton>(prefs,"DesignRedo")->click();
+    minimal->click();
+    folderPreviews->click();
+    resetIcons->click();
+    require(fluent->isChecked() && gridSize->value()==0 && folderPreviews->isChecked() && !resetIcons->isEnabled() &&
+            fileSize->currentIndex()==1 && position->currentIndex()==1, "reset icons leaves unrelated settings alone");
+    part<QPushButton>(prefs,"DesignUndo")->click();
+    require(minimal->isChecked() && gridSize->value()==5 && !folderPreviews->isChecked() && resetIcons->isEnabled(),
+            "single undo restores all three icon settings");
     hero->click();
     require(pagesBar->currentRow()==2,"customization shortcut");
     pagesBar->setCurrentRow(0);
@@ -1614,8 +1732,8 @@ void run()
     auto *animations = part<QCheckBox>(prefs, "Design_animations");
     require(animations->isVisible() && !computerChoice->isVisible(), "features have their own settings page");
     const auto switches = prefs->findChildren<QCheckBox *>();
-    require(switches.size()==27, "all settings switches are present");
-    for (int row : {0,2,4,5,7}) {
+    require(switches.size()==29, "all settings switches are present");
+    for (int row : {0,1,2,3,4,5,7}) {
         pagesBar->setCurrentRow(row);
         for (auto *feature : switches)
             if (feature->isVisible())
@@ -1639,9 +1757,16 @@ void run()
     require(saved.open(QIODevice::ReadOnly), "saved preferences");
     const auto json = QJsonDocument::fromJson(saved.readAll()).object();
     require(json.value("startupLocation") == documents, "startup folder saved locally");
+    require(json.value("iconStyle")=="minimal" && json.value("gridIconSize").toInt()==96 &&
+            json.value("folderPreviews")==QJsonValue(false), "store icon style, pixels and preview preference");
     auto *reopened = openDesignSettings(window);
+    require(part<QRadioButton>(reopened,"DesignIcon_minimal")->isChecked() &&
+            part<QSlider>(reopened,"DesignGridIconSize")->value()==5 &&
+            !part<QCheckBox>(reopened,"Design_folderPreviews")->isChecked(),"icon settings persist");
     auto *choice = part<QRadioButton>(reopened, "DesignStart_folder");
     require(choice->isChecked() && choice->toolTip() == documents, "custom startup folder survives reopening settings");
+    require(part<QComboBox>(reopened,"DesignTransferPosition")->currentIndex()==1 &&
+            !part<QCheckBox>(reopened,"Design_transferGraph")->isChecked(), "transfer position and graph persist");
     auto *profileTabs = part<QListWidget>(reopened, "DesignPages");
     profileTabs->setCurrentRow(6);
     require(part<QPushButton>(reopened, "DesignExport")->isVisible(), "profile actions grouped together");
@@ -1664,6 +1789,10 @@ void run()
     require(shared.value("density") == "compact" && !shared.contains("startupLocation"),
             "shareable preset excludes startup folder");
     require(shared.take("fileSizeFormat") == "kilobytes", "file size preference in shared profile");
+    require(shared.take("transferPosition")=="top" && shared.take("transferGraph")==QJsonValue(false),
+            "transfer options in shared profile");
+    require(shared.take("iconStyle")=="minimal" && shared.take("gridIconSize").toInt()==96 &&
+            shared.take("folderPreviews")==QJsonValue(false), "icon options in shared profile");
     shared["startupLocation"] = "home";
     shared["density"] = "comfortable";
     require(preset.open(QIODevice::WriteOnly), "prepare external preset");
@@ -1676,6 +1805,17 @@ void run()
     require(profileTabs->currentRow() == 0, "import returns to general settings");
     require(part<QComboBox>(reopened, "DesignFileSize")->currentIndex() == 0,
             "older profile without file size preference defaults to automatic");
+    require(part<QComboBox>(reopened,"DesignTransferPosition")->currentIndex()==0 &&
+            part<QCheckBox>(reopened,"Design_transferGraph")->isChecked(), "older presets use transfer defaults");
+    const auto defaultIcons = [reopened] {
+        return part<QRadioButton>(reopened,"DesignIcon_fluent")->isChecked() &&
+            part<QSlider>(reopened,"DesignGridIconSize")->value()==0 &&
+            part<QCheckBox>(reopened,"Design_folderPreviews")->isChecked();
+    };
+    require(defaultIcons(),"older presets use Fluent and respect Dolphin zoom");
+    part<QRadioButton>(reopened,"DesignIcon_classic")->click();
+    part<QSlider>(reopened,"DesignGridIconSize")->setValue(2);
+    part<QCheckBox>(reopened,"Design_folderPreviews")->click();
     auto *dolphinStart = part<QRadioButton>(reopened, "DesignStart_dolphin");
     dolphinStart->click();
     require(dolphinStart->isChecked(), "can use native startup settings");
@@ -1683,6 +1823,7 @@ void run()
     part<QPushButton>(reopened, "DesignDefaults")->click();
     require(profileTabs->currentRow() == 0 && part<QRadioButton>(reopened, "DesignStart_computer")->isChecked(),
             "defaults reset startup and show the result");
+    require(defaultIcons(),"restore defaults resets all icon options");
     reopened->reject();
     wait();
     saved.close();
@@ -1692,14 +1833,103 @@ void run()
     require(!json.value("animations").toBool(true) && toolbar->height() == compact, "apply compact preset");
     require(json.value("accent").toString() == "#26a187" &&
             qApp->palette().color(QPalette::Accent) == QColor("#26a187"), "accent applied to Dolphin");
+    saved.close();
+    auto dismissWarning=[] {
+        auto *alert=qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+        require(alert && alert->icon()==QMessageBox::Warning, "settings problem reported");
+        alert->accept();
+    };
+    auto *staleDialog=openDesignSettings(window);
+    auto external=json;
+    external["startupLocation"]="home";
+    require(saved.open(QIODevice::WriteOnly | QIODevice::Truncate), "simulate another window saving");
+    saved.write(QJsonDocument(external).toJson());
+    saved.close();
+    QTimer::singleShot(60,dismissWarning);
+    staleDialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+    require(staleDialog->isVisible() && saved.open(QIODevice::ReadOnly) &&
+            QJsonDocument::fromJson(saved.readAll()).object()==external, "parallel edit preserved");
+    saved.close();
+    staleDialog->reject();
+    require(saved.open(QIODevice::WriteOnly | QIODevice::Truncate), "restore test preferences");
+    saved.write(QJsonDocument(json).toJson());
+    saved.close();
+    wait();
     auto *folderMenu = part<QMenu>(window, "DolphinFolderColors");
     folderMenu->aboutToShow();
     require(folderMenu->actions().size() > 8, "folder swatches");
-    folderMenu->actions().at(1)->trigger();
-    wait();
     QFile colors(QDir::homePath() + "/.config/dolphin-folder-colors.json");
+    const auto folderKey = QDir::homePath();
+    const auto emblemKey = "emblem:"+folderKey;
+    const auto openDesigner = [&] {
+        folderMenu->actions().at(1)->trigger();
+        auto *editor = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        require(editor && editor->isVisible() && editor->parentWidget()==window &&
+                editor->objectName()=="DolphinFolderDesigner","folder customization opens from the color menu");
+        return editor;
+    };
+    const auto readAppearance = [&] {
+        require(colors.open(QIODevice::ReadOnly),"read folder appearance");
+        const auto data=QJsonDocument::fromJson(colors.readAll());
+        colors.close();
+        require(data.isObject(),"valid folder settings after editing");
+        return data.object();
+    };
+    const auto initialAppearance=readAppearance();
+    {
+        auto *editor=openDesigner();
+        auto *preview=part<QLabel>(editor,"DolphinFolderPreview");
+        const auto initialIcon=preview->pixmap().toImage();
+        part<QRadioButton>(editor,"DolphinFolderColor-2")->click();
+        const auto tintedIcon=preview->pixmap().toImage();
+        part<QRadioButton>(editor,"DolphinFolderEmblem-star")->click();
+        require(!initialIcon.isNull() && tintedIcon!=initialIcon && preview->pixmap().toImage()!=tintedIcon,
+                "folder preview reflects color and emblem independently");
+        part<QPushButton>(editor,"DolphinFolderCancel")->click();
+        wait(40);
+        require(readAppearance()==initialAppearance,"cancel leaves saved folder appearances intact");
+    }
+    {
+        auto *editor=openDesigner();
+        require(part<QRadioButton>(editor,"DolphinFolderColor-0")->isChecked() &&
+                part<QRadioButton>(editor,"DolphinFolderEmblem-none")->isChecked(),"cancel leaves folder icon unchanged");
+        part<QRadioButton>(editor,"DolphinFolderColor-2")->click();
+        part<QRadioButton>(editor,"DolphinFolderEmblem-star")->click();
+        part<QPushButton>(editor,"DolphinFolderApply")->click();
+        wait(40);
+        const auto data=readAppearance();
+        require(data.value(folderKey)=="#35b8ac" && data.value(emblemKey)=="star","apply folder color and emblem");
+    }
+    {
+        auto *editor=openDesigner();
+        require(part<QRadioButton>(editor,"DolphinFolderColor-2")->isChecked() &&
+                part<QRadioButton>(editor,"DolphinFolderEmblem-star")->isChecked(),"folder appearance survives reopening");
+        part<QPushButton>(editor,"DolphinFolderReset")->click();
+        require(part<QRadioButton>(editor,"DolphinFolderColor-0")->isChecked() &&
+                part<QRadioButton>(editor,"DolphinFolderEmblem-none")->isChecked() &&
+                readAppearance().value(emblemKey)=="star","reset remains a preview until applied");
+        part<QPushButton>(editor,"DolphinFolderApply")->click();
+        wait(40);
+        const auto data=readAppearance();
+        require(data==initialAppearance,"reset clears the chosen folder color and emblem only");
+    }
+    folderMenu->actions().at(3)->trigger();
+    wait();
     require(colors.open(QIODevice::ReadOnly) && QJsonDocument::fromJson(colors.readAll()).object().contains(QDir::homePath()),
             "folder color stored outside folder");
+    colors.seek(0);
+    const auto oldColors=colors.readAll();
+    colors.close();
+    require(colors.open(QIODevice::WriteOnly | QIODevice::Truncate),"simulate interrupted color file");
+    colors.write("{");
+    colors.close();
+    QTimer::singleShot(60,dismissWarning);
+    folderMenu->actions().at(4)->trigger();
+    require(colors.open(QIODevice::ReadOnly) && colors.readAll()=="{", "damaged folder colors not overwritten");
+    colors.close();
+    require(colors.open(QIODevice::WriteOnly | QIODevice::Truncate),"restore color fixture");
+    colors.write(oldColors);
+    colors.close();
 
     auto *search = part<QLineEdit>(window, "DolphinSearchInput");
     search->setText("Demo");

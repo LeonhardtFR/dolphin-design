@@ -74,10 +74,7 @@ public:
         case Query: return query;
         case Qt::DecorationRole: {
             const QString name = item.iconName();
-            auto it = icons.constFind(name);
-            if (it == icons.cend())
-                it = icons.insert(name, QIcon::fromTheme(name));
-            return *it;
+            return designItemIcon(item,name);
         }
         case Qt::ToolTipRole: return item.url().toDisplayString(QUrl::PreferLocalFile);
         case ParentPath: return item.url().adjusted(QUrl::RemoveFilename | QUrl::StripTrailingSlash)
@@ -170,7 +167,6 @@ private:
     QUrl base;
     QString query;
     QList<int> visible;
-    mutable QHash<QString, QIcon> icons;
     QHash<QString, int> types;
 };
 

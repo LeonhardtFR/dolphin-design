@@ -125,6 +125,100 @@ class ScheduleTests(unittest.TestCase):
         schedule.tick(i, 1000000)
         self.update.assert_not_called()
 
+    def test_last_check_never_restores_download_instructions(self):
+        self.choose("notify")
+        schedule.tick(i, 1000)
+        prefs = library.settings(i)
+        summary = schedule.summary(i, prefs, "2.6.0")
+        self.assertEqual(summary, dict(checked=1000, latest="2.6.1", waiting=False, available=True))
+        self.assertNotIn("signature", self.state.read_text())
+        self.assertNotIn("digest", self.state.read_text())
+        self.assertFalse(schedule.summary(i, prefs, "2.6.1"))
+        self.assertFalse(schedule.summary(i, dict(prefs, channel="beta"), "2.6.0"))
+        self.assertFalse(schedule.summary(i, dict(prefs, updates="manual"), "2.6.0"))
+        self.query.assert_called_once()
+
+    def test_offline_is_not_a_postponed_install(self):
+        self.choose("auto")
+        self.open.return_value = True
+        self.query.side_effect = RuntimeError("offline")
+        schedule.tick(i, 1000)
+        self.assertEqual(schedule.summary(i, library.settings(i), "2.6.0"), dict(checked=1000, failed=True))
+        self.assertFalse(i.read_json(self.state)["waiting"])
+        schedule.tick(i, 4600)
+        self.assertEqual(self.query.call_count, 2)
+
+    def test_changed_installation_is_checked_again(self):
+        self.choose("notify")
+        schedule.tick(i, 1000)
+        i.write_json(self.record, dict(version="2.6.1"))
+        self.query.return_value = dict(available=False, latest="2.6.1")
+        schedule.tick(i, 1100)
+        self.assertEqual(self.query.call_count, 2)
+        self.assertEqual(schedule.summary(i, library.settings(i), "2.6.1"),
+                         dict(checked=1100, latest="2.6.1", waiting=False, available=False))
+
+    def test_corrupt_summary_is_ignored(self):
+        self.choose("notify")
+        schedule.tick(i, 1000)
+        state = i.read_json(self.state)
+        for changes in (dict(checked="bad"), dict(checked=-1), dict(latest=[]), dict(latest="bad")):
+            i.write_json(self.state, state | changes)
+            self.assertEqual(schedule.summary(i, library.settings(i), "2.6.0"), {})
+
+    def test_malformed_check_time_does_not_suspend_updates(self):
+        self.choose("notify")
+        prefs = library.settings(i)
+        for last in (float("nan"), -10, True, "yesterday"):
+            with self.subTest(last=last):
+                self.assertTrue(schedule.due(dict(checked=last, policy=schedule.policy(prefs)), prefs, 2000))
+
+    def test_summary_rejects_mismatched_results(self):
+        self.choose("auto")
+        prefs = library.settings(i)
+        base = dict(checked=1000, policy=schedule.policy(prefs), installed="2.6.0")
+        for latest in ("2.7.0-beta.3", "2.7.0-rc.2", []):
+            i.write_json(self.state, dict(base, latest=latest, waiting=True))
+            self.assertEqual(schedule.summary(i, prefs, "2.6.0"), {})
+        i.write_json(self.state, dict(base, latest="2.7.0", waiting="false"))
+        self.assertFalse(schedule.summary(i, prefs, "2.6.0").get("waiting"))
+
+    def test_invalid_cached_wait_cannot_freeze_automatic_checks(self):
+        self.choose("auto")
+        self.open.return_value = True
+        prefs = library.settings(i)
+        base = dict(checked=1000, policy=schedule.policy(prefs), installed="2.6.0",
+                    latest="2.6.1", waiting=True)
+        for invalid in (dict(checked="bad"), dict(checked=5000), dict(latest="2.7.0-beta.1"),
+                        dict(latest=[]), dict(unreachable="invalid")):
+            with self.subTest(invalid=invalid):
+                self.query.reset_mock()
+                i.write_json(self.state, base | invalid)
+                schedule.tick(i, 1100)
+                self.query.assert_called_once()
+                self.update.assert_not_called()
+                schedule.tick(i, 1200)
+                self.query.assert_called_once()  # A valid deferral does not poll.
+
+    def test_dont_notify_if_install_changes_during_request(self):
+        self.choose("notify")
+        def changed(*unused):
+            i.write_json(self.record, dict(version="2.8.0"))
+            return dict(available=True, version="2.6.1", digest="digest", signature="url")
+        self.query.side_effect = changed
+        schedule.tick(i, 1000)
+        self.notice.assert_not_called()
+        self.assertFalse(self.state.exists())
+
+    def test_disconnect_resets_notification_for_changed_settings(self):
+        self.choose("notify")
+        schedule.tick(i, 1000)
+        self.choose("manual")
+        self.choose("notify")
+        schedule.tick(i, 1100)
+        self.assertEqual(self.query.call_count, 2)
+        self.assertEqual(self.notice.call_count, 2)
+
     def test_safe_mode_and_transactions_do_not_contact_github(self):
         self.choose("auto")
         for flag in (i.SAFE_MODE, i.JOURNAL):

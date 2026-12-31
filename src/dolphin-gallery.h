@@ -145,13 +145,36 @@ void dolphin_draw_video_badge(QGraphicsWidget *item, QPainter *painter, const QP
     static const auto value = symbol<QVariant (*)(const void *, const QByteArray &)>(
         "_ZNK15KItemListWidget5valueERK10QByteArray");
     const auto size = pixmap.deviceIndependentSize();
-    if (layoutEnabled && value && !designFolderColors().isEmpty() && designFlag("folderColors") &&
-        item->inherits("KFileItemListWidget") && !pixmap.isNull()) {
-        const auto color = designFolderColor(value(item, QByteArrayLiteral("url")).toUrl());
-        // A path can later point to a file. Check the native model before painting.
-        if (color.isValid() && dolphinItemFile(item).isDir()) {
-            original(item, painter, designFolderPixmap(color, pixmap.size(), pixmap.devicePixelRatio()));
-            return;
+    // Keep KIO in charge of thumbnail generation and its privacy policy.
+    // In particular do not enumerate a directory or read a file in paint().
+    const bool fileCell=layoutEnabled && value && item->inherits("KFileItemListWidget") && !pixmap.isNull();
+    const auto thumbnail=fileCell ? value(item,QByteArrayLiteral("iconPixmap")).value<QPixmap>() : QPixmap();
+    const bool fluentGrid=fileCell && size.width()>32 && designIconStyle()=="fluent" && fileItemLayout(item)==0;
+    const qreal opening=fluentGrid && item==filePaint.item ? filePaint.lift/1.5 : 0.;
+    const bool folderPreview=fileCell && designFlag("folderPreviews");
+    if (fileCell && (!designFolderColors().isEmpty() || opening>0. ||
+        (!thumbnail.isNull() && (!folderPreview || fluentGrid)))) {
+        const auto file=dolphinItemFile(item);
+        if (!file.isNull() && file.isDir() && !file.isLink()) {
+            const auto color=designFolderColor(file.url());
+            const auto emblem=designFolderEmblem(file.url());
+            const auto name=value(item,QByteArrayLiteral("iconName")).toString();
+            const bool ordinary=name.isEmpty() || name=="folder" || name=="inode-directory";
+            const bool preview=fluentGrid && folderPreview && !thumbnail.isNull();
+            if (color.isValid() || !emblem.isEmpty() ||
+                ((opening>0. || preview) && ordinary && dolphinLocationIcon(file.url()).isNull())) {
+                original(item,painter,designFolderPixmap(color,pixmap.size(),pixmap.devicePixelRatio(),emblem,
+                    preview?thumbnail:QPixmap(),opening));
+                return;
+            }
+            if (!folderPreview && !thumbnail.isNull()) {
+                const auto icon=designItemIcon(file,name);
+                const auto replacement=icon.pixmap(size.toSize(),pixmap.devicePixelRatio());
+                if (!replacement.isNull()) {
+                    original(item,painter,replacement);
+                    return;
+                }
+            }
         }
     }
     if (!layoutEnabled || !value || !designFlag("durations") || size.width() < 52 || size.height() < 30 ||
@@ -159,7 +182,6 @@ void dolphin_draw_video_badge(QGraphicsWidget *item, QPainter *painter, const QP
         original(item, painter, pixmap);
         return;
     }
-    const auto thumbnail = value(item, QByteArrayLiteral("iconPixmap")).value<QPixmap>();
     if (thumbnail.isNull()) {
         original(item, painter, pixmap);
         return;
@@ -203,6 +225,25 @@ QPixmap dolphin_normalize_icon(const void *item, const QString &name, const QSiz
 QPixmap dolphin_normalize_icon(const void *item, const QString &name, const QSize &size, QIcon::Mode mode)
 {
     static const auto original = symbol<decltype(&dolphin_normalize_icon)>(IconPixmap, RTLD_NEXT);
+    // Replace the base image only. Dolphin still adds its own overlays,
+    // handles cut/disabled state and prefers KIO thumbnails when available.
+    if (layoutEnabled && designIconStyle()!="classic" && !size.isEmpty() && size.width()<=256) {
+        const auto *widget=static_cast<const QGraphicsWidget *>(item);
+        if (widget->inherits("KFileItemListWidget")) {
+            const auto file=dolphinItemFile(widget);
+            if (!file.isNull() && !file.isLink()) {
+                QIcon icon;
+                if (file.isDir()) {
+                    icon=dolphinLocationIcon(file.url());
+                    if (icon.isNull()) icon=designArtwork(designPlaceKey(name));
+                } else icon=designFileIcon(file.name(),name);
+                if (!icon.isNull()) {
+                    const auto rendered=icon.pixmap(size,mode);
+                    if (!rendered.isNull()) return rendered;
+                }
+            }
+        }
+    }
     QPixmap pixmap = original(item, name, size, mode);
     if (!layoutEnabled || pixmap.isNull() || size.width() < 22 || size.width() > 192)
         return pixmap;

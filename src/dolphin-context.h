@@ -175,6 +175,19 @@ private:
         }
         add("open_in_new_tab");
         add("add_to_places");
+        if (designFlag("folderColors") && !items.isEmpty() &&
+            std::all_of(items.cbegin(),items.cend(),[](const auto &f) {
+                return f.isDir() && f.url().isLocalFile() && f.url()!=dolphinComputerUrl();
+            })) {
+            auto *customize=menu->addAction(designArtwork("folder"),
+                single?label("Customize folder"):label("Customize folders"));
+            customize->setObjectName("DolphinContextCustomizeFolder");
+            QList<QUrl> folders;
+            for (const auto &f : items) folders.append(f.url());
+            connect(customize,&QAction::triggered,window,[owner=window,folders]{
+                designCustomizeFolders(owner,folders);
+            });
+        }
         if (single && commands && items.first().isFile() && items.first().url().isLocalFile() && designFlag("quickLook")) {
             look = menu->addAction(QIcon::fromTheme(QStringLiteral("document-preview")), label("Quick Look") +
                                     QLatin1Char('\t') + QKeySequence(Qt::Key_Space).toString(QKeySequence::NativeText));
@@ -234,7 +247,9 @@ private:
             control->installEventFilter(this);
             layout->addWidget(control, 1);
             const auto source = entries.value(QString::fromLatin1(id));
-            control->setIcon(QIcon::fromTheme(QString::fromLatin1(icon), source ? source->icon() : QIcon()));
+            const auto native=QIcon::fromTheme(QString::fromLatin1(icon),source?source->icon():QIcon());
+            const auto key=QString::fromLatin1(name).toLower();
+            control->setIcon(designSymbol(key=="trash"?"delete":key,native));
             const bool trash = qstrcmp(id, "contextTrash") == 0;
             // Shift changes DolphinRemoveAction to permanent deletion. Never
             // let that action fire under an icon promising a reversible trash.

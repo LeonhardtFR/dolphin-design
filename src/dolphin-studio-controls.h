@@ -1,4 +1,6 @@
     QList<QToolButton *> previewTools;
+    QString previewStyle;
+    bool previewLight = false;
     void toolbarPage(QVBoxLayout *bar)
     {
         auto *strip = new QHBoxLayout(panel(bar));
@@ -16,16 +18,32 @@
         }
         strip->addStretch();
         auto *host = panel(bar);
-        auto *form = new QHBoxLayout(host);
-        form->addWidget(new QLabel(label("Button labels")),1);
-        toolStyle = new DolphinDesignCombo(host);
-        toolStyle->setObjectName("DesignToolStyle");
-        toolStyle->addItems({label("Automatic"),label("Icons only"),label("Icons and text")});
-        form->addWidget(toolStyle);
+        auto *form = new QGridLayout(host);
+        form->setContentsMargins(15,10,15,5);
+        form->setColumnStretch(0,1);
+        form->setHorizontalSpacing(12);
+        form->setVerticalSpacing(6);
+        const auto choice = [&](int row, const char *id, const QString &name, const QStringList &options) {
+            auto *caption = new QLabel(name,host);
+            auto *combo = new DolphinDesignCombo(host);
+            combo->setObjectName(id);
+            combo->setAccessibleName(name);
+            combo->addItems(options);
+            caption->setWordWrap(true);
+            caption->setBuddy(combo);
+            form->addWidget(caption,row,0);
+            form->addWidget(combo,row,1);
+            return combo;
+        };
+        toolStyle = choice(0,"DesignToolStyle",label("Button labels"),
+                           {label("Automatic"),label("Icons only"),label("Icons and text")});
+        transferPosition = choice(1,"DesignTransferPosition",label("Transfer indicator"),
+                                  {label("Bottom · Status bar"),label("Top · Toolbar"),label("Hidden")});
+        form->addWidget(boxes["transferGraph"],2,0,1,2);
         bar->addWidget(note(label("Check commands to show them. Drag to reorder or use the arrows. In narrow windows some commands move to the menu.")));
         tools = new QListWidget(this);
         tools->setObjectName("DesignTools");
-        tools->setMinimumHeight(210);
+        tools->setMinimumHeight(158);
         tools->setDragDropMode(QAbstractItemView::InternalMove);
         tools->setDefaultDropAction(Qt::MoveAction);
         tools->setAlternatingRowColors(true);
@@ -58,16 +76,19 @@
 
     void setTools(const QJsonObject &data)
     {
+        transferPosition->setCurrentIndex(qMax(0,transferPositions.indexOf(data["transferPosition"].toString())));
+        boxes["transferGraph"]->setChecked(data["transferGraph"].toBool(true));
         toolStyle->setCurrentIndex(qMax(0,QStringList{"auto","icons","full"}.indexOf(data["toolStyle"].toString())));
         const QStringList selected=data.contains("tools")?data["tools"].toVariant().toStringList():designTools();
         auto order=selected;
         for (const auto &key : designTools(100))
             if (!order.contains(key)) order << key;
+        previewStyle.clear();
         tools->clear();
         for (auto key : order) {
             for (const auto &tool : designCommands) {
                 if (key != QLatin1String(tool.id)) continue;
-                auto *item = new QListWidgetItem(key=="design"?designBrand():QIcon::fromTheme(tool.icon),label(tool.title),tools);
+                auto *item = new QListWidgetItem(label(tool.title),tools);
                 item->setData(Qt::UserRole,key);
                 item->setCheckState(selected.contains(key)?Qt::Checked:Qt::Unchecked);
                 item->setFlags((item->flags()|Qt::ItemIsDragEnabled|Qt::ItemIsUserCheckable)&~Qt::ItemIsDropEnabled);
@@ -160,10 +181,14 @@
         auto obj=designDefaults();
         obj["density"]=QStringList{"auto","compact","comfortable"}.value(density->currentIndex());
         obj["fileSizeFormat"]=fileSize->currentIndex()?"kilobytes":"auto";
+        for (auto *choice : iconChoices)
+            if (choice->isChecked()) obj["iconStyle"]=choice->iconStyle;
+        obj["gridIconSize"]=studioIconSizes.at(gridSize->value());
         obj["motionSpeed"]=motionSpeeds.value(speed->currentIndex(),"normal");
         obj["accent"]=tint.isValid()?tint.name():QString();
         obj["padding"]=padding->value();
         obj["radius"]=radius->value();
+        obj["transferPosition"]=transferPositions.value(transferPosition->currentIndex(),"bottom");
         obj["toolStyle"]=QStringList{"auto","icons","full"}.value(toolStyle->currentIndex());
         QJsonArray order;
         for (int i=0;i<tools->count();++i) {
@@ -186,13 +211,20 @@
         QScopedValueRollback guard(loading,true);
         density->setCurrentIndex(qMax(0,QStringList{"auto","compact","comfortable"}.indexOf(obj["density"].toString())));
         fileSize->setCurrentIndex(obj["fileSizeFormat"].toString()=="kilobytes"?1:0);
+        const auto pack=studioIconStyles.indexOf(obj["iconStyle"].toString());
+        iconChoices.at(pack<0 ? 0 : pack)->setChecked(true);
+        gridSize->setValue(qMax(0,studioIconSizes.indexOf(obj["gridIconSize"].toInt())));
         speed->setCurrentIndex(motionSpeeds.indexOf(obj["motionSpeed"].toString("normal")));
         padding->setValue(obj["padding"].toInt());
         radius->setValue(obj["radius"].toInt(8));
         scheme=obj["scheme"].toString(activeDolphinTheme());
         optionalBar=obj["unifiedHeader"].toBool();
-        for (auto it=boxes.cbegin();it!=boxes.cend();++it)
-            it.value()->setChecked(obj.value(it.key()).toBool(it.key().startsWith("fx") || it.key()=="tabPeek" || it.key()=="navigationHistory" || it.key()=="trashSummary"));
+        for (auto it=boxes.cbegin();it!=boxes.cend();++it) {
+            if (it.key()=="transferGraph") continue; // Restored together with toolbar defaults in setTools().
+            const bool enabledByDefault = it.key().startsWith("fx") || it.key()=="tabPeek" ||
+                it.key()=="navigationHistory" || it.key()=="trashSummary" || it.key()=="folderPreviews";
+            it.value()->setChecked(obj.value(it.key()).toBool(enabledByDefault));
+        }
         updateAccent(QColor(obj["accent"].toString()));
         setTools(obj);
     }
@@ -261,11 +293,21 @@
         data.remove("scheme"); // Dolphin owns the selected scheme in dolphinrc.
         data["profiles"]=profiles;
         data["startupLocation"]=startupLocation;
-        if (!designValidPreset(data) || !designWriteJson(designConfigPath("dolphin-design.json"),data)) return reportError();
-        if (originalScheme!=scheme && !designActivateScheme(scheme,true)) {
-            reportError();
+        const auto path=designConfigPath("dolphin-design.json");
+        QLockFile lock(path+".lock");
+        if (!designValidPreset(data) || !lock.tryLock(0)) return reportError();
+        if (!savedDocument || (!savedDocument->isEmpty() && !designValidPreset(*savedDocument))) {
+            QMessageBox::warning(this,windowTitle(),label("Unreadable settings. The original file was kept."));
             return;
         }
+        if (designDocument(path)!=savedDocument) {
+            QMessageBox::warning(this,windowTitle(),label("Settings changed elsewhere. Reopen Design before saving."));
+            return;
+        }
+        if (originalScheme!=scheme && !designActivateScheme(scheme,false)) return reportError();
+        if (!designWriteJson(path,data)) return reportError();
+        if (originalScheme!=scheme && !designActivateScheme(scheme,true)) return reportError();
+        lock.unlock();
         // Dolphin owns this folder-specific preference. Never include it in a shared preset.
         if (hiddenFiles && hiddenChoice->isEnabled() && hiddenFiles->isEnabled() &&
             initial["hiddenHere"].toBool()!=hiddenChoice->isChecked() && hiddenFiles->isChecked()!=hiddenChoice->isChecked())
@@ -280,10 +322,12 @@
         QScopedValueRollback guard(loading,true);
         undo->setEnabled(!past.isEmpty());
         redo->setEnabled(!future.isEmpty());
+        resetIcons->setEnabled(!iconChoices.first()->isChecked() || gridSize->value()!=0 || !boxes["folderPreviews"]->isChecked());
         status->setText(previous!=initial?label("Unsaved changes"):QString());
         auto *unified=boxes["unifiedHeader"];
         unified->setChecked(explorerTheme() || optionalBar);
         unified->setEnabled(!explorerTheme());
+        boxes["transferGraph"]->setEnabled(transferPositions.value(transferPosition->currentIndex())!="hidden");
         boxes["tabPeek"]->setEnabled(boxes["tabs"]->isChecked());
         const bool on = boxes["animations"]->isChecked();
         const bool allowed = dolphinMotionScale()>0 && style()->styleHint(QStyle::SH_Widget_Animation_Duration,nullptr,this)>0;
@@ -315,6 +359,22 @@
             i.value()->setChecked(used);
             i.value()->setText(used?QStringLiteral("✓"):QString());
         }
+        const auto pack=designIconStyle();
+        const auto light=designLightIcons();
+        if (previewStyle!=pack || previewLight!=light) {
+            previewStyle=pack;
+            previewLight=light;
+            computer->setIcon(pack=="classic"?dolphinSidebarComputerIcon():designArtwork("pc",pack,light));
+            home->setIcon(designArtwork("home",pack,light));
+            documents->setIcon(designArtwork("docs",pack,light));
+            QSignalBlocker toolSignals(tools);
+            for (int row=0; row<tools->count(); ++row) {
+                auto *item=tools->item(row);
+                const auto key=item->data(Qt::UserRole).toString();
+                for (const auto &tool : designCommands)
+                    if (key==QLatin1String(tool.id)) item->setIcon(studioCommandIcon(tool,pack,light));
+            }
+        }
         int n=0;
         for (int row=0;row<tools->count();++row) {
             auto *item=tools->item(row);
@@ -340,9 +400,9 @@
             "QDialog#DolphinDesignSettings QLineEdit:focus{border-color:palette(link);}"
             "QDialog#DolphinDesignSettings QPushButton:flat{border:none;background:transparent;}"
             "QLabel#DesignNote,QLabel[objectName^='DesignTime_']{color:%4;}"
-            "QPushButton#DesignPeek,QPushButton#DesignUndo,QPushButton#DesignRedo,QPushButton[objectName^='DesignTest_']"
+            "QPushButton#DesignPeek,QPushButton#DesignUndo,QPushButton#DesignRedo,QPushButton#DesignResetIcons,QPushButton[objectName^='DesignTest_']"
             "{padding:4px;border:none;border-radius:7px;background:transparent;}"
-            "QPushButton#DesignPeek:hover,QPushButton#DesignUndo:hover,QPushButton#DesignRedo:hover,QPushButton[objectName^='DesignTest_']:hover{background:%3;}")
+            "QPushButton#DesignPeek:hover,QPushButton#DesignUndo:hover,QPushButton#DesignRedo:hover,QPushButton#DesignResetIcons:hover,QPushButton[objectName^='DesignTest_']:hover{background:%3;}")
             .arg(pal.base().color().name(),dolphinMixColor(pal.base().color(),ink,.048).name(),
             dolphinMixColor(base,ink,.105).name(),dolphinMixColor(base,ink,.72).name());
         if (styleSheet()!=sheet) setStyleSheet(sheet);
@@ -362,6 +422,8 @@
         if (symbolInk==ink && symbolScale==scale) return;
         symbolInk=ink;
         symbolScale=scale;
+        for (auto *choice : iconChoices)
+            choice->refreshArtwork(pal.window().color().lightnessF()>.5);
         const auto icon=[&](StudioGlyph glyph) {
             QIcon result;
             for (auto mode : {QIcon::Normal,QIcon::Disabled}) {
@@ -377,7 +439,7 @@
             return result;
         };
         searchIcon->setIcon(icon(StudioGlyph::Search));
-        for (auto *button : {undo,redo,reset,peek}) {
+        for (auto *button : {undo,redo,reset,resetIcons,peek}) {
             button->setIconSize({button==peek?25:18,18});
             button->setIcon(icon(button==peek?StudioGlyph::Preview:button==redo?StudioGlyph::Redo:StudioGlyph::Undo));
         }

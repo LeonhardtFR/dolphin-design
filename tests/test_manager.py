@@ -2,6 +2,7 @@
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import tempfile
 import tarfile
@@ -57,6 +58,8 @@ class ReleaseTests(unittest.TestCase):
         return data.getvalue()
 
     def test_verification_before_execution(self):
+        cache = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.dict(os.environ, XDG_CACHE_HOME=cache))
         for valid, raw in [(False, self.archive("../escape")), (False, self.archive(version="2.6.0")),
                     (False, self.archive("installer.py", symlink=True)), (True, self.archive())]:
             digest = hashlib.sha256(raw).hexdigest()
@@ -85,11 +88,43 @@ class BackupTests(unittest.TestCase):
         self.base = library.root(installer)
         self.base.mkdir()
 
+    def sample(self, n):
+        p = self.base / f"{n:032x}"
+        p.mkdir()
+        common = dict(version="2.10.0", theme="slate")
+        for key in installer.ASSETS:
+            (p / key).write_bytes(b"fixture")
+        files = {key: installer.signature(p / key) for key in [*installer.ASSETS, *library.PREFS]}
+        installer.write_json(p / "manifest.json", dict(**common, files=files))
+        installer.write_json(p / "index.json", dict(**common, created=n, size=200, name="Test",
+                             reason="manual", digest=installer.runtime.digest(p / "manifest.json")))
+        return p
+
+    def test_damaged_backups_never_displace_healthy_copies(self):
+        good = [self.sample(n) for n in range(3)]
+        incomplete = self.sample(4)
+        installer.write_json(incomplete / "index.json", dict(created=4))
+        corrupt = self.sample(5)
+        (corrupt / "manifest.json").write_text("{")
+        broken = self.sample(6)
+        (broken / "module").write_bytes(b"damaged")
+        library.prune(installer)
+        self.assertTrue(all(path.exists() for path in good))
+        invalid = [v for v in library.listing(installer) if v.get("invalid")]
+        self.assertEqual(len(invalid), 2)
+        self.assertTrue(all(v["pinned"] for v in invalid))
+        with self.assertRaises(ValueError):
+            library.checked(installer, incomplete.name)
+
+    def test_invalid_manager_json_disables_background_tasks(self):
+        path = self.state / "manager.json"
+        for value in ("[" * 1500 + "]" * 1500, '["updates"]', '{', '{"updates":"auto"}' + ' ' * 65536):
+            path.write_text(value)
+            self.assertEqual(library.settings(installer), library.DEFAULTS)
+
     def test_retention_and_pins(self):
         for n in range(6):
-            p = self.base / f"{n:032x}"
-            p.mkdir()
-            (p / "index.json").write_text(json.dumps(dict(created=n)))
+            self.sample(n)
         library.pin(installer, "0"*32, True)
         library.prune(installer)
         self.assertEqual([x["created"] for x in library.listing(installer)], [5, 4, 3, 0])

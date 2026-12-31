@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none" stroke="none" stroke-linecap="round" stroke-linejoin="round">
+<defs>
+<linearGradient id="i1" x2="0" y2="1">
+<stop offset="0.000" stop-color="#f7fbff"/>
+<stop offset="0.333" stop-color="#d4dff0"/>
+<stop offset="0.667" stop-color="#afc1d9"/>
+<stop offset="1.000" stop-color="#8ca2bc"/></linearGradient>
+<linearGradient id="i2" x2="1" y2="1">
+<stop offset="0.000" stop-color="#ffffff"/>
+<stop offset="0.500" stop-color="#e7eef9"/>
+<stop offset="1.000" stop-color="#b2c4dc"/></linearGradient>
+<linearGradient id="i3" x2="0" y2="1">
+<stop offset="0.000" stop-color="#fefeff"/>
+<stop offset="1.000" stop-color="#ccd9ea"/></linearGradient>
+<linearGradient id="i4" x2="0" y2="1">
+<stop offset="0.000" stop-color="#354862"/>
+<stop offset="1.000" stop-color="#5e7492"/></linearGradient>
+<linearGradient id="i5" x2="0" y2="1">
+<stop offset="0.000" stop-color="#8fa4bf"/>
+<stop offset="1.000" stop-color="#c3d3e6"/></linearGradient>
+<linearGradient id="i6" x2="0" y2="1">
+<stop offset="0.000" stop-color="#d3fff2"/>
+<stop offset="0.500" stop-color="#5afac9"/>
+<stop offset="1.000" stop-color="#24d2ac"/></linearGradient>
+<linearGradient id="i7" x2="1" y2="1">
+<stop offset="0.000" stop-color="#29abff"/>
+<stop offset="0.500" stop-color="#1266d4"/>
+<stop offset="1.000" stop-color="#254fbd"/></linearGradient></defs>
+<path d="M3 38Q3 35 5 31L12 15Q13.5 11 18 11H46Q50.5 11 52 15L59 31Q61 35 61 38V47Q61 53 55 53H9Q3 53 3 47Z" fill="url(#i1)" stroke="#365272" stroke-opacity=".44" stroke-width=".95"/>
+<path d="M4 36L12.7 15.4Q14 12 18 12H46Q50 12 51.3 15.4L60 36Q59 34 55 34H9Q5 34 4 36Z" fill="url(#i2)"/>
+<path d="M8 33L14.9 16.8Q15.7 14.8 18 14.8H46Q48.3 14.8 49.1 16.8L56 33Z" fill="url(#i3)"/>
+<path d="M9 34.6H55" fill="none" stroke="#f6fbff" stroke-width="1.25" opacity="0.84"/>
+<rect x="5.3" y="36.2" width="53.4" height="14.4" rx="4.7" fill="url(#i4)"/>
+<rect x="9.8" y="40.9" width="26.8" height="4.2" rx="2.1" fill="url(#i5)"/>
+<circle cx="51.5" cy="43.4" r="4.45" fill="#243e51"/>
+<circle cx="51.5" cy="43.4" r="3.45" fill="url(#i6)"/>
+<path d="M20.7 23.8L30 16.7Q32 15.2 34 16.7L43.3 23.8Q44.9 25.3 42.6 25.3H40.3V30.8H34.6V25.3H29.4V30.8H23.7V25.3H21.4Q19.1 25.3 20.7 23.8Z" fill="url(#i7)"/>
+</svg>

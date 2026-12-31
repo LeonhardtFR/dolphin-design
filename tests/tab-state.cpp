@@ -149,8 +149,8 @@ int main(int argc, char **argv)
         const auto mark = tabs.at(0).toObject();
         check(mark.value("group") == QStringLiteral("Studio") && mark.value("pin").toBool() &&
               mark.value("fold").toBool() && mark.value("color").toInt() == 3, "saved tab attributes");
-        check(Spaces::store(QStringLiteral("Été"), workspace, {}), "atomic save");
-        check(!Spaces::store(QStringLiteral("Été"), workspace, {}), "stale overwrite refused");
+        check(Spaces::store(QStringLiteral("Été"), workspace, QJsonValue::Undefined), "atomic save");
+        check(!Spaces::store(QStringLiteral("Été"), workspace, QJsonValue::Undefined), "stale overwrite refused");
         check(Spaces::read().value("Été").toObject() == workspace, "UTF-8 round trip");
         QFile catalog(tmp.filePath(QStringLiteral("dolphin-design/workspaces.json")));
         check(catalog.open(QIODevice::ReadOnly), "workspace file available");
@@ -165,7 +165,12 @@ int main(int argc, char **argv)
         check(catalog.open(QIODevice::WriteOnly | QIODevice::Truncate), "create broken catalogue");
         catalog.write("{");
         catalog.close();
-        check(!Spaces::store(QStringLiteral("Broken"), workspace, {}), "never overwrite a damaged catalogue");
+        check(!Spaces::store(QStringLiteral("Broken"), workspace, QJsonValue::Undefined), "never overwrite a damaged catalogue");
+        check(catalog.open(QIODevice::WriteOnly | QIODevice::Truncate), "create damaged entry");
+        catalog.write(R"({"Broken":null})");
+        catalog.close();
+        check(!Spaces::store(QStringLiteral("Broken"), workspace, QJsonValue::Undefined), "no silent replace of damaged entry");
+        check(Spaces::store(QStringLiteral("Broken"), {}, QJsonValue::Null), "explicit removal of damaged entry");
     }
     return 0;
 }

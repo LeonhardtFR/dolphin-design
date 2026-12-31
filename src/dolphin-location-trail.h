@@ -4,14 +4,15 @@ static QIcon dolphinLocationIcon(const QUrl &url)
 {
     if (!url.isLocalFile())
         return {};
-    if (const auto custom = designFolderColor(url); custom.isValid())
-        return designFolderIcon(custom);
+    const auto custom = designFolderColor(url);
+    const auto symbol = designFolderEmblem(url);
+    if (custom.isValid() || !symbol.isEmpty()) return designFolderIcon(custom,symbol);
     static const auto icons = [] {
-        QHash<QString, QIcon> result;
+        QHash<QString, QString> result;
         const auto add = [&result](QStandardPaths::StandardLocation type, const char *name) {
             const auto directory = QStandardPaths::writableLocation(type);
             if (!directory.isEmpty())
-                result.insert(QDir::cleanPath(directory), QIcon::fromTheme(QString::fromLatin1(name)));
+                result.insert(QDir::cleanPath(directory), QString::fromLatin1(name));
         };
         add(QStandardPaths::DesktopLocation, "folder-desktop");
         add(QStandardPaths::DocumentsLocation, "folder-documents");
@@ -24,7 +25,31 @@ static QIcon dolphinLocationIcon(const QUrl &url)
         add(QStandardPaths::HomeLocation, "user-home");
         return result;
     }();
-    return icons.value(QDir::cleanPath(url.toLocalFile()));
+    const auto name=icons.value(QDir::cleanPath(url.toLocalFile()));
+    if (name.isEmpty()) return {};
+    if (designIconStyle()!="classic") {
+        const auto art=designArtwork(designPlaceKey(name));
+        if (!art.isNull()) return art;
+    }
+    return QIcon::fromTheme(name);
+}
+
+static QIcon designItemIcon(const KFileItem &file, const QString &name)
+{
+    if (!file.isNull() && !file.isLink()) {
+        if (file.isDir()) {
+            const auto special=dolphinLocationIcon(file.url());
+            if (!special.isNull()) return special;
+            if (designIconStyle()!="classic") {
+                const auto art=designArtwork(name.isEmpty() ? QStringLiteral("folder") : designPlaceKey(name));
+                if (!art.isNull()) return art;
+            }
+        } else {
+            const auto art=designFileIcon(file.name(),name);
+            if (!art.isNull()) return art;
+        }
+    }
+    return QIcon::fromTheme(name, QIcon::fromTheme(file.isDir()?"folder":"text-x-generic"));
 }
 
 class DolphinLocationTrail : public QWidget

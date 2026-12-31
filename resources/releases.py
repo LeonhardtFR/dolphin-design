@@ -1,4 +1,5 @@
 """GitHub release discovery and verification with a project Ed25519 public key."""
+import http.client
 import json
 import os
 import shutil
@@ -25,7 +26,7 @@ TAG = re.compile(r"v?(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|rc)[.-]?(\d+))?")
 
 
 def rank(version):
-    m = TAG.fullmatch(version)
+    m = TAG.fullmatch(version) if isinstance(version, str) and len(version) <= 96 else None
     if not m:
         return ()
     a, b, c, stage, n = m.groups()
@@ -48,7 +49,7 @@ def fetch(url, limit):
             if len(data) > limit:
                 raise ValueError("Release too large")
             return data
-    except (OSError, urllib.error.URLError) as ex:
+    except (OSError, http.client.HTTPException) as ex:
         raise RuntimeError(t("GitHub is unavailable. Try again later. Local backups still work.",
                              "GitHub est indisponible. Réessaie plus tard. Les sauvegardes locales restent accessibles.")) from ex
 
@@ -70,16 +71,24 @@ def notes_text(markdown):
     return "\n".join(lines).strip()
 
 
-def latest(rows, channel, current):
-    acceptable = []
+def candidates(rows, channel):
+    if not isinstance(rows, list):
+        return []
+    accepted = []
     for row in rows:
-        tag = row["tag_name"]
-        score = rank(tag)
+        if not isinstance(row, dict) or not isinstance(row.get("tag_name"), str):
+            continue
+        score = rank(row["tag_name"])
         if row.get("draft") or not score:
             continue
         if channel == "stable" and (row.get("prerelease") or score[3] < 3):
             continue
-        acceptable.append((score, row))
+        accepted.append((score, row))
+    return accepted
+
+
+def latest(rows, channel, current):
+    acceptable = candidates(rows, channel)
     if not acceptable:
         return {"available": False}
     score, row = max(acceptable, key=lambda x: x[0])
@@ -88,8 +97,8 @@ def latest(rows, channel, current):
     local = rank(current)
     # A beta user may explicitly return to stable. Never implicitly downgrade a stable kit.
     if score <= local and not (channel == "stable" and local[3] < 3):
-        return {"available": False}
-    notes = (row.get("body") or "")[:16000]
+        return {"available": False, "latest": ver}
+    notes = row["body"][:16000] if isinstance(row.get("body"), str) else ""
     result = dict(available=True, version=ver, notes=notes_text(notes), url=f"https://github.com/{REPO}/releases/tag/{tag}")
     return choose_kit(result, row, tag)
 
@@ -108,7 +117,9 @@ def choose_kit(result, row, tag):
     for kind, suffix in (("native", f"{dist}-{machine}"), ("linux", f"linux-{machine}"), ("source", "source")):
         if re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", suffix):
             names.append((kind, f"dolphin-design-{version}-{suffix}.tar.gz"))
-    assets = {a.get("name"): a for a in row.get("assets", [])}
+    raw = row.get("assets")
+    assets = {a["name"]: a for a in (raw if isinstance(raw, list) else ())
+              if isinstance(a, dict) and isinstance(a.get("name"), str)}
     problems = []
     matches = {}
     for kind, name in names:
@@ -147,7 +158,23 @@ def choose_kit(result, row, tag):
 
 
 def query(channel, current):
-    return latest(json.loads(fetch(API, 4 * 1024 * 1024)), channel, current)
+    # An empty feed is not proof that this installation is current.
+    def catalogue(url):
+        try:
+            return json.loads(fetch(url, 4 * 1024 * 1024))
+        except (ValueError, RecursionError) as error:
+            raise RuntimeError(t("Unreadable GitHub catalogue. Try again later.",
+                                 "Catalogue GitHub illisible. Réessaie plus tard.")) from error
+
+    rows = catalogue(API)
+    if not candidates(rows, channel):
+        if channel == "stable":
+            url = f"https://api.github.com/repos/{REPO}/releases/latest"
+            rows = [catalogue(url)]
+        if not candidates(rows, channel):
+            raise RuntimeError(t("Could not verify the latest version. Try again later.",
+                                 "Impossible de vérifier la dernière version. Réessaie plus tard."))
+    return latest(rows, channel, current)
 
 
 def unpack(archive, target, version):

@@ -48,6 +48,7 @@ thread_local const QGraphicsWidget *gridLabelItem = nullptr;
 
 // Keep zoom levels and their stored values native. Only change the visual
 // proportions of the two default densities when Dolphin rebuilds its cells.
+static int &designGridPixels();
 constexpr int gridIconPixels = 60;
 constexpr int comfortableIconPixels = 28;
 constexpr int comfortablePadding = 5;
@@ -633,7 +634,7 @@ void dolphin_grid_spacing(QGraphicsWidget *list, const KItemListStyleOption &opt
         auto adjusted = option;
         // Keep the text area independent of the icon. At large font sizes
         // borrow space from the gap so that two columns still fit at 580 px.
-        if (option.iconSize == 48)
+        if (option.iconSize == 48 && designGridPixels()!=48)
             adjusted.iconSize = gridIconPixels;
         if (option.fontMetrics.height() >= 22)
             adjusted.horizontalMargin = qMin(8, option.horizontalMargin);

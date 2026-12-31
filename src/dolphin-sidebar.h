@@ -141,6 +141,7 @@ public:
         if (auto *registry = dolphinRegistry(native->model()))
             connect(&registry->changes, &QTimer::timeout, this, [this] { schedule(); });
         groupTimer.setSingleShot(true);
+        original->model()->setProperty("dolphinDesignPlaces",true);
         connect(&groupTimer, &QTimer::timeout, this, [this] { refreshGroups(); });
         // The title replaces the handle. A held press lifts the section,
         // but an immediate drag still starts at KDE's usual distance.
@@ -202,7 +203,7 @@ public:
             menu->clear();
             for (const auto &path : favorites()) {
                 const auto icon = dolphinLocationIcon(QUrl::fromLocalFile(path));
-                auto *item = menu->addAction(icon.isNull() ? QIcon::fromTheme(QStringLiteral("folder")) : icon,
+                auto *item = menu->addAction(icon.isNull() ? designArtwork("folder") : icon,
                                              dolphinFavoriteName(path).replace("&", "&&"));
                 item->setToolTip(path);
                 connect(item, &QAction::triggered, menu, [open, path] { open(QUrl::fromLocalFile(path)); });
@@ -364,7 +365,9 @@ public:
         // Outside This PC the empty heading still offers "Pin current folder".
         if (auto *favorites = sections.value(favoritesId()); favorites && favorites->sectionRows) {
             const auto *rows = favorites->sectionRows->layout();
-            const bool show = unified || location != dolphinComputerUrl() || (rows && rows->count() > 0);
+            const bool placeholder = rows && rows->count()==1 && rows->itemAt(0)->widget()
+                && rows->itemAt(0)->widget()->objectName()=="DolphinPinFirst";
+            const bool show = unified || location != dolphinComputerUrl() || (rows && rows->count()>0 && !placeholder);
             if (favorites->frame->isHidden() == show) {
                 favorites->frame->setVisible(show);
                 updateComputerSeparator();
@@ -384,6 +387,18 @@ public:
             return;
         computerCount = count;
         syncComputerCount();
+    }
+
+    void refreshIcons(bool drives)
+    {
+        if (computerPlace) computerPlace->setIcon(dolphinSidebarComputerIcon());
+        for (const auto &[url,button] : railLinks) {
+            const auto icon=url==dolphinComputerUrl()?dolphinSidebarComputerIcon():dolphinLocationIcon(url);
+            if (!icon.isNull()) button->setIcon(icon);
+        }
+        for (const auto &section : std::as_const(sections))
+            if (section->view) section->view->viewport()->update();
+        if (drives) reloadDrives();
     }
 
     void reloadDrives()

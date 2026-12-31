@@ -17,25 +17,6 @@ QString designConfigPath(const char *file)
         + QLatin1Char('/') + QString::fromLatin1(file);
 }
 
-QJsonObject designReadJson(const QString &path)
-{
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly) || file.size() > 1024 * 1024)
-        return {};
-    return QJsonDocument::fromJson(file.read(1024 * 1024 + 1)).object();
-}
-
-bool designWriteJson(const QString &path, const QJsonObject &obj)
-{
-    if (!QDir().mkpath(QFileInfo(path).absolutePath()))
-        return false;
-    QSaveFile file(path);
-    const auto data = QJsonDocument(obj).toJson();
-    return data.size() <= 1024 * 1024 && file.open(QIODevice::WriteOnly)
-        && file.setPermissions(QFile::ReadOwner | QFile::WriteOwner)
-        && file.write(data) == data.size() && file.commit();
-}
-
 bool designColorValid(const QString &hex)
 {
     return hex.size() == 7 && hex.startsWith(QLatin1Char('#')) && QColor::isValidColorName(hex);
@@ -82,6 +63,11 @@ QJsonObject designDefaults()
     settings.insert("unifiedHeader", false);
     settings.insert("classicMenus", false);
     settings.insert("fileSizeFormat", "auto");
+    settings.insert("transferPosition", "bottom");
+    settings.insert("transferGraph", true);
+    settings.insert("iconStyle", "fluent");
+    settings.insert("folderPreviews", true);
+    settings.insert("gridIconSize", 0);
     settings.insert("motionSpeed", "normal");
     for (const auto &toggle : designToggles)
         settings.insert(QLatin1String(toggle.key), true);
@@ -102,6 +88,17 @@ bool designFlag(const char *key, bool fallback = true)
     return designPreferences().value(QLatin1String(key)).toBool(fallback);
 }
 
+// Missing keys in older profiles use the status bar and the speed graph.
+bool designTransfersEnabled()
+{
+    return designPreferences().value("transferPosition").toString() != QLatin1String("hidden");
+}
+
+bool designTransfersOnTop()
+{
+    return designPreferences().value("transferPosition").toString() == QLatin1String("top");
+}
+
 bool designSizeInKB()
 {
     return designPreferences().value("fileSizeFormat").toString() == QLatin1String("kilobytes");
@@ -119,6 +116,8 @@ bool designSlim(const QWidget *widget)
         (window->width() < 700 || window->height() < 720));
 }
 
+#include "dolphin-artwork.h"
+
 QJsonObject &designFolderColors()
 {
     static auto colors = designReadJson(designConfigPath("dolphin-folder-colors.json"));
@@ -133,79 +132,172 @@ QColor designFolderColor(const QUrl &url)
     return designColorValid(hex) ? QColor(hex) : QColor();
 }
 
-// Cache painted icons by color and display resolution, never by file contents.
-QPixmap designFolderPixmap(QColor color, QSize size, qreal scale)
+// The older reader only looks up absolute paths. Separate, non-path keys
+// keep all legacy color entries valid, including on rollback.
+static const QStringList designEmblems{"star","image","music","video","cube","drive","archive","list","home"};
+static QString designFolderEmblem(const QUrl &url)
+{
+    if (!url.isLocalFile() || !designFlag("folderColors") || designFolderColors().isEmpty()) return {};
+    const auto value=designFolderColors().value("emblem:"+QDir::cleanPath(url.toLocalFile())).toString();
+    return designEmblems.contains(value) ? value : QString();
+}
+
+static QPixmap designFolderPixmap(QColor color, QSize size, qreal scale, const QString &emblem = {},
+                                  const QPixmap &peek = {}, qreal opening = 0.)
 {
     static QCache<QString, QPixmap> cache(4096);
-    const auto key = color.name() + QStringLiteral("/%1/%2/%3").arg(size.width()).arg(size.height()).arg(scale);
-    if (const auto *icon = cache.object(key))
-        return *icon;
+    const auto style=designIconStyle();
+    const int frame=qBound(0,qRound(opening*12),12);
+    const auto key = style + color.name(QColor::HexArgb) + emblem + QStringLiteral("/%1/%2").arg(peek.cacheKey()).arg(frame) +
+        QStringLiteral("/%1/%2/%3/%4/%5").arg(size.width()).arg(size.height()).arg(scale).arg(designLightIcons()).arg(color.isValid());
+    if (const auto *icon = cache.object(key)) return *icon;
     QPixmap result(size);
     result.setDevicePixelRatio(scale);
     result.fill(Qt::transparent);
     QPainter p(&result);
     p.setRenderHint(QPainter::Antialiasing);
+    p.setRenderHint(QPainter::SmoothPixmapTransform);
     const auto logical = result.deviceIndependentSize();
     const auto side = qMin(logical.width(), logical.height());
     p.translate((logical.width() - side) / 2., (logical.height() - side) / 2.);
     p.scale(side / 64., side / 64.);
-    QPainterPath back;
-    back.moveTo(6, 32);
-    back.lineTo(6, 16);
-    back.quadTo(6, 9, 13, 9);
-    back.lineTo(26, 9);
-    back.cubicTo(32, 9, 32, 15, 36, 15);
-    back.lineTo(51, 15);
-    back.quadTo(58, 15, 58, 23);
-    back.lineTo(58, 32);
-    back.closeSubpath();
-    p.fillPath(back, color.darker(142));
-    QLinearGradient cover(0, 20, 0, 54);
-    cover.setColorAt(0, dolphinMixColor(color, Qt::white, .31));
-    cover.setColorAt(1, color);
-    p.setBrush(cover);
-    p.setPen(QPen(QColor(128, 128, 128, 90), .8));
-    p.drawRoundedRect(QRectF(5, 20, 54, 34), 7, 7);
+    const bool minimal = style=="minimal";
+    const qreal t=frame/12.;
+    const bool paper=style=="fluent" && !peek.isNull() && emblem.isEmpty();
+    if (!color.isValid() && style=="fluent" && (frame || paper))
+        color=QColor("#ffbb2f");
+    if (!color.isValid()) {
+        designArtwork("folder").paint(&p,QRect(0,0,64,64));
+        color=QColor("#ffbc39");
+    } else {
+        const QColor edge = minimal && designLightIcons() ? color.darker(155) : color;
+        QPainterPath back;
+        back.moveTo(3,48);
+        back.lineTo(3,15);
+        back.quadTo(3,9,9,9);
+        back.lineTo(23,9);
+        back.cubicTo(28,9,30,16,34,16);
+        back.lineTo(55,16);
+        back.quadTo(61,16,61,22);
+        back.lineTo(61,49);
+        back.quadTo(61,55,55,55);
+        back.lineTo(9,55);
+        back.quadTo(3,55,3,48);
+        if (minimal) {
+            auto wash=edge;
+            wash.setAlpha(32);
+            p.setPen(QPen(edge,side<=32?4.:2.8,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+            p.setBrush(wash);
+            p.drawPath(back);
+            p.drawLine(4,23,26,23);
+        } else {
+            p.fillPath(back,color.darker(145));
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(255,255,255,200));
+            p.drawRoundedRect(QRectF(8,20,47,19),2,2);
+            if (paper) {
+                // Use the centre of KIO's already-composed folder thumbnail.
+                // Keep the content visible while the front cover opens.
+                p.save();
+                p.translate(32,26-3*t);
+                p.rotate(6);
+                p.drawRoundedRect(QRectF(-23,-14,46,32),2,2);
+                p.rotate(-12+4*t);
+                p.setBrush(Qt::white);
+                p.drawRoundedRect(QRectF(-22,-17,44,31),2,2);
+                const auto source=QRectF(peek.rect());
+                p.drawPixmap(QRectF(-20,-15,40,22),peek,
+                    QRectF(.19*source.width(),.385*source.height(),.62*source.width(),.34*source.height()));
+                p.restore();
+            }
+            QPainterPath flap;
+            if (paper) {
+                flap.moveTo(3,31);
+                flap.quadTo(3,26,8,26);
+                flap.lineTo(23,26);
+                flap.cubicTo(30,26,30,33,37,33);
+                flap.lineTo(56,33);
+                flap.quadTo(61,33,61,38);
+            } else {
+                flap.moveTo(3,30);
+                flap.quadTo(3,24,9,24);
+                flap.lineTo(29,24);
+                flap.cubicTo(35,24,36,18,42,18);
+                flap.lineTo(55,18);
+                flap.quadTo(61,18,61,24);
+            }
+            flap.lineTo(61,50);
+            flap.quadTo(61,56,55,56);
+            flap.lineTo(9,56);
+            flap.quadTo(3,56,3,50);
+            flap.closeSubpath();
+            QLinearGradient cover(3,22,10,56);
+            cover.setColorAt(0,dolphinMixColor(color,Qt::white,.33));
+            cover.setColorAt(1,color);
+            p.setPen(QPen(QColor(255,255,255,75),.7));
+            p.setBrush(cover);
+            p.save();
+            p.translate(0,56);
+            p.shear(-.045*t,0);
+            p.scale(1.,1.-.12*t);
+            p.translate(0,-56);
+            p.drawPath(flap);
+            p.restore();
+        }
+    }
+    if (!emblem.isEmpty() && designEmblems.contains(emblem)) {
+        const bool darkInk=minimal ? designLightIcons() : qGray(color.rgb())>108;
+        const int edge=side<=32?30:26;
+        const QRectF slot(32-edge/2.,39-edge/2.,edge,edge);
+        const auto mark=designArtwork(emblem,"symbols",darkInk).pixmap(QSize(edge,edge),qMax(1.,side*scale/64.));
+        p.drawPixmap(slot,mark,QRectF(QPointF(),mark.size()));
+    }
     p.end();
-    cache.insert(key, new QPixmap(result), qMax(1, size.width() * size.height() / 256));
+    cache.insert(key,new QPixmap(result),qMax(1,size.width()*size.height()/256));
     return result;
 }
 
-QIcon designFolderIcon(const QColor &color)
+static QIcon designFolderIcon(const QColor &color, const QString &emblem = {})
 {
-    static QHash<QRgb, QIcon> icons;
-    if (icons.size() > 128)
-        icons.clear();
-    if (!icons.contains(color.rgb())) {
+    static QHash<QString,QIcon> icons;
+    const auto id=designIconStyle()+color.name()+emblem+QString::number(designLightIcons())+QString::number(color.isValid());
+    if (icons.size()>128) icons.clear();
+    if (!icons.contains(id)) {
         QIcon icon;
-        for (const int side : {16, 22, 32, 48, 64, 96})
-            icon.addPixmap(designFolderPixmap(color, {side, side}, 1.));
-        icons.insert(color.rgb(), icon);
+        for (const int side : {16,22,32,48,64,96})
+            icon.addPixmap(designFolderPixmap(color,{side,side},1.,emblem));
+        icons.insert(id,icon);
     }
-    return icons.value(color.rgb());
+    return icons.value(id);
 }
 
-bool designSetFolderColor(const QUrl &folder, const QColor &color)
+static bool designSetFolderAppearance(const QList<QUrl> &folders, const QColor &color, const QString &emblem)
 {
-    if (!folder.isLocalFile() || !QDir::isAbsolutePath(folder.toLocalFile()))
-        return false;
+    if (folders.isEmpty() || (!emblem.isEmpty() && !designEmblems.contains(emblem))) return false;
     const auto path = designConfigPath("dolphin-folder-colors.json");
     QLockFile lock(path + ".lock");
-    if (!lock.tryLock(200))
-        return false;
-    auto next = designReadJson(path);
-    const auto key = QDir::cleanPath(folder.toLocalFile());
-    if (color.isValid())
-        next.insert(key, color.name());
-    else
-        next.remove(key);
-    if (!designWriteJson(path, next))
-        return false;
-    designFolderColors() = next;
+    if (!lock.tryLock(200)) return false;
+    auto current = designDocument(path);
+    if (!current) return false;
+    auto &next = *current;
+    for (const auto &folder : folders) {
+        if (!folder.isLocalFile() || !QDir::isAbsolutePath(folder.toLocalFile())) return false;
+        const auto key=QDir::cleanPath(folder.toLocalFile());
+        if (color.isValid()) next.insert(key,color.name());
+        else next.remove(key);
+        if (!emblem.isEmpty()) next.insert("emblem:"+key,emblem);
+        else next.remove("emblem:"+key);
+    }
+    if (!designWriteJson(path,next)) return false;
+    designFolderColors()=next;
     for (auto *window : QApplication::topLevelWidgets()) {
-        for (auto *view : window->findChildren<QGraphicsView *>())
-            view->viewport()->update();
-        window->update();
+        if (window->inherits("DolphinMainWindow"))
+            QCoreApplication::postEvent(window,new QEvent(studioChangedEvent()));
     }
     return true;
+}
+
+static bool designSetFolderColor(const QUrl &folder, const QColor &color)
+{
+    return designSetFolderAppearance({folder},color,color.isValid()?designFolderEmblem(folder):QString());
 }

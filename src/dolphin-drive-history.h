@@ -141,11 +141,14 @@ struct DolphinDriveHistory {
     // or the user's per-drive start folder while a menu was open.
     bool change(const QString &path, const QList<Record> &rows, bool hide)
     {
+        // QSettings also flushes on destruction, even after an early return.
+        // Reject the entire request before mutating any visibility rule.
+        for (const auto &r : rows)
+            if (r.kind == DolphinDrive::System || r.key.isEmpty() || r.key.contains('/'))
+                return false;
         QSettings settings(path, QSettings::IniFormat);
         settings.beginGroup(QStringLiteral("HiddenDrives"));
         for (const auto &r : rows) {
-            if (r.kind == DolphinDrive::System || r.key.isEmpty() || r.key.contains('/'))
-                return false;
             if (r.temporary)
                 continue;
             if (hide) {

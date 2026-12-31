@@ -26,13 +26,13 @@ DEFAULTS = dict(retention=3, follow=True, reduced=False, channel="stable", updat
 def settings(i):
     path = i.STATE / "manager.json"
     values = DEFAULTS.copy()
-    if path.is_file():
-        try:
-            source = i.read_json(path)
-        except ValueError:
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 65536:
             return values
-        if not isinstance(source, dict):
-            return values
+        source = i.read_json(path)
+    except (OSError, ValueError, RecursionError):
+        return values
+    if isinstance(source, dict):
         for k, options in (("retention", (1, 3, 5)), ("channel", ("stable", "beta")),
                            ("updates", ("manual", "notify", "auto")), ("frequency", ("daily", "weekly")),
                            ("follow", (True, False)), ("reduced", (True, False))):
@@ -101,6 +101,19 @@ def folder(i, key):
     return p
 
 
+def metadata(i, path):
+    """Check the small index and manifest before counting a restore point."""
+    meta = i.read_json(path / "index.json")
+    f = path / "manifest.json"
+    if (not isinstance(meta, dict) or type(meta.get("created")) is not int or meta["created"] < 0
+            or type(meta.get("size")) is not int or meta["size"] < 0
+            or not all(isinstance(meta.get(k), str) for k in ("name", "reason", "version", "theme"))
+            or any(key in meta for key in ("pinned", "id", "invalid"))
+            or f.is_symlink() or not f.is_file() or runtime.digest(f) != meta.get("digest")):
+        raise ValueError(t("Damaged backup index.", "Index de sauvegarde endommagé."))
+    return meta
+
+
 def listing(i):
     base = root(i)
     result = []
@@ -110,10 +123,7 @@ def listing(i):
         if not re.fullmatch("[0-9a-f]{32}", p.name):
             continue
         try:
-            meta = i.read_json(folder(i, p.name) / "index.json")
-            if (not isinstance(meta, dict) or type(meta.get("created")) is not int
-                    or any(key in meta for key in ("pinned", "id"))):
-                raise ValueError("Invalid metadata")
+            meta = metadata(i, folder(i, p.name))
             result.append(dict(id=p.name, pinned=(p / "pin").exists(), **meta))
         except runtime.ERRORS:
             result.append(dict(id=p.name, pinned=True, invalid=True, created=0, size=0))
@@ -121,13 +131,21 @@ def listing(i):
 
 
 def prune(i):
-    count = 0
     limit = settings(i)["retention"]
-    for item in listing(i):
-        if not item["pinned"]:
-            count += 1
-            if count > limit:
-                shutil.rmtree(folder(i, item["id"]))
+    entries = [item for item in listing(i) if not item["pinned"]]
+    if len(entries) <= limit:
+        return
+    # Corrupted payloads should neither displace a usable copy nor be
+    # automatically deleted. Verify only when rotating actual snapshots.
+    healthy = 0
+    for item in entries:
+        try:
+            path, _ = checked(i, item["id"])
+        except runtime.ERRORS:
+            continue
+        healthy += 1
+        if healthy > limit:
+            shutil.rmtree(path)
 
 
 def pin(i, key, enable):
@@ -142,12 +160,10 @@ def pin(i, key, enable):
 
 def checked(i, key):
     path = folder(i, key)
-    index = i.read_json(path / "index.json")
-    f = path / "manifest.json"
-    if f.is_symlink() or runtime.digest(f) != index["digest"]:
-        raise ValueError(t("Damaged backup index.", "Index de sauvegarde endommagé."))
-    data = i.read_json(f)
-    if (data["version"] != index["version"] or data["theme"] != index["theme"]
+    index = metadata(i, path)
+    data = i.read_json(path / "manifest.json")
+    if (not isinstance(data, dict) or not isinstance(data.get("files"), dict)
+            or data.get("version") != index["version"] or data.get("theme") != index["theme"]
             or set(data["files"]) != set(i.ASSETS) | set(PREFS)
             or any(not data["files"][k] for k in i.ASSETS)
             or any(i.signature(path / k) != sig or (path / k).is_symlink()
@@ -218,7 +234,7 @@ def purge(i, token):
         if f.is_file() and not f.is_symlink():
             f.unlink()
     for f in [*(i.TARGETS[k] for k in i.CONTROLS), i.STATE / "manager.json", i.STATE / "update-state.json",
-              i.STATE / "tabs.ini", runtime.CACHE]:
+              i.STATE / "tabs.ini", i.STATE / "workspaces.json", runtime.CACHE]:
         if not f.is_dir():
             f.unlink(missing_ok=True)
     for directory in (snapshots, i.KIT):

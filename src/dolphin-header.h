@@ -332,16 +332,17 @@ private:
         auto *remove = new QMenu(label("Remove a workspace"), spaces);
         for (auto it = all.constBegin(); it != all.constEnd(); ++it) {
             const auto name = it.key();
-            const auto data = it.value().toObject();
+            const auto previous = it.value();
+            const auto data = previous.toObject();
             const auto title = menuText(fontMetrics().elidedText(name, Qt::ElideRight, 305));
             auto *action = spaces->addAction(title);
             action->setToolTip(label("Open as additional tabs"));
             action->setEnabled(DolphinTabWorkspaces::valid(data));
             connect(action, &QAction::triggered, this, [this, data] { restoreWorkspace(data); });
-            connect(remove->addAction(title), &QAction::triggered, this, [this, data, name] {
+            connect(remove->addAction(title), &QAction::triggered, this, [this, previous, name] {
                 if (QMessageBox::question(this, label("Workspaces"), label("Remove this workspace?"),
                                           QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes &&
-                    !DolphinTabWorkspaces::store(name, {}, data))
+                    !DolphinTabWorkspaces::store(name, {}, previous))
                     QMessageBox::warning(this, label("Workspaces"), label("Could not save your workspaces."));
             });
         }
@@ -371,8 +372,8 @@ private:
             QMessageBox::information(this, label("Workspaces"), label("Choose a unique name between 1 and 48 characters."));
             return;
         }
-        const auto previous = DolphinTabWorkspaces::read().value(name).toObject();
-        if (!previous.isEmpty() && QMessageBox::question(this, label("Workspaces"), label("Replace this workspace?"),
+        const auto previous = DolphinTabWorkspaces::read().value(name);
+        if (!previous.isUndefined() && QMessageBox::question(this, label("Workspaces"), label("Replace this workspace?"),
                  QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
             return;
         if (!DolphinTabWorkspaces::store(name, space, previous))
@@ -1171,14 +1172,14 @@ private:
                             pixmap.setDevicePixelRatio(devicePixelRatioF());
                         } else {
                             const auto color = designFolderColor(file.url());
-                            if (color.isValid() && file.isDir())
-                                pixmap = designFolderPixmap(color, physical, devicePixelRatioF());
+                            const auto emblem=designFolderEmblem(file.url());
+                            if ((color.isValid() || !emblem.isEmpty()) && file.isDir())
+                                pixmap = designFolderPixmap(color, physical, devicePixelRatioF(),emblem);
                             else {
                                 auto icon = value(cell, QByteArrayLiteral("iconName")).toString();
                                 if (icon.isEmpty() || icon.contains(QLatin1Char('/')))
                                     icon = file.isDir() ? QStringLiteral("folder") : QStringLiteral("text-x-generic");
-                                pixmap = QIcon::fromTheme(icon, QIcon::fromTheme(QStringLiteral("text-x-generic")))
-                                    .pixmap(target, devicePixelRatioF());
+                                pixmap = designItemIcon(file,icon).pixmap(target, devicePixelRatioF());
                             }
                         }
                         auto *thumb = new QLabel(panel);
@@ -1599,6 +1600,10 @@ private:
             ? native->widget(index)->property("dolphinSearchBase").toUrl() : url);
         if (!special.isNull())
             return special;
+        if (designIconStyle()!="classic" && (url.isLocalFile() || url.scheme()=="trash")) {
+            const auto art=designArtwork(url.isLocalFile()?"folder":"trash");
+            if (!art.isNull()) return art;
+        }
         const auto icon = native->tabIcon(index);
         if (!icon.isNull())
             return icon;

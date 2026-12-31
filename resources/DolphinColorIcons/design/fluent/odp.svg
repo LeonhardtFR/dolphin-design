@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<defs>
+<linearGradient id="i1" x2=".4" y2="1">
+<stop stop-color="#fff"/>
+<stop offset="1" stop-color="#f9e0c8"/></linearGradient>
+<linearGradient id="i2" x2=".52" y2=".63">
+<stop stop-color="#b76626"/>
+<stop offset="1" stop-color="#a65519"/></linearGradient></defs>
+<path d="M11 8Q11 3 16 3H39L55 19V55Q55 60 50 60H16Q11 60 11 55Z" fill="url(#i1)" stroke="#ec9e54" stroke-opacity=".65"/>
+<path d="M39 3V14Q39 19 44 19H55L39 3Z" fill="#ec9e54"/>
+<path d="M39 4v11q0 5 5 5h10" stroke="#b05a1a" opacity=".22"/>
+<path transform="translate(20 15) scale(1.05)" d="M3 5h18v12H3ZM12 17v4M8 21h8M8 13l3-3 2 2 3-3" stroke="#b05a1a" stroke-width="2.35" fill="none"/>
+<rect x="6" y="41" width="37" height="18" rx="4" fill="#000" fill-opacity=".13"/>
+<rect x="5" y="40" width="37" height="18" rx="4" fill="url(#i2)"/>
+<g transform="translate(10.57 44.6) scale(1.110 1.1)" fill="none" stroke="#fff" stroke-width="2.03">
+<path transform="translate(0 0)" d="M0 4q0 4 3 4t3-4-3-4-3 4Z"/>
+<path transform="translate(9.35 0)" d="M0 0v8h2.2q3.5 0 3.5-4T2.2 0Z"/>
+<path transform="translate(18.4 0)" d="M0 8V0h2.5a2.4 2.4 0 0 1 0 4.8H0"/></g>
+</svg>

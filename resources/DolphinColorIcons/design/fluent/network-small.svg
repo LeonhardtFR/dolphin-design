@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none" stroke="none" stroke-linecap="round" stroke-linejoin="round">
+<defs>
+<linearGradient id="i1" x2="0" y2="1">
+<stop offset="0.000" stop-color="#607999"/>
+<stop offset="1.000" stop-color="#c5dbf5"/></linearGradient>
+<linearGradient id="i2" x2="1" y2="1">
+<stop offset="0.000" stop-color="#73edff"/>
+<stop offset="0.500" stop-color="#2daafa"/>
+<stop offset="1.000" stop-color="#274ed4"/></linearGradient>
+<linearGradient id="i3" x2="1" y2="1">
+<stop offset="0.000" stop-color="#dcf2ff"/>
+<stop offset="0.500" stop-color="#86abd7"/>
+<stop offset="1.000" stop-color="#6685aa"/></linearGradient>
+<linearGradient id="i4" x2="1" y2="1">
+<stop offset="0.000" stop-color="#dcf2ff"/>
+<stop offset="0.500" stop-color="#86abd7"/>
+<stop offset="1.000" stop-color="#6685aa"/></linearGradient>
+<linearGradient id="i5" x2="1" y2="1">
+<stop offset="0.000" stop-color="#dcf2ff"/>
+<stop offset="0.500" stop-color="#86abd7"/>
+<stop offset="1.000" stop-color="#6685aa"/></linearGradient></defs>
+<path d="M32 38V51M11 55V51H53V55M32 51V55" fill="none" stroke="url(#i1)" stroke-width="3.6"/>
+<circle cx="32" cy="23.5" r="21" fill="url(#i2)"/>
+<path d="M12.7 23.5H51.3M17.5 11Q32 17 46.5 11M17.5 36Q32 30 46.5 36M32 4C19 12 19 35 32 43C45 35 45 12 32 4Z" fill="none" stroke="#e5fbff" stroke-width="2.8" opacity="0.95"/>
+<rect x="4.8" y="53" width="12.4" height="8.5" rx="2.6" fill="url(#i3)" stroke="#365272" stroke-opacity=".44" stroke-width=".95"/>
+<rect x="25.8" y="53" width="12.4" height="8.5" rx="2.6" fill="url(#i4)" stroke="#365272" stroke-opacity=".44" stroke-width=".95"/>
+<rect x="46.8" y="53" width="12.4" height="8.5" rx="2.6" fill="url(#i5)" stroke="#365272" stroke-opacity=".44" stroke-width=".95"/>
+</svg>

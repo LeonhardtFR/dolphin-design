@@ -23,7 +23,7 @@ class DolphinComputerBadge final : public QWidget
 {
 public:
     DolphinComputerBadge(const DolphinDrive &source, QWidget *parent)
-        : QWidget(parent), kind(kindFor(source)), glyph(iconFor(source, kind))
+        : QWidget(parent), kind(kindFor(source)), volume(source.kind), glyph(iconFor(source, kind))
     {
         setFixedSize(41, 41);
     }
@@ -49,6 +49,14 @@ protected:
         if (lift > 0. && dolphinMotionEnabled(this)) {
             painter.setRenderHint(QPainter::SmoothPixmapTransform);
             painter.translate(0., -1.5 * lift);
+        }
+        if (designIconStyle()!="classic") {
+            const auto icon=kind==Phone ? designArtwork("phone") : kind==Music ? designArtwork("music")
+                : dolphinSidebarDriveIcon(DolphinDrive{volume, {}, {}, {}, {}, {}});
+            if (!icon.isNull()) {
+                icon.paint(&painter,rect());
+                return;
+            }
         }
         if (explorer && kind != Disk) {
             paintNetworkBadge(painter);
@@ -86,7 +94,7 @@ private:
 
     static QIcon iconFor(const DolphinDrive &source, Kind kind)
     {
-        const auto fallback = dolphinSidebarDriveIcon(source);
+        const auto fallback = dolphinClassicDriveIcon(source);
         if (kind == Phone)
             return QIcon::fromTheme(QStringLiteral("phone-symbolic"), QIcon::fromTheme(QStringLiteral("phone"), fallback));
         if (kind == Music)
@@ -157,6 +165,7 @@ private:
 
     bool explorer = false;
     const Kind kind;
+    const DolphinDrive::Kind volume;
     const QIcon glyph;
 };
 
@@ -492,6 +501,12 @@ public:
         });
         connect(&panelMotion, &QVariantAnimation::finished, this, [this] { settlePanel(); });
         bindPlaces(places);
+    }
+
+    void refreshIcons()
+    {
+        if (registry && panel->isVisible()) panel->render(registry);
+        update();
     }
 
     void refreshTheme()

@@ -8,6 +8,7 @@
 #include <KIO/UDSEntry>
 #include <KIO/RestoreJob>
 #include <KFormat>
+#include "dolphin-transfer-jobs.h"
 #include <Solid/Block>
 #include <Solid/Device>
 #include <Solid/StorageVolume>
@@ -65,6 +66,8 @@
 #include <QHeaderView>
 #include <QGridLayout>
 #include <QIcon>
+#include <QIconEngine>
+#include <QButtonGroup>
 #include <QImageReader>
 #include <QInputDialog>
 #include <QItemSelectionModel>
@@ -97,6 +100,7 @@
 #include <QListWidget>
 #include <QStackedWidget>
 #include <QVersionNumber>
+#include <QRegularExpression>
 #include <QSignalBlocker>
 #include <QSignalMapper>
 #include <QSlider>
@@ -214,7 +218,14 @@ thread_local const CompactColumns *compactColumns = nullptr;
 thread_local qreal sizeColumnFloor = 0;
 
 
+#include "dolphin-design-state.h"
 #include "dolphin-preferences.h"
+
+static int &designGridPixels()
+{
+    static int committed=designPreferences().value("gridIconSize").toInt();
+    return committed;
+}
 #include "dolphin-explorer.h"
 static bool dolphinMotionEnabled(const QWidget *widget);
 static int dolphinDuration(int ms);
@@ -226,8 +237,8 @@ static QColor designReadableAccent(QColor requested, QColor base, QColor text);
 #include "dolphin-feature-switch.h"
 #include "dolphin-drives.h"
 #include "dolphin-computer.h"
-#include "dolphin-drive-tree.h"
 static QIcon dolphinLocationIcon(const QUrl &url);
+#include "dolphin-drive-tree.h"
 #include "dolphin-sidebar.h"
 #include "dolphin-history-swipe.h"
 #include "dolphin-pdf-preview.h"
@@ -242,6 +253,7 @@ static QIcon dolphinLocationIcon(const QUrl &url);
 #include "dolphin-studio-navigation.h"
 #include "dolphin-design-dialog.h"
 #include "dolphin-quick-look.h"
+#include "dolphin-folder-dialog.h"
 #include "dolphin-context.h"
 #include "dolphin-file-motion.h"
 
@@ -442,6 +454,8 @@ static int dolphinDuration(int ms)
 {
     return qMax(1, qRound(ms * dolphinMotionScale()));
 }
+
+#include "dolphin-transfers.h"
 
 class DolphinPageFade final : public QWidget
 {
@@ -839,6 +853,7 @@ private:
     QPointer<QAction> detailDensity;
     QPointer<QToolButton> compactButton;
     QPointer<QToolButton> pinButton;
+    QPointer<QPushButton> pinFirst;
     QPointer<QAction> createPlacement;
     QPointer<QAction> sortPlacement;
     QPointer<QAction> previewPlacement;
@@ -935,6 +950,8 @@ private:
     int compactHeight = 0; // A drag overrides the automatic height for this window.
     int previewDragY = 0;
     int previewDragHeight = 0;
+    QPointer<TransferUI::Panel> transfers;
+    QPointer<QAction> transferHistory;
     QPointer<QWidget> selectionBar;
     QPointer<QWidget> batchBar, batchView, batchSurface;
     QPointer<QLabel> batchCount;
@@ -1735,6 +1752,10 @@ private:
         auto *tools = menu->addMenu(QIcon::fromTheme(QStringLiteral("applications-utilities")), label("Tools"));
         addActions(tools, {"file_new", "closed_tabs", "open_terminal", "open_terminal_here", "manage_disk_space",
                            "compare_files", "additional_info", "zoom"});
+        transferHistory = new QAction(QIcon::fromTheme("folder-download"),label("Transfers"),window);
+        transferHistory->setObjectName("DolphinTransferHistory");
+        transferHistory->setEnabled(false);
+        menu->addAction(transferHistory);
         auto *phone = tools->addAction(QIcon::fromTheme(QStringLiteral("kdeconnect")), label("Open KDE Connect"));
         phone->setObjectName(QStringLiteral("DolphinConnectCommand"));
         phone->setVisible(false);
@@ -1848,6 +1869,48 @@ private:
         return modeOf && view ? modeOf(view) : -1;
     }
 
+    // Set the starting zoom once per grid view. Never fight Ctrl+wheel,
+    // modify Details/Compact, or persist a temporary Studio preview in KDE.
+    void syncGridZoom()
+    {
+        if (inComputer || inSearch || !tabs || !tabs->currentWidget()) return;
+        static const auto levelOf=symbol<int (*)(const QSize &)>("_ZN13ZoomLevelInfo20zoomLevelForIconSizeERK5QSize");
+        static const auto modeOf=symbol<int (*)(const void *)>("_ZNK11DolphinView8viewModeEv");
+        static const auto level=symbol<int (*)(const void *)>("_ZNK11DolphinView9zoomLevelEv");
+        static const auto set=symbol<void (*)(void *,int)>("_ZN11DolphinView12setZoomLevelEi");
+        if (!levelOf || !modeOf || !level || !set) return;
+        const int pixels=designGridPixels();
+        for (auto *view:tabs->currentWidget()->findChildren<QWidget *>()) {
+            if (!view->inherits("DolphinView") || !view->isVisible() || modeOf(view)!=0) continue;
+            const int last=view->property("designGridPixels").toInt();
+            if (last==pixels) continue;
+            const int current=level(view);
+            if (!last) view->setProperty("designOriginalZoom",current);
+            const auto target=pixels ? levelOf(QSize(pixels,pixels)) : view->property("designOriginalZoom").toInt();
+            view->setProperty("designGridPixels",pixels);
+            if (target!=current) {
+                set(view,target);
+            } else if (pixels==48 || last==48) {
+                // Both explicit 48 px and the 60 px automatic layout use
+                // KDE's 48 px zoom level. A no-op setZoomLevel will not
+                // rebuild the grid when switching between those layouts.
+                static const auto update=symbol<void (*)(QGraphicsWidget *)>(
+                    "_ZN19DolphinItemListView14updateGridSizeEv");
+                if (!update) continue;
+                for (auto *canvas : view->findChildren<QGraphicsView *>()) {
+                    if (!canvas->scene()) continue;
+                    for (auto *item : canvas->scene()->items()) {
+                        auto *list=qobject_cast<QGraphicsWidget *>(item->toGraphicsObject());
+                        if (dolphinItemLayout(list)==0) {
+                            update(list);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     void changeZoom(int level)
     {
         static const auto set = symbol<void (*)(void *, int)>("_ZN11DolphinView12setZoomLevelEi");
@@ -1916,6 +1979,9 @@ private:
             auto title = QFontMetrics(colors->font()).elidedText(path, Qt::ElideMiddle, 300);
             colors->addSection(title.replace("&", "&&"));
             const auto current = designFolderColor(target);
+            connect(colors->addAction(designArtwork("folder"),label("Customize folder")),
+                    &QAction::triggered,this,[this,target]{ designCustomizeFolders(window,{target}); });
+            colors->addSeparator();
             const auto apply = [this, target](QColor color) {
                 if (!designSetFolderColor(target, color)) {
                     QMessageBox::warning(window, label("Dolphin Design"), label("Could not save these preferences."));
@@ -1944,7 +2010,7 @@ private:
                     apply(color);
             });
             auto *remove = colors->addAction(label("Restore folder icon"));
-            remove->setEnabled(current.isValid());
+            remove->setEnabled(current.isValid() || !designFolderEmblem(target).isEmpty());
             connect(remove, &QAction::triggered, this, [apply] { apply({}); });
         });
         menu->addSeparator();
@@ -1964,6 +2030,7 @@ private:
             auto *dialog = new DolphinDesignDialog(window, inComputer || inSearch ? nullptr : nativeAction("show_hidden_files"));
             dialog->setAttribute(Qt::WA_DeleteOnClose);
             connect(dialog, &QDialog::accepted, this, [this, wasKB = designSizeInKB()] {
+                designGridPixels()=designPreferences().value("gridIconSize").toInt();
                 lastPreviewedUrl.clear();
                 if (favoriteRows)
                     buildFavorites();
@@ -2175,8 +2242,30 @@ private:
 
     QFont initialFont;
     bool enlarged = false;
+    QString renderedIcons;
+    QJsonObject renderedFolders;
     void applyInterfaceOptions()
     {
+        const auto id=designIconStyle()+QString::number(designLightIcons())+QString::number(designFlag("folderColors"))
+            +QString::number(designFlag("folderPreviews"));
+        const bool changed=renderedIcons!=id;
+        if (changed || renderedFolders!=designFolderColors()) {
+            renderedIcons=id;
+            renderedFolders=designFolderColors();
+            if (sidebar) sidebar->refreshIcons(changed);
+            if (computerView && changed) computerView->refreshIcons();
+            if (favoriteRows) buildFavorites();
+            static const auto invalidate=symbol<void (*)(void *)>("_ZN23KStandardItemListWidget15invalidateCacheEv");
+            for (auto *canvas : window->findChildren<QGraphicsView *>()) {
+                if (!canvas->scene()) continue;
+                if (invalidate) for (auto *item : canvas->scene()->items()) {
+                    auto *cell=item->toGraphicsObject();
+                    if (cell && cell->inherits("KFileItemListWidget")) invalidate(cell);
+                }
+                canvas->viewport()->update();
+            }
+            for (auto *list : window->findChildren<QAbstractItemView *>()) list->viewport()->update();
+        }
         if (enlarged != designFlag("largeText", false)) {
             enlarged = !enlarged;
             auto font = initialFont;
@@ -2196,16 +2285,18 @@ private:
         const auto root = QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation)+"/dolphin-design/";
         bool show=false;
         if (designFlag("updateBadge",false)) {
-            const auto state=designReadJson(root+"update-state.json");
-            const auto notice=state["notice"].toString();
-            const auto settings=designReadJson(root+"manager.json");
-            show=settings["updates"].toString("manual")!="manual" && notice.startsWith("available-")
-                && QVersionNumber::fromString(notice.mid(10))>QVersionNumber(2,9,3);
+            const auto state=designManagerState(root+"update-state.json");
+            const auto settings=designManagerState(root+"manager.json");
+            show=designUpdateAvailable(settings,state,QStringLiteral(DOLPHIN_DESIGN_VERSION),
+                                       QDateTime::currentSecsSinceEpoch());
         }
         for (auto *b : {designButton.data(), compactDesign.data()}) {
-            if (!b || (b->property("updateBadge").isValid() && b->property("updateBadge").toBool()==show)) continue;
+            if (!b) continue;
+            const auto key=renderedIcons+QString::number(show)+QString::number(b->devicePixelRatioF());
+            if (b->property("designBadgeKey").toString()==key) continue;
+            b->setProperty("designBadgeKey",key);
             b->setProperty("updateBadge",show);
-            auto image=designBrand().pixmap(QSize(24,24),b->devicePixelRatioF());
+            auto image=designSymbol("design",designBrand()).pixmap(QSize(22,22),b->devicePixelRatioF());
             if (show) {
                 QPainter painter(&image);
                 painter.setRenderHint(QPainter::Antialiasing);
@@ -2288,7 +2379,7 @@ private:
             if (computerSort->toolButtonStyle() != style)
                 computerSort->setToolButtonStyle(style);
         }
-        int labelled = 66 + (inComputer && sharedChrome && manageDrives ? manageDrives->sizeHint().width() + 6 : 0); // outer margins and the overflow button
+        int labelled = 66 + (transfers ? transfers->toolbarWidth() : 0) + (inComputer && sharedChrome && manageDrives ? manageDrives->sizeHint().width() + 6 : 0); // outer margins and the overflow button
         for (auto *button : {createButton.data(), sortButton.data(), appearanceButton.data(), designButton.data(), previewButton.data(),
                              trash ? trashButton.data() : nullptr}) {
             if (button && (sharedChrome || !inComputer || button == appearanceButton)) {
@@ -2339,9 +2430,26 @@ private:
                 createScale = scale;
             }
         }
+        const auto useSymbol=[](QToolButton *button,const QString &name) {
+            if (!button) return;
+            if (!button->property("originalGlyph").isValid())
+                button->setProperty("originalGlyph",button->icon());
+            const auto native=button->defaultAction()?button->defaultAction()->icon():button->property("originalGlyph").value<QIcon>();
+            const auto glyph=designSymbol(name,native);
+            if (button->icon().cacheKey()!=glyph.cacheKey()) button->setIcon(glyph);
+        };
+        useSymbol(appearanceButton,"view");
+        useSymbol(sortButton,"sort");
+        useSymbol(previewButton,"preview");
         // A native QAction can be re-enabled and immediately disabled by the
         // drive guard in one signal delivery. Sync the visual state afterwards.
         for (auto *button : commands->findChildren<QToolButton *>(QStringLiteral("DolphinClipboard"), Qt::FindDirectChildrenOnly)) {
+            if (auto *action = button->defaultAction()) {
+                const auto symbol=action->objectName();
+                if (symbol=="renamefile") useSymbol(button,"rename");
+                else if (symbol=="movetotrash") useSymbol(button,"delete");
+                else if (symbol.startsWith("edit_")) useSymbol(button,symbol.mid(5));
+            }
             if (auto *action = button->defaultAction())
                 button->setEnabled(!inComputer && action->isEnabled());
         }
@@ -2538,7 +2646,7 @@ private:
             auto *favorite = new DolphinFavoriteButton(favoriteRows->parentWidget());
             favorite->setObjectName(QStringLiteral("DolphinFavorite"));
             const auto icon = dolphinLocationIcon(QUrl::fromLocalFile(path));
-            favorite->setIcon(icon.isNull() ? QIcon::fromTheme(QStringLiteral("folder")) : icon);
+            favorite->setIcon(icon.isNull() ? designArtwork("folder") : icon);
             favorite->setIconSize(QSize(20, 20));
             const auto name = dolphinFavoriteName(path);
             favorite->setText(QString(name).replace("&", "&&"));
@@ -2563,6 +2671,20 @@ private:
             });
             favoriteRows->addWidget(favorite);
             favoriteButtons.append({path, favorite});
+        }
+        pinFirst=nullptr;
+        if (favoriteButtons.isEmpty() && pinButton) {
+            pinFirst=new QPushButton(favoriteRows->parentWidget());
+            pinFirst->setObjectName("DolphinPinFirst");
+            pinFirst->setText(label("Pin this folder"));
+            pinFirst->setIcon(designSymbol("pin",QIcon::fromTheme("bookmark-new-symbolic")));
+            pinFirst->setFlat(true);
+            pinFirst->setFixedHeight(qMax(32,pinFirst->fontMetrics().height()+12));
+            pinFirst->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
+            pinFirst->setStyleSheet("QPushButton {text-align:left;padding-left:9px;border-radius:6px;}"
+                                    "QPushButton:hover {background:palette(midlight);}");
+            connect(pinFirst,&QPushButton::clicked,pinButton,&QToolButton::click);
+            favoriteRows->addWidget(pinFirst);
         }
         refresh.start();
     }
@@ -3747,6 +3869,10 @@ private:
         });
         connect(copy, &QToolButton::clicked, this, [this] { activate("edit_copy"); });
         setupSelectionMenu(more, false);
+        if (commands && commandTail && transferHistory) {
+            transfers = new TransferUI::Panel(window,selectionBar,row,commands,commandTail,transferHistory,
+                [this]{refresh.start();},[this](const QUrl &url){openUrl(url);});
+        }
         footerList = iconButton(selectionBar, "DolphinFooterList", "view-list-details-symbolic", "List");
         footerGrid = iconButton(selectionBar, "DolphinFooterGrid", "view-grid-symbolic", "Grid");
         for (auto *button : {footerList.data(), footerGrid.data()}) {
@@ -3978,7 +4104,7 @@ private:
         }
         driveMessage->setVisible(message);
         undoDrive->setVisible(message && !registry->pending.isEmpty());
-        const bool show = message || ((floatingStatus || count > 0 || (showViews && inComputer)) && !inspectorOwnsSelection);
+        const bool show = (transfers && transfers->inFooter()) || message || ((floatingStatus || count > 0 || (showViews && inComputer)) && !inspectorOwnsSelection);
         if (inComputer && selectionCount->text() != driveSummary)
             selectionCount->setText(driveSummary);
         if (showViews) {
@@ -4223,7 +4349,9 @@ private:
             syncWindowChrome();
         updateSearchMode();
         updateComputerMode();
+        syncGridZoom();
         syncNavigationFrame();
+        if (transfers) transfers->layoutChanged(commands && !commands->isHidden());
         updateToolbar();
         if (!inComputer)
             polishDetails();
@@ -4321,6 +4449,7 @@ private:
                     pinButton->setIcon(QIcon::fromTheme(QString::fromLatin1(pinned ? "bookmark-symbolic" : "bookmark-new-symbolic")));
                 }
                 pinButton->setEnabled(available && !pinned);
+                if (pinFirst) pinFirst->setVisible(available);
             }
         }
     }
@@ -4544,6 +4673,27 @@ void dolphin_hide_place_row(QListView *view, int row, bool hidden)
         }
     }
     setHidden(view, row, hidden);
+}
+
+// Limit the override to the places model attached to our own sidebar.
+// Non-decoration roles, device state and arbitrary bookmarks stay native.
+extern "C" __attribute__((visibility("default")))
+QVariant dolphin_place_data(const KFilePlacesModel *model,const QModelIndex &index,int role)
+    asm("_ZNK16KFilePlacesModel4dataERK11QModelIndexi");
+QVariant dolphin_place_data(const KFilePlacesModel *model,const QModelIndex &index,int role)
+{
+    static const auto original=symbol<decltype(&dolphin_place_data)>("_ZNK16KFilePlacesModel4dataERK11QModelIndexi",RTLD_NEXT);
+    auto native=original(model,index,role);
+    if (!layoutEnabled || role!=Qt::DecorationRole || !index.isValid() ||
+        !model->property("dolphinDesignPlaces").toBool()) return native;
+    const auto url=model->url(index);
+    const auto location=dolphinLocationIcon(url);
+    if (!location.isNull()) return location;
+    if (designIconStyle()=="classic") return native;
+    const auto key=url.scheme()=="trash"?QStringLiteral("trash"):url.scheme()=="remote"?QStringLiteral("network"):
+        designPlaceKey(native.value<QIcon>().name());
+    const auto art=designArtwork(key);
+    return art.isNull()?native:QVariant::fromValue(art);
 }
 
 #include "dolphin-gallery.h"

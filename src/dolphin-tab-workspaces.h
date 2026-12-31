@@ -77,7 +77,7 @@ public:
         return {};
     }
 
-    static bool store(const QString &name, const QJsonObject &space, const QJsonObject &expected)
+    static bool store(const QString &name, const QJsonObject &space, const QJsonValue &expected)
     {
         if (qEnvironmentVariableIsSet("DOLPHIN_DESIGN_PROBE") ||
             name.isEmpty() || name.size() > 48 || name.simplified() != name ||
@@ -91,7 +91,9 @@ public:
             return false;
         bool ok;
         auto all = read(&ok);
-        if (!ok || all.value(name).toObject() != expected)
+        // A missing workspace is distinct from a damaged non-object value.
+        // Compare exactly what was shown in the confirmation prompt.
+        if (!ok || all.value(name) != expected)
             return false;
         if (space.isEmpty())
             all.remove(name);

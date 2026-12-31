@@ -3,7 +3,7 @@
 
 import argparse
 from contextlib import contextmanager
-from errno import ENODATA
+from errno import ENODATA, ENOTSUP
 import fcntl
 import json
 import os
@@ -21,7 +21,7 @@ from resources.library import t
 
 app = sys.modules[__name__]
 
-VERSION = "2.9.3"
+VERSION = "2.11.0"
 THEMES = {"graphite": "DolphinGraphiteV3", "slate": "DolphinArdoise",
           "porcelain": "DolphinPorcelaine", "explorer": "DolphinExplorer11"}
 
@@ -147,7 +147,7 @@ def get_view():
     except FileNotFoundError:
         return None
     except OSError as error:
-        if error.errno == ENODATA:
+        if error.errno in (ENODATA, ENOTSUP):
             return None
         raise
 
@@ -158,6 +158,18 @@ def set_view(value):
         os.setxattr(VIEW, VIEW_ATTR, value.encode("utf-8"))
     elif get_view() is not None:
         os.removexattr(VIEW, VIEW_ATTR)
+
+
+def install_default_view():
+    """The initial view hint is optional on filesystems without user xattrs."""
+    value = (PAYLOAD / "global-view").read_text(encoding="utf-8")
+    try:
+        set_view(value)
+    except OSError as error:
+        if error.errno != ENOTSUP:
+            raise
+        return None
+    return value
 
 
 def mode_targets():
@@ -173,13 +185,26 @@ def recover():
     if not JOURNAL.exists():
         return
     marker = JOURNAL / "pret.json"
+    incomplete = t("The recovery journal is incomplete. Keep it and check the backup files before retrying.",
+                   "Le journal de récupération est incomplet. Conserve-le et vérifie les copies avant de réessayer.")
+    if JOURNAL.is_symlink() or marker.is_symlink() or (marker.exists() and not marker.is_file()):
+        raise RuntimeError(incomplete)
     if marker.is_file():
         previous = read_json(marker)
-        if previous["destinations"] not in (
+        if (not isinstance(previous, dict) or "vue" not in previous
+                or previous["vue"] is not None and not isinstance(previous["vue"], str)):
+            raise RuntimeError(incomplete)
+        if previous.get("destinations") not in (
                 {key: str(path) for key, path in targets.items()}
                 for targets in (TARGETS, V21_TARGETS, V1_TARGETS, LEGACY_TARGETS, mode_targets(), library.locations(app),
                                 schedule.targets(app), managed_targets(), managed_targets(True))):
             raise RuntimeError(tr("The same KDE profile is required to recover a previous transaction."))
+        # Older journals only contain destinations and the original view.
+        # In a new journal, absence is meaningful only if explicitly recorded.
+        # Validate every snapshot before replacing even the first live file.
+        if "signatures" in previous and previous["signatures"] != {
+                name: signature(JOURNAL / name) for name in previous["destinations"]}:
+            raise RuntimeError(incomplete)
         for name, target in reversed(list(managed_targets(True).items())):
             if name not in previous["destinations"]:
                 continue
@@ -199,7 +224,9 @@ def transaction(targets=None):
             if exists(path):
                 copy(path, JOURNAL / name)
         write_json(JOURNAL / "preparation.json", {
-            "destinations": {key: str(path) for key, path in targets.items()}, "vue": get_view()
+            "destinations": {key: str(path) for key, path in targets.items()},
+            "signatures": {key: signature(JOURNAL / key) for key in targets},
+            "vue": get_view(),
         })
         (JOURNAL / "preparation.json").rename(JOURNAL / "pret.json")
         yield
@@ -207,7 +234,6 @@ def transaction(targets=None):
         step(95, "Restoring the previous state", "Restauration de l’état précédent")
         recover()
         step(100, "Previous state restored", "État précédent restauré")
-        raise
         raise
     else:
         (JOURNAL / "pret.json").unlink()
@@ -276,11 +302,17 @@ def edit_config(entries, restore=False):
 
 
 def current_version(record):
+    if (not isinstance(record, dict) or not isinstance(record.get("version", ""), str)
+            or not isinstance(record.get("fichiers", {}), dict)
+            or not isinstance(record.get("rollback", {}), dict)):
+        raise ValueError(t("Unreadable installation record. No changes were made.",
+                           "État de l’installation illisible. Aucune modification effectuée."))
     if record.get("version"):
         return record["version"]
     # Before 2.5 the installer did not record its version. Only label a known binary.
     layout = record.get("fichiers", {}).get("module") or {}
-    if layout.get("layout.so", {}).get("sha256") == "ead75f7d0f3bd0d3fe0c3f59c401485fc257cc3e9cc831eb11af3351f09191c2":
+    if (isinstance(layout, dict) and isinstance(layout.get("layout.so"), dict)
+            and layout["layout.so"].get("sha256") == "ead75f7d0f3bd0d3fe0c3f59c401485fc257cc3e9cc831eb11af3351f09191c2"):
         return "2.4.4"
     return tr("Previous release")
 
@@ -365,6 +397,9 @@ def diagnose():
     try:
         if (RECORD / "etat.json").is_file():
             record = read_json(RECORD / "etat.json")
+            if not isinstance(record, dict) or not isinstance(record.get("fichiers"), dict):
+                raise preflight.Blocked("profile", "Unreadable installation record. No changes were made.",
+                                        "État de l’installation illisible. Aucune modification effectuée.")
             report.update(installed=current_version(record), previous=record.get("rollback", {}).get("version", ""))
         validate_runtime(report)
         if report["installed"] and ROOT != KIT.resolve():
@@ -384,7 +419,9 @@ def diagnose():
     report.update(preflight.platform_details())
     report.update(preferences=library.settings(app), backups=library.listing(app),
                   theme="", damaged=[], active=False, origin=ROOT == KIT.resolve())
+    report["scheduledCheck"] = schedule.summary(app, report["preferences"], report["installed"])
     if report["installed"]:
+        report["olderKit"] = releases.rank(VERSION) < releases.rank(report["installed"])
         report["active"] = not report["safe"]
         try:
             report["theme"] = library.palette(app)
@@ -680,8 +717,7 @@ def install(theme=None, restore_id=None, repair=False, options=None):
         if not upgrading:
             edit_config(previous["reglages"])
             if previous["vue"] is None:
-                previous["vue_installee"] = (PAYLOAD / "global-view").read_text(encoding="utf-8")
-                set_view(previous["vue_installee"])
+                previous["vue_installee"] = install_default_view()
         if not exists(TARGETS["sections"]):
             replace(TARGETS["sections"], PAYLOAD / "dolphin-sections.ini")
         replace(LAUNCHER, folder / "lanceur" if restored else ASSETS["lanceur"][1])

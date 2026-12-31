@@ -283,7 +283,7 @@ private:
         box->setSpacing(9);
         const bool connected = registry->history.present.contains(r.key);
         auto *glyph = new QLabel(line);
-        const auto icon = r.phone ? QIcon::fromTheme(QStringLiteral("phone")) :
+        const auto icon = r.phone ? designArtwork("phone") :
             dolphinSidebarDriveIcon(DolphinDrive{r.kind, {}, {}, {}, {}, {}});
         auto image = icon.pixmap(QSize(30, 30), devicePixelRatioF(), connected ? QIcon::Normal : QIcon::Disabled);
         if (!connected && !image.isNull()) {

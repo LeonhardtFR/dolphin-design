@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<defs>
+<linearGradient id="i1" x2=".4" y2="1">
+<stop stop-color="#fff"/>
+<stop offset="1" stop-color="#dbe5f3"/></linearGradient>
+<linearGradient id="i2" x2=".52" y2=".63">
+<stop stop-color="#5a72b8"/>
+<stop offset="1" stop-color="#4b61af"/></linearGradient></defs>
+<path d="M11 8Q11 3 16 3H39L55 19V55Q55 60 50 60H16Q11 60 11 55Z" fill="url(#i1)" stroke="#8faed9" stroke-opacity=".65"/>
+<path d="M39 3V14Q39 19 44 19H55L39 3Z" fill="#8faed9"/>
+<path d="M39 4v11q0 5 5 5h10" stroke="#4b61af" opacity=".22"/>
+<path transform="translate(20 15) scale(1.05)" d="M18 6a8 8 0 1 0 0 12" stroke="#4b61af" stroke-width="2.35" fill="none"/>
+<rect x="6" y="41" width="30" height="18" rx="4" fill="#000" fill-opacity=".13"/>
+<rect x="5" y="40" width="30" height="18" rx="4" fill="url(#i2)"/>
+<g transform="translate(17.11 44.6) scale(1.110 1.1)" fill="none" stroke="#fff" stroke-width="2.03">
+<path transform="translate(0 0)" d="M5.2 1.2C3.6-.9 0 0 0 3v2c0 3 3.6 3.9 5.2 1.8"/></g>
+</svg>

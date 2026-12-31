@@ -9,6 +9,16 @@ static QIcon designBrand()
     return QFileInfo::exists(logo) ? QIcon(logo) : dolphinSidebarComputerIcon();
 }
 
+static QIcon studioCommandIcon(const DesignCommand &tool, const QString &style, bool light)
+{
+    const QString key = QString::fromLatin1(tool.id);
+    if (style!="classic") {
+        const auto icon=designArtwork(key=="trash" ? QStringLiteral("delete") : key,"symbols",light);
+        if (!icon.isNull()) return icon;
+    }
+    return key=="design" ? designBrand() : QIcon::fromTheme(tool.icon);
+}
+
 // A high-DPI 1080x702 icon alone can occupy most of Qt's process-wide
 // pixmap cache. Keep one banner and four small previews for this dialog
 // instead. Reading at the target resolution also avoids an extra DPR scale.
@@ -60,7 +70,7 @@ public:
         setAutoDefault(false);
         setCursor(Qt::PointingHandCursor);
         setCheckable(!hero);
-        setFixedHeight(hero ? 203 : 112);
+        setFixedHeight(hero ? 172 : 112);
         setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
         setAccessibleName(hero ? label("Customize") : label(studioSchemes[index].name));
         setToolTip(accessibleName());
@@ -79,7 +89,9 @@ private:
         int theme;
         QColor tint, paper, text;
         QFont font;
-        QString icons;
+        QString icons, iconStyle;
+        int gridSize;
+        bool previews;
         bool focus, hover, checked, unified;
         QJsonValue tools;
         bool operator==(const RenderState &) const = default;
@@ -90,7 +102,9 @@ private:
     void paintEvent(QPaintEvent *) override
     {
         const RenderState state{size(),devicePixelRatioF(),theme,tint,palette().window().color(),
-                                palette().windowText().color(),font(),QIcon::themeName(),hasFocus(),
+                                palette().windowText().color(),font(),QIcon::themeName(),
+                                designIconStyle(),
+                                designPreferences().value("gridIconSize").toInt(),designFlag("folderPreviews"),hasFocus(),
                                 underMouse(),isChecked(),designFlag("unifiedHeader",false),
                                 designPreferences().value("tools")};
         QPainter target(this);
@@ -98,19 +112,19 @@ private:
             surface = QPixmap(state.size * state.dpr);
             if (surface.isNull()) {
                 painted.reset();
-                drawScene(target);
+                drawScene(target,state);
                 return;
             }
             surface.setDevicePixelRatio(state.dpr);
             surface.fill(Qt::transparent);
             QPainter layer(&surface);
-            drawScene(layer);
+            drawScene(layer,state);
             painted = state;
         }
         target.drawPixmap(0,0,surface);
     }
 
-    void drawScene(QPainter &p)
+    void drawScene(QPainter &p, const RenderState &state)
     {
         const auto &scheme = studioSchemes[theme];
         p.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
@@ -143,16 +157,16 @@ private:
             p.setPen(Qt::white);
             QFont f = font();
             f.setPixelSize(13); p.setFont(f);
-            p.drawText(27,53,label(theme==3?"Light":"Dark"));
+            p.drawText(27,42,label(theme==3?"Light":"Dark"));
             f.setPixelSize(qBound(17,width()/24,29));f.setWeight(QFont::DemiBold);p.setFont(f);
-            p.drawText(26,91,label(scheme.name));
+            p.drawText(26,78,label(scheme.name));
             p.setPen(QColor(255,255,255,120));p.setBrush(QColor(21,28,50,underMouse()?235:160));
-            p.drawRoundedRect(QRect(26,113,141,34),8,8);
+            p.drawRoundedRect(QRect(26,99,141,34),8,8);
             f.setPixelSize(13);p.setFont(f);p.setPen(Qt::white);
-            p.drawText(QRect(26,113,141,34),Qt::AlignCenter,label("Customize")+"  ›");
+            p.drawText(QRect(26,99,141,34),Qt::AlignCenter,label("Customize")+"  ›");
         }
-        qreal w = hero ? qMin(width()*.51,330.) : qMin(152.,picture.width()*.81);
-        p.translate(hero?width()-w-25:picture.center().x()-w/2,hero?25:18);
+        qreal w = hero ? qMin(width()*.51,282.) : qMin(152.,picture.width()*.81);
+        p.translate(hero?width()-w-25:picture.center().x()-w/2,hero?16:18);
         p.scale(w/320.,w/320.);
         QColor base(scheme.paper), bar(scheme.chrome), ink(theme==3?Qt::black:Qt::white);
         p.setPen(Qt::NoPen);p.setBrush(base);p.drawRoundedRect(QRect(0,0,320,225),10,10);
@@ -175,7 +189,7 @@ private:
                 if (x>305) break;
                 for (const auto &tool:designCommands)
                     if (k==QLatin1String(tool.id)) {
-                        (k=="design"?designBrand():QIcon::fromTheme(tool.icon)).paint(&p,x,60,14,14);
+                        studioCommandIcon(tool,state.iconStyle,theme==3).paint(&p,x,60,14,14);
                         x+=qMin(31,296/qMax(1,int(keys.size())));
                     }
             }
@@ -187,19 +201,24 @@ private:
         p.drawRoundedRect(QRect(176,71,58,48),5,5);
         p.setPen(ink);
         const char *places[] = {"This PC","Documents","Pictures","Music"};
-        const char *icons[] = {"computer","folder-documents","folder-pictures","folder-music"};
+        const char *icons[] = {"pc","docs","images","music"};
+        const auto art = [&](const char *key) { return designArtwork(key,state.iconStyle,theme==3); };
         for (int i=0;i<4;++i) {
-            QIcon::fromTheme(icons[i]).paint(&p,9,71+i*24,13,13);
+            art(icons[i]).paint(&p,9,71+i*24,13,13);
             p.drawText(26,81+i*24,label(places[i]));
         }
         const char *names[] = {"Archives","Projects","Pictures"};
+        const int edge = state.gridSize ? 16 + state.gridSize/8 : 24;
         for (int i=0;i<3;++i) {
-            QIcon::fromTheme(i?icons[i]:"folder").paint(&p,120+i*71,74,28,28);
+            art(i?icons[i]:"folder").paint(&p,134+i*71-edge/2,87-edge/2,edge,edge);
             p.drawText(QRect(99+i*71,103,70,16),Qt::AlignCenter,label(names[i]));
-            const auto &thumbnail = artwork.image(i);
-            if (!thumbnail.isNull())
-                p.drawPixmap(QRect(114+i*71,124,40,26),thumbnail);
         }
+        art("pdf").paint(&p,134-edge/2,137-edge/2,edge,edge);
+        art("docx").paint(&p,205-edge/2,137-edge/2,edge,edge);
+        if (state.previews && !artwork.image(2).isNull())
+            p.drawPixmap(QRect(256,124,40,26),artwork.image(2));
+        else
+            art("images").paint(&p,276-edge/2,137-edge/2,edge,edge);
         p.restore();
         if (!hero) {
             p.setPen(text);
@@ -247,41 +266,42 @@ public:
         auto text=dolphinMixColor(palette().text().color(),dark?QColor("#16191d"):QColor("#fafafa"),key=="fxTheme"?t:0.);
         auto panel=dolphinMixColor(base,text,.075);
         auto selected=dolphinMixColor(base,palette().link().color(),.34);
-        const auto tile=[&](QRect box,QColor fill,QString caption={},const char *icon=nullptr){
+        const auto tile=[&](QRect box,QColor fill,QString caption={},const QIcon &icon={}){
             p.setPen(Qt::NoPen);p.setBrush(fill);p.drawRoundedRect(box,7,7);
             p.setPen(text);
-            if (icon) QIcon::fromTheme(icon).paint(&p,box.left()+9,box.center().y()-10,21,21);
-            p.drawText(box.adjusted(icon?38:11,0,-5,0),Qt::AlignVCenter|Qt::AlignLeft,caption);
+            if (!icon.isNull()) icon.paint(&p,box.left()+9,box.center().y()-10,21,21);
+            p.drawText(box.adjusted(icon.isNull()?11:38,0,-5,0),Qt::AlignVCenter|Qt::AlignLeft,caption);
         };
+        const auto art=[&](const char *key) { return designArtwork(key,designIconStyle(),base.lightnessF()>.5); };
         p.fillRect(rect(),base);
         p.fillRect(0,0,442,43,panel);
         tile({7+qRound(key=="fxTabs"?151*t:0),6,148,33},selected);
-        tile({7,6,148,33},Qt::transparent,label("Documents"),"folder-documents");
-        tile({158,6,145,33},Qt::transparent,label("Pictures"),"folder-pictures");
+        tile({7,6,148,33},Qt::transparent,label("Documents"),art("docs"));
+        tile({158,6,145,33},Qt::transparent,label("Pictures"),art("images"));
         p.fillRect(0,43,139,161,panel);
         int delta=key=="fxSection"?qRound(43*t):0;
-        tile({6,52+delta,126,39},selected,label("This PC"),"computer");
-        tile({6,95-delta,126,39},Qt::transparent,label("Music"),"folder-music");
+        tile({6,52+delta,126,39},selected,label("This PC"),art("pc"));
+        tile({6,95-delta,126,39},Qt::transparent,label("Music"),art("music"));
         p.save();
         if(key=="fxFolder"){p.setOpacity(.24+t*.76);p.translate(10*(1.-t),0);}
-        tile({153,56,272,40},key=="fxHover"?dolphinMixColor(base,selected,t):base,label("Projects"),"folder");
-        tile({153,100,272,40},Qt::transparent,label("Archives"),"folder");
+        tile({153,56,272,40},key=="fxHover"?dolphinMixColor(base,selected,t):base,label("Projects"),art("folder"));
+        tile({153,100,272,40},Qt::transparent,label("Archives"),art("folder"));
         if(key=="fxUsb") {
             p.setOpacity(t);
-            tile({153,145+qRound(10*(1.-t)),272,40},panel,"USB","drive-removable-media");
+            tile({153,145+qRound(10*(1.-t)),272,40},panel,"USB",art("usb"));
         }
         p.restore();
         if(key=="fxMenu") {
             p.setOpacity(t);
             tile({232,76+qRound((1.-t)*5),163,90},panel);
-            tile({236,80,155,40},Qt::transparent,label("Copy"),"edit-copy");
-            tile({236,120,155,40},Qt::transparent,label("Rename"),"edit-rename");
+            tile({236,80,155,40},Qt::transparent,label("Copy"),designSymbol("copy",QIcon::fromTheme("edit-copy")));
+            tile({236,120,155,40},Qt::transparent,label("Rename"),designSymbol("rename",QIcon::fromTheme("edit-rename")));
         }
         if(key=="fxPanel") {
             p.translate((1.-t)*158,0);
             tile({284,48,154,152},panel);
-            tile({286,55,150,38},Qt::transparent,label("Preview"),"document-preview");
-            QIcon::fromTheme("folder-pictures").paint(&p,328,105,67,67);
+            tile({286,55,150,38},Qt::transparent,label("Preview"),designSymbol("preview",QIcon::fromTheme("document-preview")));
+            art("images").paint(&p,328,105,67,67);
         }
     }
 };

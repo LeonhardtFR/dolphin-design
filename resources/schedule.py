@@ -51,7 +51,17 @@ def configure(i, values):
                 os.replace(path, auto)
     else:
         auto.unlink(missing_ok=True)
+    changed = policy(library.settings(i)) != policy(values)
     library.atomic(i, i.STATE / "manager.json", values)
+    if changed:
+        # A new opt-in must not inherit a week-long delay, a previous wait
+        # or a notice that had already been dismissed under the old policy.
+        cache = i.STATE / "update-state.json"
+        if not cache.is_symlink() and cache.is_file():
+            try:
+                cache.unlink()
+            except OSError:
+                pass  # A read-only cache must not prevent opting out.
 
 
 def disable(i):
@@ -99,7 +109,7 @@ def due(state, settings, now):
     if state.get("policy") != policy(settings):
         return True
     last = state.get("checked", 0)
-    if not isinstance(last, (int, float)) or not last or last > now:
+    if type(last) is not int or not 0 < last <= now:
         return True
     delay = 3600 if state.get("retry") else 86400 * (7 if settings["frequency"] == "weekly" else 1)
     return now - last >= delay
@@ -138,31 +148,65 @@ def check(i):
         tick(i, int(time.time()))
 
 
+def read_state(i):
+    path = i.STATE / "update-state.json"
+    try:
+        if path.is_file() and not path.is_symlink() and path.stat().st_size <= 65536:
+            state = i.read_json(path)
+            if isinstance(state, dict):
+                return state
+    except (OSError, ValueError, RecursionError):
+        pass
+    return {}
+
+
+def summary(i, prefs, current):
+    """For display only. Never reuse download parameters or consent from disk."""
+    if not current or prefs["updates"] == "manual":
+        return {}
+    return cached_result(read_state(i), prefs, current, time.time())
+
+
+def cached_result(state, prefs, current, now):
+    """Only a coherent result may be displayed or defer the next check."""
+    checked = state.get("checked")
+    if (state.get("policy") != policy(prefs) or state.get("installed") != current
+            or type(checked) is not int or not 0 < checked <= now
+            or not isinstance(state.get("unreachable", False), bool)):
+        return {}
+    if state.get("unreachable"):
+        return dict(checked=checked, failed=True)
+    latest = state.get("latest")
+    score = releases.rank(latest)
+    if not score or (prefs["channel"] == "stable" and score[3] < 3):
+        return {}
+    available = score > releases.rank(current)
+    waiting = available and prefs["updates"] == "auto" and state.get("waiting") is True
+    return dict(checked=checked, latest=latest, waiting=waiting, available=available)
+
+
 def tick(i, now):
     prefs = library.settings(i)
     path = i.STATE / "update-state.json"
-    try:
-        state = i.read_json(path)
-        if not isinstance(state, dict):
-            state = {}
-    except (OSError, ValueError):
-        state = {}
+    state = read_state(i)
     if not eligible(i) or prefs["updates"] == "manual":
         return
-    if state.get("policy") != policy(prefs):
-        state = {"policy": policy(prefs)}
+    current = i.current_version(i.read_json(i.RECORD / "etat.json"))
+    cached = cached_result(state, prefs, current, now)
+    if not cached:
+        state = {"policy": policy(prefs), "installed": current}
     # Waiting for the last window to close never polls the network.
-    if state.get("waiting"):
+    if cached.get("waiting"):
         if preflight.active_dolphin(i.CONFIG):
             return
     elif not due(state, prefs, now):
         return
-    state.update(checked=now, retry=False, waiting=False)
-    current = i.current_version(i.read_json(i.RECORD / "etat.json"))
+    state.update(checked=now, retry=False, waiting=False, unreachable=False)
     channel = prefs["channel"]
 
     def unchanged():
-        return eligible(i) and policy(library.settings(i)) == policy(prefs)
+        return (eligible(i) and policy(library.settings(i)) == policy(prefs)
+                and i.current_version(i.read_json(i.RECORD / "etat.json")) == state["installed"])
 
     def announce(key, message):
         if unchanged() and state.get("notice") != key:
@@ -171,8 +215,10 @@ def tick(i, now):
             else:
                 state["retry"] = True
 
+    info = None
     try:
         info = releases.query(channel, current)
+        state["latest"] = info.get("version") or info.get("latest")
         if not unchanged():
             return
         if not info.get("available") or releases.rank(info["version"]) <= releases.rank(current):
@@ -194,9 +240,11 @@ def tick(i, now):
             result = releases.update(i, channel, current, info["digest"], scheduled=True)
             if result or i.current_version(i.read_json(i.RECORD / "etat.json")) != version:
                 raise RuntimeError("Update did not complete")
+            state["installed"] = version
             announce("done-" + version, t(f"Version {version} installed.", f"Version {version} installée."))
     except runtime.ERRORS:
-        if unchanged() and prefs["updates"] == "auto" and preflight.active_dolphin(i.CONFIG):
+        state["unreachable"] = info is None
+        if info and unchanged() and prefs["updates"] == "auto" and preflight.active_dolphin(i.CONFIG):
             state["waiting"] = True
         else:
             state["retry"] = True

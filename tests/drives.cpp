@@ -236,7 +236,15 @@ int main(int argc, char **argv)
     CHECK(h.visible(many).size() == 50 && h.present.size() == 50);
     CHECK(h.visible(many + many).size() == 50);
     CHECK(!h.change(settings, {DolphinDriveHistory::record(connection(1).first())}, true));
+    const auto system = DolphinDriveHistory::record(connection(1).first());
+    CHECK(!h.change(settings, {h.present[idFor(7)], system}, true));
+    DolphinDriveHistory untouched;
+    untouched.preferences(settings);
+    CHECK(h.hidden.isEmpty() && untouched.hidden.isEmpty());
     CHECK(h.change(settings, {h.present[idFor(7)], h.present[idFor(9)]}, true));
+    CHECK(!h.change(settings, {h.present[idFor(7)], system}, false));
+    untouched.preferences(settings);
+    CHECK(h.hidden.size() == 2 && untouched.hidden == h.hidden);
     CHECK(h.visible(many).size() == 48);
     h.observe({}, ++now);
     CHECK(h.recent.size() == 5 && h.hidden.size() == 2);

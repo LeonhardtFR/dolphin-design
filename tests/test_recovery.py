@@ -1,4 +1,5 @@
 """Profile recovery tests using synthetic files and no external processes."""
+import errno
 import os
 from pathlib import Path
 import tempfile
@@ -7,6 +8,20 @@ from unittest.mock import patch
 
 import installer
 from resources.module import runtime
+
+
+class ViewTests(unittest.TestCase):
+    def test_no_extended_attributes(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(installer, "VIEW", Path(tmp) / "view"):
+            unsupported = OSError(errno.ENOTSUP, "unsupported")
+            with patch.object(os, "getxattr", side_effect=unsupported):
+                self.assertIsNone(installer.get_view())
+            with patch.object(os, "setxattr", side_effect=unsupported):
+                self.assertIsNone(installer.install_default_view())
+            # Never mistake a permissions error for an unsupported filesystem.
+            with patch.object(os, "setxattr", side_effect=PermissionError()):
+                with self.assertRaises(PermissionError):
+                    installer.install_default_view()
 
 
 class RecoveryTests(unittest.TestCase):
@@ -54,6 +69,18 @@ class RecoveryTests(unittest.TestCase):
                          "vue": "original", "vue_installee": "design", "fichiers": {"safe": None}}
         installer.write_json(self.config, self.current)
         installer.write_json(self.record / "etat.json", self.previous)
+
+    def test_unreadable_record_is_reported_without_changes(self):
+        with patch.object(installer.preflight, "platform_details", return_value={}), \
+                patch.object(installer, "validate_runtime", side_effect=AssertionError("unexpected probe")):
+            for record in ([], 1, None, {}, {"version": "2.9.3", "fichiers": []},
+                           dict(self.previous, rollback=[]), dict(self.previous, version=42)):
+                with self.subTest(record=record):
+                    installer.write_json(self.record / "etat.json", record)
+                    result = installer.diagnose()
+                    self.assertTrue(result["error"])
+                    self.assertFalse(result["active"])
+                    self.assertEqual(installer.read_json(self.record / "etat.json"), record)
 
     def test_explicit_sizes_and_session_preferences_stay_native(self):
         keys = {item[1] for item in installer.initial_settings()}
@@ -110,6 +137,36 @@ class RecoveryTests(unittest.TestCase):
                 palette.write_text("incomplete")
                 raise RuntimeError("interrupted")
         self.assertEqual(palette.read_text(), "original")
+
+    def test_incomplete_journal_never_deletes_the_current_profile(self):
+        palette = self.paths["explorer11"]
+        palette.write_text("before")
+        with self.assertRaisesRegex(RuntimeError, "incomplete"):
+            with installer.transaction():
+                self.config.write_text("still here")
+                palette.write_text("after")
+                (self.journal / "config").unlink()
+                raise RuntimeError("interrupted")
+        self.assertEqual(self.config.read_text(), "still here")
+        self.assertEqual(palette.read_text(), "after")
+        self.assertTrue((self.journal / "pret.json").is_file())
+        (self.journal / "config").write_text("truncated")
+        with self.assertRaisesRegex(RuntimeError, "incomplete"):
+            installer.recover()
+        self.assertEqual(self.config.read_text(), "still here")
+        installer.write_json(self.journal / "config", self.current)
+        installer.recover()
+        self.assertEqual(installer.read_json(self.config), self.current)
+        self.assertEqual(palette.read_text(), "before")
+
+    def test_missing_view_metadata_stops_before_writing(self):
+        self.journal.mkdir()
+        installer.write_json(self.journal / "pret.json", {
+            "destinations": {k: str(v) for k, v in self.paths.items()}})
+        with self.assertRaisesRegex(RuntimeError, "incomplete"):
+            installer.recover()
+        self.assertEqual(installer.read_json(self.config), self.current)
+        self.assertTrue(self.record.is_dir())
 
     def test_explorer_choice_survives_safe_mode_and_respects_native_edits(self):
         chosen = dict(self.current, ColorScheme="DolphinExplorer11")

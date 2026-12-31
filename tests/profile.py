@@ -54,7 +54,7 @@ def main(root, build):
     assert "ColorScheme=DolphinArdoise" in (config / "dolphinrc").read_text()
     state = home / "state/dolphin-design/installation/etat.json"
     data = json.loads(state.read_text())
-    assert data["version"] == "2.9.3"
+    assert data["version"] == "2.11.0"
     # Model a previous installation without having to distribute a second binary.
     data["version"] = "2.4.4"
     state.write_text(json.dumps(data))
@@ -72,7 +72,7 @@ def main(root, build):
     contents = backup.read_bytes()
     backup.write_bytes(b"damaged")
     assert subprocess.run([sys.executable, script, "rollback"], capture_output=True, timeout=30).returncode
-    assert json.loads(state.read_text())["version"] == "2.9.3"
+    assert json.loads(state.read_text())["version"] == "2.11.0"
     backup.write_bytes(contents)
     run(sys.executable, script, "rollback")
     assert json.loads(state.read_text())["version"] == "2.4.4"
@@ -178,10 +178,15 @@ def main(root, build):
     assert "ColorScheme=BreezeDark" in (config / "dolphinrc").read_text()
     op("restore", "--id", key)
     assert wrapper.is_file() and status()["theme"] == "slate"
+    workspaces = home / "state/dolphin-design/workspaces.json"
+    workspaces.write_text('{"Demo":{}}')
     op("uninstall")
+    assert workspaces.is_file()
     reject("purge", "--confirm", "no")
+    assert workspaces.is_file()
     assert (home / "data/dolphin-design-kit").is_dir()
     op("purge", "--confirm", "SUPPRIMER")
+    assert not workspaces.exists()
     assert not (home / "data/dolphin-design-kit").exists()
     assert not (home / "state/dolphin-design/snapshots").exists()
     assert "HomeUrl=/original" in (config / "dolphinrc").read_text()

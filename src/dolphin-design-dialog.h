@@ -1,9 +1,9 @@
 // Real radio buttons keep arrow-key navigation, focus and screen-reader state.
-class DolphinStartupChoice final : public QRadioButton
+class DolphinStudioChoice final : public QRadioButton
 {
 public:
-    DolphinStartupChoice(const QString &name, const QIcon &art, QWidget *parent)
-        : QRadioButton(name, parent), hover(this, 135, [this](qreal) { update(); })
+    DolphinStudioChoice(const QString &name, const QIcon &art, QWidget *parent, const QString &styleId = {})
+        : QRadioButton(name, parent), iconStyle(styleId), hover(this, 135, [this](qreal) { update(); })
     {
         setIcon(art);
         setAccessibleName(name);
@@ -13,8 +13,31 @@ public:
 
     QSize sizeHint() const override
     {
+        if (!iconStyle.isEmpty())
+            return {qMax(108,fontMetrics().horizontalAdvance(accessibleName())+24), 61 + fontMetrics().height() + comparisonHeight()};
         return {qMax(132, fontMetrics().horizontalAdvance(accessibleName()) + 24), 84 + fontMetrics().height()};
     }
+
+    void refreshArtwork(bool light)
+    {
+        document = designArtwork("pdf",iconStyle,light);
+        setIcon(designArtwork("folder",iconStyle,light));
+        if (!examples.isEmpty()) setComparison(true,light);
+        update();
+    }
+
+    void setComparison(bool expanded, bool light)
+    {
+        examples.clear();
+        if (expanded) {
+            for (const auto *key : {"docs","images","music","pc","usb","docx"})
+                examples.append(designArtwork(key,iconStyle,light));
+        }
+        updateGeometry();
+        update();
+    }
+
+    const QString iconStyle;
 
 protected:
     bool hitButton(const QPoint &point) const override { return rect().contains(point); }
@@ -43,7 +66,13 @@ protected:
         p.setBrush(fill);
         p.setPen(QPen(isChecked() || focus ? accent : edge, focus ? 2.5 : isChecked() ? 1.5 : 1.));
         p.drawRoundedRect(QRectF(rect()).adjusted(2, 2, -2, -2), 11, 11);
-        icon().paint(&p, QRect((width() - 48) / 2, 14 - qRound(2 * hover.value()) + int(isDown()), 48, 48));
+        const int offset = int(isDown()) - qRound(2 * hover.value());
+        if (iconStyle.isEmpty()) {
+            icon().paint(&p, QRect((width() - 48) / 2, 14 + offset, 48, 48));
+        } else {
+            icon().paint(&p, QRect(width()/2-32, 9+offset, 38, 38));
+            document.paint(&p, QRect(width()/2+4, 15+offset, 29, 29));
+        }
         if (isChecked()) {
             p.setPen(Qt::NoPen);
             p.setBrush(accent);
@@ -56,11 +85,23 @@ protected:
         f.setWeight(isChecked() ? QFont::DemiBold : QFont::Medium);
         p.setFont(f);
         p.setPen(ink);
-        p.drawText(rect().adjusted(7, 62, -7, -10), Qt::AlignCenter | Qt::TextSingleLine,
+        p.drawText(rect().adjusted(7, iconStyle.isEmpty()?62:45, -7, -10-comparisonHeight()), Qt::AlignCenter | Qt::TextSingleLine,
                    p.fontMetrics().elidedText(accessibleName(), Qt::ElideRight, width() - 14));
+        if (!examples.isEmpty()) {
+            const int top = height()-comparisonHeight();
+            const int gap = qMin(53,(width()-12)/3);
+            const int size = qMin(33,gap-4);
+            p.setPen(edge);
+            p.drawLine(13,top,width()-13,top);
+            for (int i=0; i<examples.size(); ++i)
+                examples.at(i).paint(&p,width()/2+(i%3-1)*gap-size/2,top+24+(i/3)*40-size/2,size,size);
+        }
     }
 
 private:
+    int comparisonHeight() const { return examples.isEmpty() ? 0 : 92; }
+    QList<QIcon> examples;
+    QIcon document;
     DolphinTransition hover;
 };
 
@@ -102,7 +143,8 @@ public:
         setWindowModality(Qt::WindowModal);
         setMinimumWidth(590);
 
-        original = designPreferences();
+        savedDocument = designDocument(designConfigPath("dolphin-design.json"));
+        original = savedDocument && designValidPreset(*savedDocument) ? *savedDocument : designPreferences();
         originalScheme = activeDolphinTheme();
         profiles = original.value("profiles").toObject();
         auto *shell = new QVBoxLayout(this);
@@ -183,6 +225,8 @@ public:
         hiddenChoice->setChecked(hiddenFiles && hiddenFiles->isChecked());
         connect(hiddenChoice,&QCheckBox::toggled,this,[this]{edited();});
         toggle("tabPeek",label("Tab previews"));
+        toggle("transferGraph",label("Transfer speed graph"));
+        toggle("folderPreviews",label("Folder previews"));
         toggle("updateBadge",label("Show available updates on Design"));
         for (const auto &effect : designEffects) toggle(effect.key,label(effect.caption));
         hiddenChoice->setFixedHeight(qMax(42,fontMetrics().height()+18));
@@ -198,7 +242,7 @@ public:
         options = new QGridLayout;
         options->setSpacing(7);
         const auto option = [&](const char *key, const QString &name, const QIcon &icon) {
-            auto *choice = new DolphinStartupChoice(name, icon, general->parentWidget());
+            auto *choice = new DolphinStudioChoice(name, icon, general->parentWidget());
             choice->setObjectName(QStringLiteral("DesignStart_") + key);
             options->addWidget(choice,0,options->count());
             connect(choice, &QRadioButton::clicked, this, [this, key] {
@@ -212,12 +256,12 @@ public:
             connect(choice,&QRadioButton::clicked,this,[this]{ edited(); });
             return choice;
         };
-        computer = option("computer", label("This PC"), dolphinSidebarComputerIcon());
-        home = option("home", label("Home"), QIcon::fromTheme("user-home"));
+        computer = option("computer", label("This PC"), {});
+        home = option("home", label("Home"), {});
         native = option("dolphin", label("Follow Dolphin"), dolphinDeviceIcon("startup-settings", "preferences-system"));
         custom = option("folder", label("Choose a folder…"), dolphinDeviceIcon("startup-folder", "folder-open"));
         general->addLayout(options);
-        auto *documents = new QPushButton(QIcon::fromTheme("folder-documents"),label("Use Documents"),this);
+        documents = new QPushButton(label("Use Documents"),this);
         documents->setObjectName("DesignDocuments");
         const auto folder=QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
         documents->setEnabled(QFileInfo(folder).isDir());
@@ -355,7 +399,7 @@ public:
         hero->setObjectName("DesignHero");
         look->addWidget(hero);
         connect(hero,&QPushButton::clicked,this,[this]{nav->setCurrentRow(2);});
-        look->setSpacing(13);
+        look->setSpacing(10);
         look->addWidget(heading(label("Theme"),16));
         samples = new QGridLayout;
         samples->setSpacing(10);
@@ -369,6 +413,94 @@ public:
             });
         }
         look->addLayout(samples);
+        auto *iconHeading = heading(label("Icon style"),16);
+        iconHeading->setWordWrap(true);
+        auto *styleHeader = new QHBoxLayout;
+        auto *compare = new QPushButton(label("Compare icons"),this);
+        compare->setObjectName("DesignCompareIcons");
+        compare->setCheckable(true);
+        compare->setIcon(QIcon::fromTheme("go-down-symbolic"));
+        resetIcons = small("DesignResetIcons","edit-undo-symbolic","Reset icons");
+        styleHeader->addWidget(iconHeading,1);
+        styleHeader->addWidget(compare);
+        styleHeader->addWidget(resetIcons);
+        look->addLayout(styleHeader);
+        auto *styles = new QHBoxLayout;
+        styles->setSpacing(8);
+        const QStringList styleNames{label("Fluent"),label("Minimal"),label("Classic")};
+        for (int i=0; i<studioIconStyles.size(); ++i) {
+            const auto &id = studioIconStyles.at(i);
+            auto *choice = new DolphinStudioChoice(styleNames.at(i),{},look->parentWidget(),id);
+            choice->setObjectName("DesignIcon_"+id);
+            iconChoices.append(choice);
+            styles->addWidget(choice,1);
+            connect(choice,&QRadioButton::clicked,this,[this]{ edited(); });
+        }
+        iconHeading->setBuddy(iconChoices.first());
+        look->addLayout(styles);
+        connect(compare,&QPushButton::toggled,this,[this,compare](bool expanded) {
+            compare->setIcon(QIcon::fromTheme(expanded?"go-up-symbolic":"go-down-symbolic"));
+            const bool light = palette().window().color().lightnessF()>.5;
+            for (auto *choice : iconChoices)
+                choice->setComparison(expanded,light);
+            // Let the scroll area lay out the taller samples before revealing them.
+            if (expanded) QTimer::singleShot(0,this,[this,compare]{
+                if (!compare->isChecked() || !compare->isVisible()) return;
+                auto *area=static_cast<QScrollArea *>(pages->widget(1));
+                area->widget()->layout()->activate();
+                // Scroll the complete section into view, including the last
+                // row of examples and the two controls below the cards.
+                QTimer::singleShot(0,area,[area,compare]{
+                    if (!compare->isChecked() || !compare->isVisible()) return;
+                    const int y=compare->mapTo(area->widget(),QPoint()).y();
+                    area->verticalScrollBar()->setValue(qMax(0,y-10));
+                });
+                for (auto *choice : iconChoices) DolphinReveal::play(choice,DolphinReveal::Studio,145);
+            });
+        });
+        connect(resetIcons,&QPushButton::clicked,this,[this] {
+            {
+                QScopedValueRollback guard(loading,true);
+                iconChoices.first()->setChecked(true);
+                gridSize->setValue(0);
+                boxes["folderPreviews"]->setChecked(true);
+            }
+            edited();
+        });
+
+        auto *iconPanel = panel(look);
+        auto *iconRows = new QGridLayout(iconPanel);
+        iconRows->setContentsMargins(15,10,15,4);
+        iconRows->setColumnStretch(0,1);
+        iconRows->setHorizontalSpacing(12);
+        iconRows->setVerticalSpacing(4);
+        auto *gridCaption = new QLabel(label("Grid icon size"),iconPanel);
+        gridCaption->setWordWrap(true);
+        gridSize = new QSlider(Qt::Horizontal,iconPanel);
+        gridSize->setObjectName("DesignGridIconSize");
+        gridSize->setAccessibleName(gridCaption->text());
+        gridSize->setRange(0,studioIconSizes.size()-1);
+        gridSize->setPageStep(1);
+        // Update the readout during a drag, then resize the real view and record one undo step.
+        gridSize->setTracking(false);
+        gridCaption->setBuddy(gridSize);
+        auto *readout = new QLabel(iconPanel);
+        readout->setObjectName("DesignGridSizeValue");
+        readout->setAlignment(Qt::AlignRight|Qt::AlignVCenter);
+        const auto displaySize = [this,readout](int step) {
+            const int size = studioIconSizes.at(step);
+            const auto text = size ? QString::number(size)+" px" : label("Automatic");
+            readout->setText(text);
+            gridSize->setAccessibleDescription(text);
+        };
+        displaySize(0);
+        connect(gridSize,&QSlider::sliderMoved,this,displaySize);
+        connect(gridSize,&QSlider::valueChanged,this,[this,displaySize](int step){displaySize(step);edited();});
+        iconRows->addWidget(gridCaption,0,0);
+        iconRows->addWidget(readout,0,1);
+        iconRows->addWidget(gridSize,1,0,1,2);
+        iconRows->addWidget(boxes["folderPreviews"],2,0,1,2);
+
         auto *colors = panel(look);
         auto *line = accentLayout = new QBoxLayout(QBoxLayout::LeftToRight,colors);
         line->setContentsMargins(14,11,14,11);
@@ -447,7 +579,7 @@ public:
         logo->setPixmap(designBrand().pixmap(QSize(62,58),devicePixelRatioF()));
         identity->addWidget(logo);
         auto *details=new QVBoxLayout;
-        details->addWidget(heading("Dolphin Design 2.9.3",18));
+        details->addWidget(heading("Dolphin Design " DOLPHIN_DESIGN_VERSION,18));
         details->addWidget(note(label("Settings are saved for this account. Manage updates and backups in Dolphin Design.")));
         identity->addLayout(details,1);
         about->addWidget(boxes["updateBadge"]);
@@ -555,7 +687,10 @@ private:
     QCheckBox *hiddenChoice;
     QHash<QString, QCheckBox *> boxes;
     QColor tint;
-    DolphinStartupChoice *computer, *home, *native, *custom;
+    DolphinStudioChoice *computer, *home, *native, *custom;
+    QList<DolphinStudioChoice *> iconChoices;
+    QPushButton *resetIcons, *documents;
+    QSlider *gridSize;
     DolphinElidedLabel *destination;
     QString startupLocation;
     QComboBox *density;
@@ -577,6 +712,7 @@ private:
     QAction *searchIcon;
     QLineEdit *search,*nameEdit;
     QComboBox *toolStyle;
+    QComboBox *transferPosition;
     QSpinBox *radius;
     QPushButton *undo,*redo,*peek,*ok;
     QLabel *pageTitle,*status,*feedback,*profileStatus;
@@ -587,6 +723,7 @@ private:
     QList<QPointer<QWidget>> targets;
     QString scheme,originalScheme;
     QJsonObject original,initial,previous,profiles;
+    std::optional<QJsonObject> savedDocument;
     QList<QJsonObject> past,future;
     bool loading=true, settled=false, optionalBar=false;
     QPushButton *small(QByteArray id,const char *icon,const char *title)
