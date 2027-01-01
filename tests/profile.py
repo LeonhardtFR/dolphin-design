@@ -54,7 +54,7 @@ def main(root, build):
     assert "ColorScheme=DolphinArdoise" in (config / "dolphinrc").read_text()
     state = home / "state/dolphin-design/installation/etat.json"
     data = json.loads(state.read_text())
-    assert data["version"] == "2.12.0"
+    assert data["version"] == "2.12.1"
     # Model a previous installation without having to distribute a second binary.
     data["version"] = "2.4.4"
     state.write_text(json.dumps(data))
@@ -72,7 +72,7 @@ def main(root, build):
     contents = backup.read_bytes()
     backup.write_bytes(b"damaged")
     assert subprocess.run([sys.executable, script, "rollback"], capture_output=True, timeout=30).returncode
-    assert json.loads(state.read_text())["version"] == "2.12.0"
+    assert json.loads(state.read_text())["version"] == "2.12.1"
     backup.write_bytes(contents)
     run(sys.executable, script, "rollback")
     assert json.loads(state.read_text())["version"] == "2.4.4"

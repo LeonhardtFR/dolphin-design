@@ -519,13 +519,35 @@ public:
         fade.setEasingCurve(QEasingCurve::OutCubic);
         fade.setStartValue(.35);
         fade.setEndValue(0.);
-        connect(&fade, &QVariantAnimation::valueChanged, this, [this] { update(); });
+        connect(&fade, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
+            if (!sweep) {
+                update();
+                return;
+            }
+            // Also erase the previous edge as the gradient retreats. Avoid
+            // repainting unrelated file rows under the transparent remainder.
+            const int span = qMin(width(), qCeil(washSpan(value.toReal())) + 1);
+            const int dirty = qMax(lastSpan, span);
+            lastSpan = span;
+            update(sweep > 0 ? 0 : width() - dirty, 0, dirty, height());
+        });
         connect(&fade, &QVariantAnimation::finished, this, &QWidget::hide);
     }
 
     void reveal(int direction=0)
     {
         fade.stop();
+        const int duration = dolphinDuration(direction ? 165 : 155);
+        if (direction) {
+            // Repeated clicks should expose the latest folder immediately.
+            const bool rapid = lastNavigation.isValid() && lastNavigation.elapsed() < duration;
+            lastNavigation.start();
+            if (rapid) {
+                hide();
+                return;
+            }
+        }
+        lastSpan = 0;
         sweep=direction;
         QRect region=parentWidget()->rect();
         if (sweep) {
@@ -539,7 +561,7 @@ public:
         setGeometry(region);
         show();
         raise();
-        fade.setDuration(dolphinDuration(sweep?165:155));
+        fade.setDuration(duration);
         fade.start();
     }
 protected:
@@ -553,13 +575,16 @@ protected:
             return;
         }
         const int from=sweep>0?0:width();
-        QLinearGradient wash(from,0,from+sweep*width()*(.32+1.94*amount),0);
+        QLinearGradient wash(from,0,from+sweep*washSpan(amount),0);
         wash.setColorAt(0,tint);
         tint.setAlphaF(0);
         wash.setColorAt(1,tint);
         QPainter(this).fillRect(rect(),wash);
     }
 private:
+    qreal washSpan(qreal amount) const { return width() * (.32 + 1.94 * amount); }
+    QElapsedTimer lastNavigation;
+    int lastSpan = 0;
     int sweep=0;
     QVariantAnimation fade;
 };

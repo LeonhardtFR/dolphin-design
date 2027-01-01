@@ -1250,9 +1250,23 @@ void checkNavigation(QMainWindow *window, QTabWidget *pages, bool animated)
         require(false,"place missing");
     };
     require(!panel->isVisible() && transfer->isVisible(),"startup shows only the pinned transfer badge");
+    QWidget *trail=nullptr;
+    for (auto *candidate:window->findChildren<QWidget *>("DolphinLocationTrail"))
+        if (candidate->isVisible()) trail=candidate;
+    require(trail,"read-only location trail");
+    QPointer<QToolButton> current=part<QToolButton>(trail,"DolphinPathCurrent");
+    const auto original=window->size();
+    for (int delta : {20,120,240,350,240,120,20,0}) {
+        window->resize(original.width()-delta,original.height());
+        require(trail->geometry()==trail->parentWidget()->rect(),"address covers navigator before repaint");
+        wait(15);
+        require(current && current->isVisible() && !current->text().isEmpty() &&
+                current->property("dolphinCrumbUrl").toUrl()==url(view),"folder label stays mounted during resize");
+    }
     open("Downloads");
     until([&]{return count(view)==1200;},"loaded downloads");
     wait(215);
+    require(current && current->property("dolphinCrumbUrl").toUrl()==url(view),"location follows the folder change");
     require(!surface->graphicsEffect(),"no full viewport effect for thumbnail updates");
     auto *veil=surface->findChild<QWidget *>("DolphinFolderTransition");
     require((!animated && !veil) || (animated && veil && veil->isHidden() &&

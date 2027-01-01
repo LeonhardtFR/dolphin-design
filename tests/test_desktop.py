@@ -22,13 +22,13 @@ class DesktopInstaller(unittest.TestCase):
         self.file.unlink()
         self.env = dict(HOME=str(self.home), TMPDIR=str(self.home), PATH="", LANG="C.UTF-8")
         self.contents = self.launcher.read_text(encoding="utf-8")
-        entry, = [line for line in self.contents.splitlines() if line.startswith("Exec=")]
-        prefix, suffix = 'Exec=python3 -I -c "', '" %k'
-        self.assertTrue(entry.startswith(prefix) and entry.endswith(suffix))
-        self.command = entry[len(prefix):-len(suffix)].replace(r"\n", "\n")
 
     def launch(self, path):
-        return subprocess.run([sys.executable, "-I", "-c", self.command, path],
+        entry, = [line for line in self.launcher.read_text(encoding="utf-8").splitlines() if line.startswith("Exec=")]
+        prefix, suffix = 'Exec=python3 -I -c "', '" %k'
+        self.assertTrue(entry.startswith(prefix) and entry.endswith(suffix))
+        command = entry[len(prefix):-len(suffix)].replace(r"\n", "\n")
+        return subprocess.run([sys.executable, "-I", "-c", command, path],
                               env=self.env, cwd=self.home, text=True, capture_output=True, timeout=10)
 
     @unittest.skipIf(os.geteuid() == 0, "the launcher rejects root")
@@ -46,12 +46,35 @@ class DesktopInstaller(unittest.TestCase):
             self.assertEqual(list(self.home.iterdir()), [self.launcher])
 
     def test_refuse_damaged_or_ambiguous_payload(self):
-        key = "X-DolphinDesign-Bundle="
+        key = "\n# DD-Bundle:"
         header, data = self.contents.rsplit(key, 1)
         for payload in ("", key + "!", key + base64.b64encode(b"print('bad')").decode(),
                         key + data + key + data):
             self.launcher.write_text(header + payload, encoding="utf-8")
             result = self.launch(str(self.launcher))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, "")
+
+    def test_only_current_gallery_is_packaged(self):
+        for name in ("docs/2.12.1/onyx-fr.png", "docs/2.12.1/graphite-en.png", "docs/guide.md",
+                     "resources/module/layout.so", "tests/profile.py"):
+            self.assertTrue(package.include_in_kit(name, "2.12.1"), name)
+        for name in ("docs/2.12.0/onyx-fr.png", "docs/graphite.png", "docs/2.12.1/other.png", "docs/2.12.1/folder-en.png"):
+            self.assertFalse(package.include_in_kit(name, "2.12.1"), name)
+
+    @unittest.skipIf(os.geteuid() == 0, "the launcher rejects root")
+    def test_large_bundle_uses_short_comments(self):
+        self.file.write_bytes(b"print('offline')\n#" + b"payload" * 150000)
+        desktop = package.desktop_installer(self.file)
+        self.file.unlink()
+        lines = desktop.read_bytes().splitlines(keepends=True)
+        self.assertLessEqual(max(map(len, lines)), 4096)
+        self.assertGreater(sum(line.startswith(b"# DD-Bundle:") for line in lines), 300)
+        self.assertFalse(any(line.startswith(b"X-DolphinDesign-Bundle=") for line in lines))
+        self.assertEqual(self.launch(str(desktop)).stdout.strip(), "offline")
+        for changed in (lines[:-1], lines + lines[-1:], lines[:-1] + [b"# DD-Bundle:!\n"]):
+            desktop.write_bytes(b"".join(changed))
+            result = self.launch(str(desktop))
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(result.stdout, "")
 

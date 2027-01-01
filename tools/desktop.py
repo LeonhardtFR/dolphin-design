@@ -23,15 +23,23 @@ def main():
     file = Path(location)
     if not file.is_absolute() or not file.is_file():
         raise ValueError('Open the downloaded file locally.')
-    prefix = b'X-DolphinDesign-Bundle='
-    with file.open('rb') as stream:
-        data, = [line[len(prefix):].strip() for line in stream if line.startswith(prefix)]
-    payload = base64.b64decode(data, validate=True)
-    if hashlib.sha256(payload).hexdigest() != 'BUNDLE_SHA256':
-        raise ValueError('Invalid installer checksum.')
+    # Decode the short comment records in order, with bounded memory.
+    prefix = b'# DD-Bundle:'
+    digest = hashlib.sha256()
     with tempfile.TemporaryDirectory(prefix='dolphin-design-') as folder:
         app = Path(folder) / 'Dolphin-Design.run'
-        app.write_bytes(payload)
+        with file.open('rb') as stream, app.open('xb') as out:
+            while line := stream.readline(4097):
+                if len(line) > 4096:
+                    raise ValueError('Invalid launcher line.')
+                if line.startswith(prefix):
+                    block = base64.b64decode(line[len(prefix):].rstrip(), validate=True)
+                    if not block:
+                        raise ValueError('Empty bundle record.')
+                    digest.update(block)
+                    out.write(block)
+        if digest.hexdigest() != 'BUNDLE_SHA256':
+            raise ValueError('Invalid installer checksum.')
         return subprocess.call([sys.executable, '-I', str(app)])
 
 

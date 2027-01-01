@@ -31,8 +31,8 @@ def main(build, test, manager):
             shutil.copy2(build / name, res / "module")
         shutil.copy2(manager, res / "dolphin-design-manager")
         shutil.copy2("installer.py", kit)
-        if Path("docs/2.12.0").is_dir():
-            shutil.copytree("docs/2.12.0", kit / "docs/2.12.0")
+        if Path("docs/2.12.1").is_dir():
+            shutil.copytree("docs/2.12.1", kit / "docs/2.12.1")
         subprocess.run([sys.executable, "-B", res / "module/runtime.py", "--manifest", res],
                        check=True, env=env, timeout=30)
         for lang in ("fr", "en"):

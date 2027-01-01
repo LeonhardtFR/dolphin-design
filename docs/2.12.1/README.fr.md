@@ -1,0 +1,66 @@
+[← Dolphin Design](../../README.fr.md) · [English](README.md)
+
+# Dolphin Design 2.12.1
+
+## Un lanceur hors ligne plus léger
+
+Le lanceur KDE de la 2.12.1 pèse environ 4 Mo. Il conserve le kit signé, les sources et les huit aperçus des thèmes. Les anciennes captures restent dans le dépôt. Les données intégrées sont réparties sur de courtes lignes de commentaires pour que KDE puisse les ignorer quand il affiche un dossier.
+
+Le correctif s’applique aux nouveaux téléchargements. Mettre à jour Dolphin Design ne modifie aucun fichier déjà téléchargé. Si la navigation ralentit dans un seul dossier, vérifiez s’il contient un ancien lanceur. Une fois l’installation terminée, vous pouvez supprimer ce fichier ou le conserver dans une archive ZIP.
+
+## Navigation
+
+Le nom du dossier courant reste visible quand la fenêtre change de taille. Le menu **…** donne accès aux parents masqués. Si vous enchaînez les changements de dossier, Dolphin Design laisse la dernière vue s’afficher directement au lieu de recommencer l’animation à chaque clic.
+
+<p align="center">
+  <a href="wide-fr.png"><img src="wide-fr.png" width="61%" alt="Chemin complet du dossier Affiches dans une fenêtre large"></a>
+  <a href="compact-fr.png"><img src="compact-fr.png" width="34%" alt="Dossier Affiches en fenêtre étroite avec menu des dossiers parents"></a>
+</p>
+
+## Après une mise à jour de KDE
+
+Ouvrez **Dolphin Design → Maintenance → Compatibilité**. Le gestionnaire indique les versions de Dolphin et de Qt, le style détecté et les fonctions qui restent gérées par Dolphin. Les quatre thèmes gardent leurs commandes accessibles quand vous réduisez la fenêtre, y compris avec Union.
+
+![Maintenance affiche les versions de Dolphin et Qt et le style Union](maintenance-fr.png)
+
+- **Changement de bibliothèque ou de style**. Le lanceur vérifie les composants qui ont changé et teste le chargement dans un profil temporaire. Si une fonction facultative manque, les autres restent disponibles.
+- **Série incompatible**. Le lanceur ouvre Dolphin en mode natif avec les destinations demandées. Lorsqu’un kit source intact et les outils de développement sont disponibles, le gestionnaire tente une recompilation locale hors ligne. Il attend la fermeture de Dolphin avant de remplacer les fichiers. Il ne ferme aucune fenêtre et n’installe aucun paquet système. Après un échec, il conserve la version précédente et attend au moins une heure avant une nouvelle tentative automatique pour la même configuration.
+- **Deux plantages précoces**. Après deux arrêts anormaux détectés pendant les 30 premières secondes, à moins de cinq minutes d’intervalle, les prochains lancements utilisent le mode natif. Ouvrez **Maintenance → Réparer** pour contrôler et réactiver le design. Une opération sur vos fichiers n’est jamais relancée automatiquement.
+
+La réparation utilise les sources de la version déjà installée. Votre choix de mise à jour reste indépendant. Si la compilation locale est indisponible, utilisez un kit compatible avec votre distribution. [Prérequis de compilation](../guide.fr.md#compilation)
+
+### Si le rendu des fichiers reste natif
+
+Certains paquets de Dolphin gèrent le dessin des fichiers en interne. Sur les versions d’Ubuntu et de KDE neon testées, le gestionnaire affiche **Partielle**. Dolphin conserve son format de taille, son survol et sa sélection dans la liste. Le réglage du format est grisé. Les commandes de zoom, la barre de sélection et les quatre thèmes restent disponibles.
+
+Pour vérifier une autre distribution, utilisez `bash tools/test-compatibility.sh` dans une session de test non privilégiée avec Dolphin natif, les dépendances de compilation, les modules SVG de Qt et les extensions KIO. Le test vérifie les quatre thèmes à 1 500, 580, 640 et 760 px. Si le module Qt Widgets d’Union est présent, une seconde vérification l’utilise explicitement. Les tests complets de `build.sh` vérifient aussi le rendu des fichiers avec `readelf` fourni par binutils.
+
+## Garder les transferts à portée de main
+
+En bas à droite, **Aucun transfert** reste visible dans la barre d’état. Cliquez sur l’indicateur pour ouvrir ou refermer le volet, même au repos. Les copies, déplacements et extractions ne l’ouvrent jamais automatiquement. L’épingle garde l’indicateur visible quand il n’y a plus d’activité.
+
+Dans **Design → Barre d’outils**, ajustez la **Transparence du volet des transferts** de 0 à 12 %. Le fond est transparent à 5 % par défaut. Choisissez 0 % pour le rendre opaque. Le texte et les commandes restent opaques.
+
+Le volet suit les extractions signalées à Dolphin, notamment **Extraire ici** du module Ark. Si le module ne donne pas de pourcentage, une animation indique que l’extraction continue. Les opérations lancées dans d’autres applications restent en dehors de Dolphin.
+
+![Panneau des transferts pendant plusieurs copies](transfers-fr.png)
+
+## Personnaliser Dolphin
+
+La version 2.12.1 propose **Onyx** par défaut à la première installation. Les mises à jour conservent votre thème. Pour changer de thème, ouvrez **Design → Apparence**.
+
+Dans le gestionnaire, ouvrez **Personnaliser** avec **Alt+5**. Les réglages proposés tiennent compte de la configuration existante. Si Dolphin est ouvert, terminez vos transferts et fermez ses fenêtres. Le gestionnaire reprend ses contrôles automatiquement. Validez pour installer ou appliquer vos changements.
+
+![Personnalisation du thème, des icônes et du démarrage](customize-fr.png)
+
+- **Simple** regroupe les quatre thèmes, les trois styles d’icônes, le dossier de démarrage, l’indicateur de transferts et les animations.
+- **Avancé → Fichiers** permet de déplacer ou masquer l’indicateur, de régler la transparence du volet, d’afficher le débit et de replier le panneau en fin de copie. Les erreurs restent visibles.
+- **Interface**, **Navigation**, **Barres** et **Effets** donnent accès à la densité, à la couleur d’accentuation, aux actions de la barre d’outils et aux animations individuelles.
+
+Le réglage des mises à jour reste indépendant. Si vous avez choisi le mode manuel, il reste actif.
+
+## Menus et archives
+
+La palette de couleurs de KDE ne se répète plus dans **Afficher plus d’options**. La personnalisation reste disponible depuis **Affichage → Couleur du dossier** quand elle est activée.
+
+Pour **Extraire ici** sur une archive `.7z`, Dolphin Design limite la mémoire virtuelle du processus 7-Zip lancé par le module Ark et demande un seul fil de décompression par défaut. Les archives exigeant un très grand dictionnaire peuvent dépasser ce budget et échouer. Si une extraction est interrompue, vérifiez les fichiers déjà créés et réessayez dans un dossier vide pour éviter les conflits. Ouvrir Ark séparément ne bénéficie pas de cette limite.

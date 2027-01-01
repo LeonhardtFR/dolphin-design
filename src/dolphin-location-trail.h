@@ -66,13 +66,15 @@ public:
         setAttribute(Qt::WA_StyledBackground);
         row->setContentsMargins(9, 1, 9, 1);
         row->setSpacing(1);
+        // The navigator owns our width, even while the old labels are wider.
+        row->setSizeConstraint(QLayout::SetNoConstraint);
+        navigator->installEventFilter(this);
         row->setAlignment(Qt::AlignLeading);
         hide();
     }
 
     void sync(const QUrl &url, bool enabled, bool searching)
     {
-        auto *navigator = parentWidget();
         enabled = enabled && url.isLocalFile() && !url.toLocalFile().isEmpty();
         if (!enabled) {
             if (!isHidden()) {
@@ -81,15 +83,21 @@ public:
             }
             return;
         }
-        const auto previous = geometry().size();
-        if (geometry() != navigator->rect())
-            setGeometry(navigator->rect());
-        if (path != url || previous != size() || compactSearch != searching || measuredFont != window()->font()) {
+        const bool changed = path != url || compactSearch != searching || measuredFont != window()->font();
+        if (changed) {
             path = url;
             compactSearch = searching;
             measuredFont = window()->font();
-            rebuild();
+            parts = crumbs();
+            parentWidths.clear();
+            const QFontMetrics metrics(measuredFont);
+            for (int i = 0; i + 1 < parts.size(); ++i)
+                parentWidths.append(metrics.horizontalAdvance(parts.at(i).title) + textPadding + 1);
+            currentFont = measuredFont;
+            currentFont.setWeight(QFont::DemiBold);
+            currentWidth = QFontMetrics(currentFont).horizontalAdvance(parts.constLast().title) + textPadding + 1;
         }
+        fitNavigator(changed);
         setNativeFocus(false);
         if (isHidden())
             show();
@@ -121,6 +129,13 @@ protected:
 
     bool eventFilter(QObject *object, QEvent *event) override
     {
+        // Fit before Qt paints KUrlNavigator. The full window layout runs
+        // later and must never expose the native path for a frame.
+        if (object == parentWidget()) {
+            if (event->type() == QEvent::Resize && !isHidden())
+                fitNavigator(false);
+            return false;
+        }
         auto *button = qobject_cast<QToolButton *>(object);
         if (!button)
             return false;
@@ -205,7 +220,14 @@ private:
     std::function<void()> editPath;
     Drop dropOnPath;
     QUrl path;
-    QFont measuredFont;
+    QFont measuredFont, currentFont;
+    QList<Crumb> parts;
+    QList<int> parentWidths;
+    QList<QToolButton *> parentButtons;
+    int currentWidth = 0;
+    int shownFirst = -1;
+    bool shownMenu = false;
+    QToolButton *currentButton = nullptr;
     bool compactSearch = false;
 
     void setNativeFocus(bool restore)
@@ -238,7 +260,9 @@ private:
 
     void addSeparator()
     {
-        row->addWidget(new Separator(this), 0, Qt::AlignVCenter);
+        auto *separator = new Separator(this);
+        row->addWidget(separator, 0, Qt::AlignVCenter);
+        separator->show();
     }
 
     int buttonHeight() const
@@ -246,48 +270,59 @@ private:
         return qBound(1, qMax(26, fontMetrics().height() + 6), qMax(1, contentsRect().height() - 2));
     }
 
-    void addCrumb(const Crumb &crumb, bool current, const QFont &textFont, int available)
+    void fitCrumb(QToolButton *button, const Crumb &crumb, bool current, const QFont &textFont, int available)
+    {
+        const auto height = buttonHeight();
+        const bool same = button->property("dolphinCrumbUrl").toUrl() == crumb.url;
+        auto buttonFont = button->font();
+        if (textFont.pixelSize() > 0)
+            buttonFont.setPixelSize(textFont.pixelSize());
+        else
+            buttonFont.setPointSizeF(textFont.pointSizeF());
+        buttonFont.setWeight(textFont.weight());
+        if (same && buttonFont == button->font() && button->size() == QSize(available, height)
+                && button->acceptDrops() == !compactSearch)
+            return;
+        if (!same)
+            button->setProperty("dolphinCrumbUrl", crumb.url);
+        button->setFont(buttonFont);
+        const QFontMetrics metrics(textFont);
+        const int room = qMax(0, available - textPadding);
+        auto title = metrics.elidedText(crumb.title, current ? Qt::ElideMiddle : Qt::ElideRight, room);
+        const bool shortened = !current && title != crumb.title;
+        button->setProperty("dolphinShortParent", shortened);
+        button->setText(title.replace(QLatin1Char('&'), QStringLiteral("&&")));
+        const auto tip = shortened ? crumb.title : crumb.url.toDisplayString(QUrl::PreferLocalFile);
+        button->setToolTip(Qt::mightBeRichText(tip) ? QStringLiteral("<qt>%1</qt>").arg(tip.toHtmlEscaped()) : tip);
+        button->setAccessibleName(crumb.title);
+        button->setFixedSize(available, height);
+        button->setAcceptDrops(!compactSearch);
+        if (current)
+            button->setEnabled(!compactSearch);
+    }
+
+    QToolButton *makeCrumb(bool current)
     {
         auto *button = new QToolButton(this);
         button->setObjectName(QString::fromLatin1(current ? "DolphinPathCurrent" : "DolphinPathParent"));
-        button->setProperty("dolphinCrumbUrl", crumb.url);
-        auto buttonFont = button->font();
-        buttonFont.setPointSizeF(textFont.pointSizeF());
-        buttonFont.setWeight(textFont.weight());
-        button->setFont(buttonFont);
-        const QFontMetrics metrics(textFont);
-        auto title = crumb.title;
-        if (metrics.horizontalAdvance(title) > available - textPadding) {
-            title = metrics.elidedText(title, current ? Qt::ElideMiddle : Qt::ElideRight,
-                                       qMax(0, available - textPadding));
-            if (!current)
-                button->setProperty("dolphinShortParent", true);
-        }
-        button->setText(title.replace(QLatin1Char('&'), QStringLiteral("&&")));
-        const auto tip = crumb.url == dolphinComputerUrl() || button->property("dolphinShortParent").toBool()
-            ? crumb.title : crumb.url.toDisplayString(QUrl::PreferLocalFile);
-        button->setToolTip(Qt::mightBeRichText(tip) ? QStringLiteral("<qt>%1</qt>").arg(tip.toHtmlEscaped()) : tip);
-        button->setAccessibleName(crumb.title);
         button->setAutoRaise(true);
-        button->setFixedSize(available, buttonHeight());
         button->setFocusPolicy(Qt::StrongFocus);
-        button->setAcceptDrops(!compactSearch);
         button->installEventFilter(this);
         if (current) {
-            button->setEnabled(!compactSearch);
             connect(button, &QToolButton::clicked, this, [this] { editPath(); });
         } else {
-            connect(button, &QToolButton::clicked, this, [this, crumb] {
+            connect(button, &QToolButton::clicked, this, [this, button] {
+                const auto url = button->property("dolphinCrumbUrl").toUrl();
                 if (QApplication::keyboardModifiers().testFlag(Qt::ControlModifier))
-                    QMetaObject::invokeMethod(parentWidget(), "tabRequested", Qt::DirectConnection, Q_ARG(QUrl, crumb.url));
+                    QMetaObject::invokeMethod(parentWidget(), "tabRequested", Qt::DirectConnection, Q_ARG(QUrl, url));
                 else
-                    navigate(crumb.url);
+                    navigate(url);
             });
         }
-        row->addWidget(button);
+        return button;
     }
 
-    void addOverflow(const QList<Crumb> &parts, int hidden)
+    void addOverflow(int hidden)
     {
         auto *button = new QToolButton(this);
         button->setObjectName(QStringLiteral("DolphinPathParents"));
@@ -313,6 +348,7 @@ private:
         button->setMenu(menu);
         button->setPopupMode(QToolButton::InstantPopup);
         row->addWidget(button);
+        button->show();
         addSeparator();
     }
 
@@ -352,38 +388,52 @@ private:
         computerPath->raise();
     }
 
-    void rebuild()
+    void clearParents()
     {
+        parentButtons.clear();
+        if (currentButton)
+            row->removeWidget(currentButton);
         while (auto *item = row->takeAt(0)) {
-            delete item->widget();
+            auto *widget = item->widget();
+            widget->hide();
+            widget->deleteLater();
             delete item;
         }
+    }
+
+    void fitNavigator(bool changed)
+    {
+        const auto bounds = parentWidget()->rect();
+        if (!changed && geometry() == bounds)
+            return;
+        if (geometry() != bounds)
+            setGeometry(bounds);
         if (path == dolphinComputerUrl()) {
+            if (changed) {
+                clearParents();
+                if (currentButton) currentButton->hide();
+                shownFirst = -1;
+            }
             showComputerPath();
             return;
         }
         if (computerPath)
             computerPath->hide();
-        const auto parts = crumbs();
-        auto currentFont = measuredFont;
-        currentFont.setWeight(QFont::DemiBold);
         const auto margins = row->contentsMargins();
         int remaining = qMax(0, contentsRect().width() - margins.left() - margins.right());
-        // Keep one pixel of slack for rounding fractional glyph advances.
-        const int currentWidth = QFontMetrics(currentFont).horizontalAdvance(parts.constLast().title) + textPadding + 1;
         const int join = separatorWidth + 2 * row->spacing();
         const int overflowWidth = menuWidth + join;
+        int first = parentWidths.size();
+        bool menu = false;
+        auto widths = parentWidths;
         if (!compactSearch && parts.size() > 1 && remaining >= overflowWidth + textPadding + fontMetrics().height()) {
             // Fit the whole path first. If it overflows, keep the longest suffix
             // that leaves room for both the menu and the full current folder.
             const QFontMetrics metrics(measuredFont);
-            QList<int> widths;
             int total = currentWidth;
-            for (int i = 0; i < parts.size() - 1; ++i) {
-                widths.append(metrics.horizontalAdvance(parts.at(i).title) + textPadding + 1);
-                total += widths.last() + join;
-            }
-            int first = 0;
+            for (int width : std::as_const(widths))
+                total += width + join;
+            first = 0;
             if (total > remaining) {
                 remaining -= overflowWidth;
                 while (first < widths.size() && total > remaining)
@@ -401,15 +451,38 @@ private:
                         }
                     }
                 }
-                if (first > 0)
-                    addOverflow(parts, first);
-            }
-            for (int i = first; i < widths.size(); ++i) {
-                addCrumb(parts.at(i), false, measuredFont, widths.at(i));
-                remaining -= widths.at(i) + join;
-                addSeparator();
+                menu = first > 0;
             }
         }
-        addCrumb(parts.constLast(), true, currentFont, qMin(remaining, currentWidth));
+        // Keep the current button (including keyboard focus) across changes
+        // in overflow. Ordinary resizes only adjust the elided labels.
+        const bool rebuild = first != shownFirst || menu != shownMenu ||
+                             parentButtons.size() != widths.size() - first || (menu && changed);
+        if (rebuild) {
+            clearParents();
+            if (menu)
+                addOverflow(first);
+            shownFirst = first;
+            shownMenu = menu;
+        }
+        for (int i = first; i < widths.size(); ++i) {
+            auto *button = rebuild ? makeCrumb(false) : parentButtons.at(i - first);
+            fitCrumb(button, parts.at(i), false, measuredFont, widths.at(i));
+            if (rebuild) {
+                parentButtons.append(button);
+                row->addWidget(button);
+                button->show();
+                addSeparator();
+            }
+            remaining -= widths.at(i) + join;
+        }
+        if (!currentButton)
+            currentButton = makeCrumb(true);
+        fitCrumb(currentButton, parts.constLast(), true, currentFont, qMin(remaining, currentWidth));
+        if (rebuild) {
+            row->addWidget(currentButton);
+            currentButton->show();
+        }
+        row->activate();
     }
 };

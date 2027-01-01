@@ -28,7 +28,14 @@ def digest(file):
     return hashlib.sha256(file.read_bytes()).hexdigest()
 
 
-def entries():
+def include_in_kit(name, version):
+    # The manager only uses the current gallery. Historical screenshots
+    # should stay in the repository, not in every download and backup.
+    return (not name.startswith("docs/") or name in ("docs/guide.md", "docs/guide.fr.md") or
+            re.fullmatch(r"docs/" + re.escape(version) + r"/(onyx|graphite|slate|porcelain)-(en|fr)\.png", name) is not None)
+
+
+def entries(version):
     if git("status", "--porcelain"):
         raise SystemExit("Commit changes and check for untracked files first.")
     manifest = json.loads((ROOT / GENERATED[0]).read_text())
@@ -37,8 +44,7 @@ def entries():
             raise SystemExit("Rebuild the compatibility manifest.")
     tracked = git("ls-files", "-z").rstrip("\0").split("\0")
     for name in sorted(set(tracked).union(GENERATED)):
-        # Only the galleries used by this release are distributed.
-        if name.startswith("docs/2.5/"):
+        if not include_in_kit(name, version):
             continue
         path = ROOT / name
         if not path.resolve().is_relative_to(ROOT) or not path.is_file() or path.suffix in (".key", ".pem"):
@@ -54,7 +60,7 @@ def entries():
 def archive(target, prefix, *, sources=False):
     with target.open("xb") as file, gzip.GzipFile(filename="", mode="wb", fileobj=file, mtime=0) as gz, \
             tarfile.open(fileobj=gz, mode="w|") as tar:
-        for path, name in entries():
+        for path, name in entries(prefix.removeprefix("dolphin-design-")):
             if sources and name in GENERATED:
                 continue
             entry = tar.gettarinfo(path, arcname=prefix + "/" + name)
@@ -94,10 +100,14 @@ def desktop_installer(app):
         "Comment=Check compatibility and open the installer\n"
         "Comment[fr]=Vérifier la compatibilité et ouvrir l’installateur\n"
         "Icon=preferences-desktop-theme\nTerminal=false\nCategories=Settings;DesktopSettings;\n"
-        'Exec=python3 -I -c "' + code + '" %k\n'
-        "X-DolphinDesign-Bundle=" + base64.b64encode(app.read_bytes()).decode("ascii") + "\n",
+        'Exec=python3 -I -c "' + code + '" %k\n',
         encoding="utf-8",
     )
+    # KConfig reads .desktop files while browsing. Avoid a multi-megabyte
+    # config value and keep each ignored comment short, including its prefix.
+    with app.open("rb") as src, desktop.open("ab") as out:
+        while block := src.read(3 * 1000):
+            out.write(b"# DD-Bundle:" + base64.b64encode(block) + b"\n")
     return desktop
 
 
