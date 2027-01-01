@@ -19,10 +19,11 @@ void testDrivePanel(QMainWindow *window, QTabWidget *pages)
         return !qEnvironmentVariableIsSet("DOLPHIN_QA_REDUCED") &&
                panel->style()->styleHint(QStyle::SH_Widget_Animation_Duration, nullptr, panel) > 0;
     };
-    KFilePlacesModel *places = nullptr;
+    KFilePlacesView *native = nullptr;
     for (auto *view : window->findChildren<KFilePlacesView *>())
         if (view->inherits("PlacesPanel"))
-            places = qobject_cast<KFilePlacesModel *>(view->model());
+            native = view;
+    auto *places = native ? qobject_cast<KFilePlacesModel *>(native->model()) : nullptr;
     require(places && qEnvironmentVariable("XDG_DATA_HOME") == QDir::homePath() + "/.local/share", "isolated Places");
     const auto card = [&](QString name) -> QPushButton * {
         for (auto *b : page->findChildren<QPushButton *>("DolphinComputerCard"))
@@ -44,6 +45,8 @@ void testDrivePanel(QMainWindow *window, QTabWidget *pages)
     };
     pages->setCurrentIndex(0);
     window->resize(1370, 795);
+    const QUrl phone("kdeconnect://qa-phone");
+    places->addPlace("Demo phone", phone, "smartphone");
     for (const auto &name : {QStringLiteral("Studio"), QStringLiteral("Archives"), QStringLiteral("Photos")})
         places->addPlace(name, QUrl("webdav://127.0.0.1/" + name), "folder-remote");
     until([&] { return page->isVisible() && card("Studio") && row("Studio"); }, "places, tree and cards synchronized");
@@ -60,6 +63,14 @@ void testDrivePanel(QMainWindow *window, QTabWidget *pages)
         auto *section = part<QToolButton>(part<QWidget>(window,"DolphinComputerHeader"),"DolphinSectionToggle");
         if (section->isChecked()) section->click();
         until([&] { return tree->isVisible() && row("Studio"); }, "expanded tree synchronized");
+        const auto home = QUrl::fromLocalFile(QDir::homePath());
+        auto *system = tree->topLevelItem(0);
+        const auto expanded = system->isExpanded();
+        middleTab(pages, tree->viewport(), tree->visualItemRect(system).center(), home);
+        require(tree->topLevelItem(0)->isExpanded() == expanded, "middle click preserves the drive branch");
+        auto *volume = card("System drive");
+        require(volume, "system card available");
+        middleTab(pages, volume, volume->rect().center(), home);
         checkToolbarMenu(window);
         require(unified->isVisible() != classic->isVisible(), "one visible manager button");
         auto *toggle = unified->isVisible() ? unified : classic;
@@ -219,6 +230,26 @@ void testDrivePanel(QMainWindow *window, QTabWidget *pages)
     until([&] { return !card("Studio") && undo->isVisible(); }, "hide via context menu");
     undo->click();
     until([&] { return card("Studio") && !undo->isVisible(); }, "undo context menu");
+    // Observe the actual Places request without launching a KIO worker or
+    // contacting a device. This profile has a private, unreachable session bus.
+    until([&] { return card("Demo phone") && row("Demo phone"); }, "simulated phone available");
+    QObject::disconnect(native, &KFilePlacesView::tabRequested, nullptr, nullptr);
+    QList<QUrl> requests;
+    QObject observer;
+    QObject::connect(native, &KFilePlacesView::tabRequested, &observer, [&](const QUrl &url) { requests.append(url); });
+    auto *device = card("Demo phone");
+    middleGesture(device, device->rect().center());
+    require(requests == QList<QUrl>{phone}, "phone card requests one background tab");
+    auto *disclosure = part<QToolButton>(part<QWidget>(window, "DolphinComputerHeader"), "DolphinSectionToggle");
+    if (disclosure->isChecked())
+        disclosure->click();
+    until([&] {
+        const auto rows = tree->findItems("Demo phone", Qt::MatchExactly);
+        return tree->isVisible() && !rows.isEmpty() && tree->viewport()->rect().contains(tree->visualItemRect(rows.first()).center());
+    }, "phone row visible");
+    auto *item = tree->findItems("Demo phone", Qt::MatchExactly).first();
+    middleGesture(tree->viewport(), tree->visualItemRect(item).center());
+    require(requests == QList<QUrl>{phone, phone} && page->isVisible(), "phone row requests one background tab");
     QPushButton *system = nullptr;
     for (auto *c : page->findChildren<QPushButton *>("DolphinComputerCard"))
         if (c->isVisible() && c->property("driveKind") == "system")

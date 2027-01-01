@@ -116,6 +116,8 @@ private:
 class DolphinSidebar : public QObject
 {
 public:
+    static constexpr int railWidth = 48;
+
     DolphinSidebar(QDockWidget *dock, KFilePlacesView *native,
                    DolphinDriveAction open, DolphinDriveAction newTab, std::function<QStringList()> favorites)
         : QObject(dock), original(native), scroll(new QScrollArea(dock)), contents(new QWidget),
@@ -226,7 +228,7 @@ public:
         railTools->installEventFilter(this);
         // A single shared minimum keeps Qt's native dock separator
         // reachable in both layouts, including while switching views.
-        navigation->setMinimumWidth(48);
+        navigation->setMinimumWidth(railWidth);
         QSettings prefs(settingsPath(), QSettings::IniFormat);
         const auto preference = prefs.value(QStringLiteral("Sidebar/expanded"));
         if (preference.isValid())
@@ -264,25 +266,22 @@ public:
         return qMin(width, 300);
     }
 
-    bool useRail(int width, int preferred, int draggedWidth, bool released)
+    bool useRail(int width, int preferred, std::optional<bool> manual = std::nullopt)
     {
         const int room = width - preferred;
         if (!automaticRail || room < 410 || room >= 480)
             automaticRail = room < 445;
         bool compact = !expandedOverride.value_or(!*automaticRail);
-        if (draggedWidth > 0) {
-            // Separate thresholds avoid flicker when reversing the drag.
-            const int limit = qBound(108, preferred * 2 / 3, 150);
-            compact = draggedWidth <= limit + (railVisible ? 16 : 0);
-            if (released) {
-                QSettings prefs(settingsPath(), QSettings::IniFormat);
-                if (compact == *automaticRail) {
-                    expandedOverride.reset();
-                    prefs.remove(QStringLiteral("Sidebar/expanded"));
-                } else {
-                    expandedOverride = !compact;
-                    prefs.setValue(QStringLiteral("Sidebar/expanded"), !compact);
-                }
+        // A live drag can deliver many moves. Persist only mode changes.
+        if (manual && *manual != compact) {
+            compact = *manual;
+            QSettings prefs(settingsPath(), QSettings::IniFormat);
+            if (compact == *automaticRail) {
+                expandedOverride.reset();
+                prefs.remove(QStringLiteral("Sidebar/expanded"));
+            } else {
+                expandedOverride = !compact;
+                prefs.setValue(QStringLiteral("Sidebar/expanded"), !compact);
             }
         }
         if (compact != railVisible) {
@@ -927,6 +926,11 @@ private:
             syncComputerHeader();
         });
         enableSectionDrag(computerPlace, computerId());
+        if (newTab) {
+            const auto openComputerTab = [newTab] { newTab(dolphinComputerUrl()); };
+            new DolphinMiddleClick(computerPlace, openComputerTab);
+            new DolphinMiddleClick(computerRail, openComputerTab);
+        }
         QWidget::setTabOrder(computerPlace, section->toggle);
         driveFold = new DolphinFold(section->frame);
         auto *clip = new QVBoxLayout(driveFold);

@@ -21,7 +21,7 @@ from resources.library import t
 
 app = sys.modules[__name__]
 
-VERSION = "2.12.1"
+VERSION = "2.12.3"
 # Public theme keys are separate from the persistent KDE scheme and backup keys.
 THEMES = {"onyx": "DolphinExplorer11", "graphite": "DolphinGraphiteV3",
           "slate": "DolphinArdoise", "porcelain": "DolphinPorcelaine"}

@@ -765,28 +765,12 @@ protected:
             static_cast<QWidget *>(watched)->hide();
             return true;
         }
-        if (watched == window && sidebar && placesDock && event->type() == QEvent::MouseButtonPress) {
-            const auto *mouse = static_cast<QMouseEvent *>(event);
-            const auto area = window->dockWidgetArea(placesDock);
-            const auto dock = placesDock->geometry();
-            const auto point = mouse->position().toPoint();
-            const int edge = area == Qt::LeftDockWidgetArea ? dock.right() + 1 : dock.left() - 1;
-            const int reach = window->style()->pixelMetric(QStyle::PM_DockWidgetSeparatorExtent, nullptr, window) + 2;
-            if (mouse->button() == Qt::LeftButton && placesDock->isVisible() && !placesDock->isFloating() &&
-                (area == Qt::LeftDockWidgetArea || area == Qt::RightDockWidgetArea) &&
-                point.y() >= dock.top() && point.y() <= dock.bottom() && qAbs(point.x() - edge) <= reach) {
-                sidebarMotion.stop();
-                sidebarResizeStart = placesDock->width();
-                sidebarReleased = false;
-            }
-        }
-        if (watched == window && sidebarResizeStart >= 0 &&
-            ((event->type() == QEvent::MouseButtonRelease && static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton)
-             || (event->type() == QEvent::MouseMove && !(static_cast<QMouseEvent *>(event)->buttons() & Qt::LeftButton))
-             || event->type() == QEvent::WindowDeactivate || event->type() == QEvent::UngrabMouse)) {
-            sidebarReleased = true;
-            refresh.start();
-        }
+        if (watched == placesDock && (event->type() == QEvent::Resize || event->type() == QEvent::Move ||
+                                      event->type() == QEvent::Show || event->type() == QEvent::Hide))
+            syncSidebarDivider();
+        if (sidebarDivider && (watched == sidebarInput || watched == sidebarDivider || watched == window) &&
+            sidebarEvent(watched, event))
+            return true;
         if (watched == places && !sidebar && event->type() == QEvent::Show)
             refresh.start();
         if (watched == window && (event->type() == QEvent::PaletteChange ||
@@ -1052,8 +1036,15 @@ private:
     std::optional<bool> compactSidebar;
     QPointer<DolphinPageFade> pageFade;
     QVariantAnimation sidebarMotion;
-    int sidebarResizeStart = -1;
-    bool sidebarReleased = false;
+    QPointer<QWidget> sidebarDivider;
+    struct SidebarDrag {
+        int x;
+        int width;
+        int preferred;
+        bool fromRail;
+    };
+    std::optional<SidebarDrag> sidebarDrag;
+    QPointer<QWindow> sidebarInput;
     int wideSidebar = 200;
     bool previewSized = false;
     bool compactPreview = false;
@@ -2715,12 +2706,18 @@ private:
         return secondary && !secondary->isHidden();
     }
 
+    bool prepareLocation(const QUrl &url)
+    {
+        if (url != dolphinComputerUrl() || QDir().mkpath(url.toLocalFile()))
+            return true;
+        QMessageBox::warning(window, label("This PC"), label("Could not open This PC."));
+        return false;
+    }
+
     void openUrl(const QUrl &url)
     {
-        if (url == dolphinComputerUrl() && !QDir().mkpath(url.toLocalFile())) {
-            QMessageBox::warning(window, label("This PC"), label("Could not open This PC."));
+        if (!prepareLocation(url))
             return;
-        }
         // The dashboard replaces the whole central area. Preserve both open folders.
         if (url == dolphinComputerUrl() && splitVisible() && places) {
             Q_EMIT places->activeTabRequested(url);
@@ -2753,7 +2750,7 @@ private:
 
     void openDriveTab(const QUrl &url)
     {
-        if (places)
+        if (places && prepareLocation(url))
             Q_EMIT places->tabRequested(url);
     }
 
@@ -2768,7 +2765,16 @@ private:
                                      [this](const QUrl &url) { openDriveTab(url); }, favoritePaths);
         sidebar->linkDrives(computerView);
         sidebar->setComputerCount(driveCount);
+        // The native separator can be only one pixel across. Extend its
+        // hit area into the transparent scrollbar margins, without painting.
+        sidebarDivider = new QWidget(window);
+        sidebarDivider->setObjectName(QStringLiteral("DolphinSidebarDivider"));
+        sidebarDivider->setAttribute(Qt::WA_NoSystemBackground);
+        sidebarDivider->setCursor(Qt::SplitHCursor);
+        sidebarDivider->installEventFilter(this);
         placesDock->installEventFilter(this);
+        connect(placesDock, &QDockWidget::topLevelChanged, this, [this] { syncSidebarDivider(); });
+        connect(placesDock, &QDockWidget::dockLocationChanged, this, [this] { syncSidebarDivider(); });
         sidebarMotion.setObjectName(QStringLiteral("DolphinSidebarMotion"));
         sidebarMotion.setEasingCurve(QEasingCurve::OutCubic);
         connect(&sidebarMotion, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
@@ -4707,39 +4713,122 @@ private:
         }
     }
 
-    int updateSidebarWidth()
+    void syncSidebarDivider()
     {
-        if (!sidebar || !placesDock || !placesDock->isVisible() || placesDock->isFloating()) {
-            sidebarResizeStart = -1;
-            sidebarReleased = false;
-            return 0;
+        if (!sidebarDivider)
+            return;
+        const auto area = placesDock ? window->dockWidgetArea(placesDock) : Qt::NoDockWidgetArea;
+        if (!placesDock || !placesDock->isVisible() || placesDock->isFloating() ||
+            (area != Qt::LeftDockWidgetArea && area != Qt::RightDockWidgetArea)) {
+            endSidebarDrag();
+            sidebarMotion.stop();
+            sidebarDivider->hide();
+            return;
         }
-        const int width = placesDock->width();
-        const int preferred = sidebar->preferredWidth();
-        const int startWidth = sidebarResizeStart;
-        const bool manual = startWidth >= 0;
-        const bool released = manual && sidebarReleased;
-        const bool resized = manual && width != startWidth;
-        const bool rail = sidebar->useRail(window->width(), preferred, resized ? width : 0, released);
-        // Qt owns geometry throughout the drag. Only snap after release.
-        if (manual && !released)
-            return width;
-        sidebarResizeStart = -1;
-        sidebarReleased = false;
-        const bool switching = compactSidebar != rail;
-        if (!switching && sidebarMotion.state() == QAbstractAnimation::Running)
-            return sidebarMotion.endValue().toInt();
-        if (!switching && !resized && (rail || width >= preferred))
-            return width;
-        if (rail && compactSidebar && !*compactSidebar)
-            wideSidebar = resized ? qMax(preferred, startWidth) : width;
-        compactSidebar = rail;
-        const int wide = resized ? width : qMin(wideSidebar, window->width() / 3);
-        const int target = rail ? 48 : qMax(preferred, wide);
+        const QRect dock = placesDock->geometry();
+        const int extent = window->style()->pixelMetric(QStyle::PM_DockWidgetSeparatorExtent, nullptr, window);
+        const int center = area == Qt::LeftDockWidgetArea ? dock.right() + 1 + extent / 2 : dock.left() - 1 - extent / 2;
+        const int radius = qMax(3, extent / 2 + 2);
+        const QRect bounds(center - radius, dock.top(), radius * 2 + 1, dock.height());
+        if (sidebarDivider->isHidden() || sidebarDivider->geometry() != bounds) {
+            sidebarDivider->setGeometry(bounds);
+            sidebarDivider->show();
+            sidebarDivider->raise();
+        }
+    }
+
+    void endSidebarDrag()
+    {
+        if (!sidebarDrag)
+            return;
+        sidebarDrag.reset();
+        if (sidebarInput)
+            sidebarInput->removeEventFilter(this);
+        sidebarInput = nullptr;
+        refresh.start();
+    }
+
+    bool sidebarEvent(QObject *receiver, QEvent *event)
+    {
+        if (!sidebar || !placesDock || !sidebarDivider->isVisible())
+            return false;
+        const bool native = receiver == sidebarInput;
+        const auto type = event->type();
+        if (type == QEvent::WindowDeactivate || type == QEvent::Hide) {
+            endSidebarDrag();
+            return false;
+        }
+        if (type != QEvent::MouseButtonPress && type != QEvent::MouseButtonDblClick &&
+            type != QEvent::MouseButtonRelease && type != QEvent::MouseMove)
+            return false;
+        auto *mouse = static_cast<QMouseEvent *>(event);
+        const auto point = native ? mouse->position().toPoint() : window->mapFromGlobal(mouse->globalPosition().toPoint());
+        if (type == QEvent::MouseButtonPress || type == QEvent::MouseButtonDblClick) {
+            if (mouse->button() != Qt::LeftButton)
+                return false;
+            endSidebarDrag();
+            if (native || !sidebarDivider->geometry().contains(point))
+                return false;
+            // Qt can replace or move the native separator during a layout
+            // pass. Follow the rest of this gesture on the owning window.
+            sidebarDrag = SidebarDrag{point.x(), placesDock->width(), sidebar->preferredWidth(),
+                                      compactSidebar.value_or(false)};
+            sidebarInput = window->windowHandle();
+            if (sidebarInput)
+                sidebarInput->installEventFilter(this);
+            event->accept();
+            return true;
+        }
+        if (!sidebarDrag)
+            return false;
+        const bool release = type == QEvent::MouseButtonRelease;
+        if (release && mouse->button() != Qt::LeftButton)
+            return false;
+        // A hover synthesized when the divider moves is not a release.
+        if (!release && !mouse->buttons().testFlag(Qt::LeftButton)) {
+            if (native && !QGuiApplication::mouseButtons().testFlag(Qt::LeftButton))
+                endSidebarDrag();
+            return false;
+        }
+        const auto drag = *sidebarDrag;
+        const int direction = window->dockWidgetArea(placesDock) == Qt::LeftDockWidgetArea ? 1 : -1;
+        const int delta = direction * (point.x() - drag.x);
+        const int width = qBound(DolphinSidebar::railWidth, drag.width + delta, window->width());
+        const bool current = compactSidebar.value_or(false);
+        // Keep both thresholds tied to the initial layout. Crossing one
+        // changes mode immediately, even if the final release never arrives.
+        // Leave a small dead band for reversing direction with the button down.
+        const int threshold = drag.fromRail ? DolphinSidebar::railWidth + 16 : drag.preferred - 16;
+        const bool rail = qAbs(delta) < 3 ? drag.fromRail
+            : current ? width < threshold + (drag.fromRail ? 0 : 8)
+                      : width <= threshold - (drag.fromRail ? 8 : 0);
+        if (rail != current) {
+            if (rail && !drag.fromRail)
+                wideSidebar = qMax(drag.preferred, drag.width);
+            compactSidebar = sidebar->useRail(window->width(), drag.preferred, rail);
+        }
+        const int target = rail ? DolphinSidebar::railWidth
+            : (release || drag.fromRail) ? qMax(drag.preferred, width) : width;
+        sizeSidebar(target, rail || target != width);
+        if (release) {
+            endSidebarDrag();
+            // Let Qt clear the widget's implicit grab on a native release.
+            if (native)
+                return false;
+        }
+        event->accept();
+        return true;
+    }
+
+    void sizeSidebar(int target, bool animate)
+    {
+        if (sidebarMotion.state() == QAbstractAnimation::Running && sidebarMotion.endValue().toInt() == target)
+            return;
         sidebarMotion.stop();
-        if (target == width)
-            return width;
-        if (resized && designFlag("fxPanel") && dolphinMotionEnabled(placesDock)) {
+        const int width = placesDock->width();
+        if (width == target)
+            return;
+        if (animate && designFlag("fxPanel") && dolphinMotionEnabled(placesDock)) {
             sidebarMotion.setStartValue(width);
             sidebarMotion.setEndValue(target);
             sidebarMotion.setDuration(dolphinDuration(175));
@@ -4747,6 +4836,28 @@ private:
         } else {
             window->resizeDocks({placesDock}, {target}, Qt::Horizontal);
         }
+    }
+
+    int updateSidebarWidth()
+    {
+        syncSidebarDivider();
+        if (!sidebar || !placesDock || !placesDock->isVisible() || placesDock->isFloating())
+            return 0;
+        const int width = placesDock->width();
+        if (sidebarDrag)
+            return width;
+        const int preferred = sidebar->preferredWidth();
+        const bool rail = sidebar->useRail(window->width(), preferred);
+        const bool switching = compactSidebar != rail;
+        if (!switching && sidebarMotion.state() == QAbstractAnimation::Running)
+            return sidebarMotion.endValue().toInt();
+        if (!switching && (rail ? width == DolphinSidebar::railWidth : width >= preferred))
+            return width;
+        if (rail && compactSidebar && !*compactSidebar)
+            wideSidebar = width;
+        compactSidebar = rail;
+        const int target = rail ? DolphinSidebar::railWidth : qMax(preferred, qMin(wideSidebar, window->width() / 3));
+        sizeSidebar(target, false);
         return target;
     }
 

@@ -65,6 +65,14 @@ public:
             fit();
         });
         connect(this, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem *item, int) { activate(item, navigate); });
+        if (openTab) {
+            new DolphinMiddleClick(this, [this](QPoint point) {
+                auto *item = itemAt(point);
+                const auto drive = rootDrive(item);
+                if (drive && !drive->offlineVolume() && !drive->disconnected && !folded.contains(item))
+                    activate(item, openTab);
+            });
+        }
         connect(this, &QWidget::customContextMenuRequested, this, [this](const QPoint &point) {
             auto *item = itemAt(point);
             if (!item)

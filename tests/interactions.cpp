@@ -1,5 +1,6 @@
 #include <QListWidget>
 #include <QWidgetAction>
+#include <QWindow>
 #include <typeinfo>
 #include <QPixmapCache>
 // Test-only Qt startup callback. CMake does not install this target.
@@ -758,7 +759,48 @@ void gesture(QWidget *target, QPoint point, bool click)
     }
 }
 
-void testSidebarDivider(QMainWindow *window)
+void middleGesture(QWidget *target, QPoint point)
+{
+    require(target && target->isVisible() && target->rect().contains(point), "middle click on visible target");
+    const auto mouse = [&](QEvent::Type type, QPoint p) {
+        QMouseEvent event(type, p, target->mapToGlobal(p), Qt::MiddleButton,
+                          type == QEvent::MouseButtonPress ? Qt::MiddleButton : Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(target, &event);
+    };
+    mouse(QEvent::MouseButtonPress, point);
+    mouse(QEvent::MouseButtonRelease, QPoint(-3, -3));
+    mouse(QEvent::MouseButtonPress, point);
+    mouse(QEvent::MouseButtonRelease, point);
+}
+
+void middleTab(QTabWidget *pages, QWidget *target, QPoint point, const QUrl &expected)
+{
+    auto *active = pages->currentWidget();
+    QList<QWidget *> before;
+    for (int i = 0; i < pages->count(); ++i)
+        before.append(pages->widget(i));
+    middleGesture(target, point);
+    until([&] { return pages->count() == before.size() + 1; }, "middle release opens one new tab");
+    int added = -1;
+    for (int i = 0; i < pages->count(); ++i)
+        if (!before.contains(pages->widget(i)))
+            added = i;
+    const auto location = reinterpret_cast<QUrl (*)(const void *)>(dlsym(RTLD_DEFAULT, "_ZNK11DolphinView3urlEv"));
+    require(location && added >= 0, "new Dolphin tab");
+    until([&] {
+        for (auto *view : pages->widget(added)->findChildren<QWidget *>())
+            if (view->inherits("DolphinView") && location(view).matches(expected, QUrl::StripTrailingSlash))
+                return true;
+        return false;
+    }, "new tab opens the requested location");
+    require(pages->count() == before.size() + 1 && pages->currentWidget() == active,
+            "cancelled click ignored and middle click preserves foreground tab");
+    Q_EMIT pages->tabCloseRequested(added);
+    until([&] { return pages->count() == before.size() && pages->currentWidget() == active; }, "close new tab");
+    wait(170);
+}
+
+void testSidebarDivider(QMainWindow *window, QTabWidget *pages)
 {
     auto *nav = part<QWidget>(window, "DolphinNavigation");
     auto *dock = qobject_cast<QDockWidget *>(nav->parentWidget());
@@ -788,6 +830,69 @@ void testSidebarDivider(QMainWindow *window)
         wait(265);
     };
     const auto width = dock->width();
+    // Send to the widget under the pointer. A rapid gesture may have no
+    // intermediate move, or the last move may still be near the press.
+    const auto flick = [&](int delta, int offset, int settle = 245) {
+        const auto bounds = dock->geometry();
+        const int half = window->style()->pixelMetric(QStyle::PM_DockWidgetSeparatorExtent, nullptr, window) / 2;
+        const QPoint start(bounds.right() + 1 + half + offset, bounds.center().y());
+        auto *receiver = window->childAt(start);
+        if (!receiver)
+            receiver = window;
+        const auto send = [&](QEvent::Type type, int dx) {
+            const auto pt = start + QPoint(dx, 0);
+            QMouseEvent event(type, receiver->mapFrom(window, pt), window->mapToGlobal(pt),
+                              type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                              type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(receiver, &event);
+        };
+        send(QEvent::MouseButtonPress, 0);
+        if (offset > 0)
+            send(QEvent::MouseMove, delta / 4);
+        send(QEvent::MouseButtonRelease, delta);
+        wait(settle);
+    };
+    flick(0, 0);
+    require(list->isVisible() && dock->width() == width, "simple divider click leaves width alone");
+    // A re-layout can send a hover and change the widget under the pointer
+    // after only a few pixels. Route subsequent moves through the window.
+    auto *handle = window->windowHandle();
+    auto *divider = part<QWidget>(window, "DolphinSidebarDivider");
+    const auto origin = divider->geometry().center();
+    const auto held = [&](int dx) {
+        const auto pt = origin + QPoint(dx, 0);
+        QMouseEvent move(QEvent::MouseMove, pt, window->mapToGlobal(pt), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(handle, &move);
+    };
+    mouse(QEvent::MouseButtonPress, origin);
+    mouse(QEvent::MouseMove, origin - QPoint(5, 0));
+    wait(40);
+    QMouseEvent hover(QEvent::MouseMove, origin, window->mapToGlobal(origin), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(divider, &hover);
+    QEvent ungrab(QEvent::UngrabMouse);
+    QApplication::sendEvent(divider, &ungrab);
+    held(90 - width);
+    wait(250);
+    require(rail->isVisible() && dock->width() <= 56, "continued drag collapses before release after a transient hover");
+    held(125 - width);
+    wait(55);
+    require(rail->isVisible() && dock->width() <= 56, "steady rail while still dragging left of threshold");
+    held(30);
+    wait(240);
+    require(list->isVisible() && qAbs(dock->width() - width - 30) <= 3, "reverse direction without pressing again");
+    mouse(QEvent::MouseButtonRelease, origin + QPoint(30, 0));
+    resize(width);
+    flick(60 - width, -2);
+    require(rail->isVisible() && dock->width() <= 56, "rapid collapse from sidebar side");
+    const auto computer = QUrl::fromLocalFile(QDir::homePath() + "/.local/share/dolphin/locations/Ce PC");
+    middleTab(pages, rail, rail->rect().center(), computer);
+    flick(35, 2);
+    require(list->isVisible() && dock->width() >= 190, "short pull restores labels");
+    flick(158 - dock->width(), 2);
+    require(rail->isVisible() && dock->width() <= 56, "release below readable width collapses");
+    flick(width - dock->width(), 0);
+    auto *title = part<QToolButton>(nav, "DolphinComputerPlace");
+    middleTab(pages, title, title->rect().center(), computer);
     resize(82);
     require(rail->isVisible() && !list->isVisible() && dock->width() <= 56, "drag divider to icon rail");
     require(rail->parentWidget()->height() == nav->height(), "rail takes the full height");
@@ -1349,7 +1454,7 @@ void testMotion(QMainWindow *window, QTabWidget *pages)
             continue;
         }
         if (sidebar) {
-            testSidebarDivider(window);
+            testSidebarDivider(window, pages);
             testSectionMotion(window, animated, QLatin1String(id) == "DolphinExplorer11");
             continue;
         }

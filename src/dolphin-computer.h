@@ -1106,6 +1106,8 @@ private:
                 arrange();
             });
         }
+        if (openTab && !drive.offlineVolume() && !drive.disconnected)
+            new DolphinMiddleClick(button, [this, drive] { openDolphinDrive(drive, this, openTab); });
         connect(button, &QPushButton::clicked, this, [this, drive] {
             if (drive.offlineVolume()) {
                 dolphinVolumeInfo(this, drive, registry);

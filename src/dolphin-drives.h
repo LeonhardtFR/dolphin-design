@@ -250,6 +250,60 @@ QUrl dolphinDrivePreference(const DolphinDrive &drive)
 
 using DolphinDriveAction = std::function<void(const QUrl &)>;
 
+// Handle middle clicks before Qt can change the current row or press a
+// button. Leave selection, section dragging and context menus to Qt.
+class DolphinMiddleClick final : public QObject
+{
+public:
+    DolphinMiddleClick(QAbstractButton *button, std::function<void()> action)
+        : QObject(button), activate([action = std::move(action)](QPoint) { action(); })
+    {
+        button->installEventFilter(this);
+    }
+
+    DolphinMiddleClick(QAbstractItemView *view, std::function<void(QPoint)> action)
+        : QObject(view), view(view), activate(std::move(action))
+    {
+        view->viewport()->installEventFilter(this);
+    }
+
+private:
+    QAbstractItemView *const view = nullptr;
+    std::function<void(QPoint)> activate;
+    std::optional<QPoint> press;
+    QPersistentModelIndex row;
+
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (event->type() == QEvent::Hide || event->type() == QEvent::UngrabMouse ||
+            event->type() == QEvent::WindowDeactivate || event->type() == QEvent::EnabledChange)
+            press.reset();
+        if (event->type() != QEvent::MouseButtonPress && event->type() != QEvent::MouseButtonDblClick &&
+            event->type() != QEvent::MouseButtonRelease && !(press && event->type() == QEvent::MouseMove))
+            return false;
+        auto *mouse = static_cast<QMouseEvent *>(event);
+        const auto point = mouse->position().toPoint();
+        if (press && (point - *press).manhattanLength() >= QApplication::startDragDistance())
+            press.reset();
+        if (mouse->button() != Qt::MiddleButton)
+            return false;
+        auto *target = static_cast<QWidget *>(watched);
+        const bool hit = target->isEnabled() && target->rect().contains(point) && !target->childAt(point);
+        event->accept();
+        if (event->type() != QEvent::MouseButtonRelease) {
+            press = hit ? std::optional<QPoint>(point) : std::nullopt;
+            if (view)
+                row = view->indexAt(point);
+        } else {
+            // A disconnect or refresh can replace a row under the pointer.
+            const auto start = std::exchange(press, std::nullopt);
+            if (hit && start && (!view || (row.isValid() && row == view->indexAt(point))))
+                activate(point);
+        }
+        return true;
+    }
+};
+
 // Keep path resolution and device checks away from the GUI. No model or widget
 // is accessed by a worker. Remote paths are checked by a cancellable KIO job.
 void checkDolphinDriveFolder(const DolphinDrive &drive, const QUrl &folder, QWidget *owner,
