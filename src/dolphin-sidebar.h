@@ -113,6 +113,88 @@ private:
 };
 
 
+// Only discrete mouse-wheel steps need easing. Keep the native scrollbar
+// authoritative for touchpad momentum, keyboard focus and section dragging.
+class DolphinSidebarWheel final : public QVariantAnimation
+{
+public:
+    explicit DolphinSidebarWheel(QScrollArea *area)
+        : QVariantAnimation(area), bar(area->verticalScrollBar())
+    {
+        setObjectName(QStringLiteral("DolphinSidebarWheel"));
+        setEasingCurve(QEasingCurve::OutCubic);
+        area->viewport()->installEventFilter(this);
+        bar->installEventFilter(this);
+        connect(this, &QVariantAnimation::valueChanged, this, [this](const QVariant &position) {
+            bar->setValue(position.toInt());
+        });
+        connect(bar, &QScrollBar::valueChanged, this, [this](int value) {
+            if (state() == Running && value != currentValue().toInt())
+                stop();
+        });
+        connect(bar, &QScrollBar::rangeChanged, this, &QAbstractAnimation::stop);
+        connect(bar, &QScrollBar::sliderPressed, this, &QAbstractAnimation::stop);
+    }
+
+protected:
+    bool eventFilter(QObject *, QEvent *event) override
+    {
+        if (event->type() != QEvent::Wheel) {
+            if (state() == Running && (event->type() == QEvent::MouseButtonPress ||
+                event->type() == QEvent::KeyPress || event->type() == QEvent::Hide ||
+                event->type() == QEvent::DragEnter))
+                stop();
+            return false;
+        }
+        const auto *wheel = static_cast<QWheelEvent *>(event);
+        const auto delta = wheel->angleDelta();
+        // A Wayland wheel step may carry both angle and pixel deltas,
+        // even on devices reported as touchpads. Let native continuous
+        // gestures and sub-notch deltas through with no second inertia.
+        if (wheel->phase() != Qt::NoScrollPhase || wheel->pixelDelta().x() ||
+            wheel->buttons() || wheel->modifiers() || delta.x() || qAbs(qint64(delta.y())) < 120 ||
+            bar->isSliderDown() || bar->minimum() == bar->maximum() ||
+            !designFlag("fxPanel") || designEconomy() || !dolphinMotionEnabled(bar)) {
+            stop();
+            return false;
+        }
+
+        // Add quick notches to the pending destination. On reversal, discard
+        // the untravelled distance immediately so the list never fights back.
+        const int from = bar->value();
+        const int pending = state() == Running ? endValue().toInt() : from;
+        const qint64 angle = (bar->invertedControls() ? -1LL : 1LL) * delta.y();
+        const int base = (angle > 0) == (pending > from) ? pending : from;
+        const qint64 distance = angle * QApplication::wheelScrollLines() * bar->singleStep() / 120;
+        const qint64 page = bar->pageStep();
+        const qint64 move = qBound(-page, distance, page);
+        const int to = int(qBound(qint64(bar->minimum()), base + move, qint64(bar->maximum())));
+        if (!move || to == from) {
+            stop();
+            return false;
+        }
+        if (to != pending) {
+            stop();
+            {
+                QSignalBlocker block(this);
+                setDuration(qMin(165, dolphinDuration(110)));
+                setStartValue(from);
+                setEndValue(to);
+                setCurrentTime(0);
+            }
+            start();
+            // A visible first step even when new events arrive faster than
+            // the next animation frame. Keep the tail short at slow speeds.
+            setCurrentTime(qMin(7, duration()));
+        }
+        event->accept();
+        return true;
+    }
+
+private:
+    QScrollBar *const bar;
+};
+
 class DolphinSidebar : public QObject
 {
 public:
@@ -296,16 +378,35 @@ public:
     void revealOnInteraction(QWidget *header, QToolButton *button)
     {
         auto *effect = new QGraphicsOpacityEffect(button);
-        effect->setOpacity(0);
+        effect->setOpacity(.66);
         button->setGraphicsEffect(effect);
         header->installEventFilter(this);
         auto *fade = new DolphinTransition(button, 115, [effect](qreal alpha) { effect->setOpacity(alpha); });
+        fade->move(.66,false);
         headerControls.insert(header, fade);
         connect(button, &QObject::destroyed, this, [this, header, fade] { headerControls.remove(header, fade); });
         connect(header, &QObject::destroyed, this, [this, header] { headerControls.remove(header); });
         connect(qApp, &QApplication::focusChanged, button, [header, fade](QWidget *, QWidget *focus) {
-            fade->move(header->underMouse() || (focus && header->isAncestorOf(focus)) ? 1.0 : 0.0);
+            fade->move(header->underMouse() || (focus && header->isAncestorOf(focus)) ? 1.0 : .66);
         });
+    }
+
+    void replaceSavedSearches(QWidget *rows)
+    {
+        const QString key = QStringLiteral("design-searches");
+        auto *section = sections.value(key);
+        if (!section) section = createSection(key, label("Searches"));
+        if (section->sectionRows) {
+            section->sectionRows->hide();
+            section->layout->removeWidget(section->sectionRows);
+            section->sectionRows->deleteLater();
+        }
+        section->sectionRows = rows;
+        section->layout->addWidget(rows);
+        section->frame->setVisible(designFlag("search") && rows->layout()->count() > 0);
+        rows->setVisible(!section->collapsed);
+        arrange();
+        schedule();
     }
 
     QWidget *addFavorites()
@@ -424,7 +525,7 @@ protected:
                 const auto focused = QApplication::focusWidget();
                 const bool show = event->type() == QEvent::Enter || (focused && header->isAncestorOf(focused));
                 for (auto *fade : headerControls.values(header))
-                    fade->move(show ? 1.0 : 0.0);
+                    fade->move(show ? 1.0 : .66);
             }
         }
         if (activeTitle && ((event->type() == QEvent::WindowDeactivate && watched == scroll->window())
@@ -461,6 +562,7 @@ protected:
             auto *mouse = static_cast<QMouseEvent *>(event);
             if (mouse->button() != Qt::LeftButton)
                 break;
+            wheel->stop();
             finishTransition();
             pressed = id;
             activeTitle = button;
@@ -643,6 +745,7 @@ private:
 
     KFilePlacesView *const original;
     QScrollArea *const scroll;
+    DolphinSidebarWheel *const wheel = new DolphinSidebarWheel(scroll);
     QWidget *const contents;
     QVBoxLayout *const layout;
     QMap<QString, Section *> sections;
@@ -709,7 +812,7 @@ private:
 
     static QStringList readOrder()
     {
-        const QStringList defaults{computerId(), favoritesId(), placesId(), groupId(1), groupId(2), groupId(3),
+        const QStringList defaults{computerId(), favoritesId(), placesId(), QStringLiteral("design-searches"), groupId(1), groupId(2), groupId(3),
                                    groupId(4), groupId(5), groupId(7), groupId(6)};
         QSettings settings(settingsPath(), QSettings::IniFormat);
         QStringList ordered;
@@ -756,7 +859,7 @@ private:
         frame->setObjectName(QStringLiteral("DolphinSection"));
         frame->hide();
         auto *body = new QVBoxLayout(frame);
-        body->setContentsMargins(0, 0, 0, 8);
+        body->setContentsMargins(0, 0, 0, 4);
         body->setSpacing(0);
         auto *header = new QWidget(frame);
         header->setObjectName(QStringLiteral("DolphinSectionHeader"));
@@ -773,7 +876,7 @@ private:
         title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         title->setToolTip(text);
         heading->addWidget(title, 1);
-        auto *toggle = id == computerId() ? new ComputerToggle(header) : new QToolButton(header);
+        auto *toggle = new ComputerToggle(header);
         toggle->setObjectName(QStringLiteral("DolphinSectionToggle"));
         toggle->setIconSize(QSize(12, 12));
         toggle->setFixedSize(26, 26);
@@ -856,6 +959,7 @@ private:
         view->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
         view->viewport()->setProperty("dolphinSectionViewport", true);
         view->viewport()->installEventFilter(this);
+        view->viewport()->installEventFilter(wheel);
         section->layout->addWidget(view);
         updateSectionPresentation(section);
     }
@@ -937,6 +1041,7 @@ private:
         clip->setContentsMargins(0, 0, 0, 0);
         clip->setSizeConstraint(QLayout::SetNoConstraint);
         driveTree = new DolphinDriveTree(original->model(), std::move(open), std::move(newTab), driveFold);
+        driveTree->viewport()->installEventFilter(wheel);
         clip->addWidget(driveTree, 0, Qt::AlignTop);
         section->sectionRows = driveFold;
         section->layout->addWidget(driveFold);

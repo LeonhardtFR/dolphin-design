@@ -16,10 +16,11 @@ def t(en, fr):
 
 def locations(i):
     return dict(i.TARGETS, design=i.CONFIG / "dolphin-design.json",
-                colors=i.CONFIG / "dolphin-folder-colors.json")
+                colors=i.CONFIG / "dolphin-folder-colors.json", searches=i.CONFIG / "dolphin-searches.json")
 
 
-PREFS = ("design", "colors", "sections", "favorites", "drives")
+LEGACY_PREFS = ("design", "colors", "sections", "favorites", "drives")
+PREFS = (*LEGACY_PREFS, "searches")
 DEFAULTS = dict(retention=3, follow=True, reduced=False, channel="stable", updates="manual", frequency="weekly")
 
 
@@ -170,7 +171,7 @@ def checked(i, key):
     data = i.read_json(path / "manifest.json")
     if (not isinstance(data, dict) or not isinstance(data.get("files"), dict)
             or data.get("version") != index["version"] or data.get("theme") != index["theme"]
-            or set(data["files"]) != set(i.ASSETS) | set(PREFS)
+            or set(data["files"]) not in (set(i.ASSETS) | set(PREFS), set(i.ASSETS) | set(LEGACY_PREFS))
             or any(not data["files"][k] for k in i.ASSETS)
             or any(i.signature(path / k) != sig or (path / k).is_symlink()
                    for k, sig in data["files"].items())):
@@ -203,6 +204,10 @@ def capture(i, reason, label="", pinned=False):
                 raise ValueError(t("Repair the design before creating a backup.",
                                    "Répare le design avant de créer une sauvegarde."))
         version = i.current_version(record)
+        # A pre-2.13 profile without searches cannot own or reset a later
+        # user's saved queries. Keep this snapshot readable by its original kit.
+        if not files["searches"] and i.releases.rank(version)[:2] < (2, 13):
+            del files["searches"]
         theme = palette(i)
         i.write_json(p / "manifest.json", dict(files=files, theme=theme, version=version))
         size = sum(f.stat().st_size for f in p.rglob("*") if not f.is_symlink() and f.is_file())
@@ -216,6 +221,8 @@ def capture(i, reason, label="", pinned=False):
 
 def restore_preferences(i, path, data):
     for k in PREFS:
+        if k not in data["files"]:
+            continue  # Older snapshots predate saved searches.
         dst = locations(i)[k]
         src = path / k
         if dst.is_symlink() or (dst.exists() and not dst.is_file()):

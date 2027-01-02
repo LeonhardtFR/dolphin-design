@@ -10,7 +10,8 @@ constexpr DesignEffect designEffects[] = {
     {"fxHover","File hover",100}, {"fxFolder","Folder navigation",165},
     {"fxMenu","Opening menus",130}, {"fxTabs","Switching tabs",160},
     {"fxSection","Moving sections",165}, {"fxUsb","Connecting and removing drives",220},
-    {"fxTheme","Theme changes",240}, {"fxPanel","Panels and settings",180}
+    {"fxTheme","Theme changes",240}, {"fxPanel","Panels and settings",180},
+    {"fxBasket","Adding to the collection",180}
 };
 struct DesignCommand { const char *id; const char *title; const char *icon; };
 constexpr DesignCommand designCommands[] = {
@@ -45,6 +46,8 @@ static int studioScheme(const QString &id)
 }
 constexpr int defaultTransferTransparency = 5;
 constexpr int maxTransferTransparency = 12;
+const QStringList basketModes{"always","auto","off"};
+const QStringList performanceModes{"auto","fluid","economy"};
 const QStringList transferPositions{QStringLiteral("bottom"), QStringLiteral("top"), QStringLiteral("hidden")};
 const QStringList studioIconStyles{QStringLiteral("fluent"), QStringLiteral("minimal"), QStringLiteral("classic")};
 // Zero keeps Dolphin's own zoom level. Presets store pixels, never slider positions.
@@ -53,12 +56,17 @@ const QList<int> studioIconSizes{0,32,48,64,80,96,112,128};
 static bool validStudioOptions(const QJsonObject &obj)
 {
     for (auto key : {"singleClick","largeText","tabPeek","updateBadge","navigationHistory","trashSummary","transferGraph","transferPinned","transferAutoFold","folderPreviews",
-                     "quickActionColors","selectionBubble","clipboardFeedback","removalFeedback"})
+                     "quickActionColors","selectionBubble","clipboardFeedback","removalFeedback",
+                     "organizer","groupDownloads","richTips","localDiagnostics"})
         if (obj.contains(key) && !obj[key].isBool()) return false;
     for (const auto &fx : designEffects)
         if (obj.contains(fx.key) && !obj[fx.key].isBool()) return false;
     if (obj.contains("transferTransparency") && (obj["transferTransparency"].toInt(-1) < 0 ||
                                                 obj["transferTransparency"].toInt() > maxTransferTransparency)) return false;
+    if (obj.contains("basketShortcut") && !BasketShortcut::valid(obj["basketShortcut"].toString())) return false;
+    if (obj.contains("basketMode") && !basketModes.contains(obj["basketMode"].toString())) return false;
+    if (obj.contains("performanceMode") && !performanceModes.contains(obj["performanceMode"].toString())) return false;
+    if (obj.contains("iconCacheMB") && (obj["iconCacheMB"].toInt(-1)<16 || obj["iconCacheMB"].toInt()>128)) return false;
     if (obj.contains("transferPosition") && !transferPositions.contains(obj["transferPosition"].toString())) return false;
     if (obj.contains("iconStyle") && !studioIconStyles.contains(obj["iconStyle"].toString())) return false;
     if (obj.contains("gridIconSize") && !studioIconSizes.contains(obj["gridIconSize"].toInt(-1))) return false;

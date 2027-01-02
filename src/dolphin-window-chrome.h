@@ -87,9 +87,14 @@ protected:
             p.translate(0, height());
             p.scale(1, -1);
         }
+        // At fractional scale the right and bottom edges can land in the
+        // middle of a device pixel. Extend the straight edges past the clip
+        // so only the curve is antialiased, without a residual square rim.
         QPainterPath cut;
-        cut.lineTo(Radius, 0);
+        cut.moveTo(-1, -1);
+        cut.lineTo(Radius, -1);
         cut.arcTo(QRectF(0, 0, Radius * 2, Radius * 2), 90, 90);
+        cut.lineTo(-1, Radius);
         cut.closeSubpath();
         p.setCompositionMode(QPainter::CompositionMode_Clear);
         p.fillPath(cut, Qt::black);

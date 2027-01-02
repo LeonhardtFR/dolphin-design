@@ -66,6 +66,8 @@ private:
 class DolphinFileDropHint final : public QWidget
 {
 public:
+    QGraphicsWidget *fileList() const { return list; }
+
     DolphinFileDropHint(QWidget *view, QObject *controller, QGraphicsWidget *list, QGraphicsView *graphics,
                         QAbstractScrollArea *area)
         : QWidget(graphics->viewport()), view(view), controller(controller), list(list), graphics(graphics),
@@ -77,6 +79,14 @@ public:
         setFocusPolicy(Qt::NoFocus);
         hide();
         parentWidget()->installEventFilter(this);
+        // Dolphin prepares its QDrag immediately before this signal. The
+        // signal is optional on older builds. Never replace the drag itself.
+        if (controller->metaObject()->indexOfSignal("draggingStarted()") >= 0) {
+            auto *started = new QSignalMapper(this);
+            started->setMapping(controller, controller);
+            connect(started, &QSignalMapper::mappedObject, this, [this] { preparePreview(); });
+            connect(controller, SIGNAL(draggingStarted()), started, SLOT(map()), Qt::DirectConnection);
+        }
         // During native edge scrolling and spring loading, the item under a
         // stationary pointer can change without another DragMove from Qt.
         refresh.setSingleShot(true);
@@ -101,6 +111,23 @@ protected:
     bool eventFilter(QObject *, QEvent *event) override
     {
         switch (event->type()) {
+        case QEvent::ToolTip: {
+            if (!designFlag("richTips") || !graphics || !view || !list || !controller || source) break;
+            auto *help=static_cast<QHelpEvent *>(event);
+            static const auto hit=symbol<QGraphicsWidget *(*)(const void *,const QPointF &)>(
+                "_ZNK19KItemListController16widgetForDropPosERK7QPointF");
+            if (!hit) break;
+            const auto pos=list->mapFromScene(graphics->mapToScene(help->pos()));
+            const auto item=dolphinItemFile(hit(controller,pos));
+            if (item.isNull() || !item.isLocalFile()) break;
+            // Keep the tooltip cheap, even over an archive or a very large launcher.
+            const auto name=graphics->fontMetrics().elidedText(item.name(),Qt::ElideMiddle,400);
+            const auto bytes=item.isDir()?label("Folder"):QLocale().formattedDataSize(item.size(),1,QLocale::DataSizeSIFormat);
+            const auto date=QLocale().toString(item.time(KFileItem::ModificationTime),QLocale::ShortFormat);
+            QToolTip::showText(help->globalPos(),"<b>"+name.toHtmlEscaped()+"</b><br>"+bytes.toHtmlEscaped()+
+                               " · "+date.toHtmlEscaped(),graphics->viewport(),QRect(help->pos()-QPoint(4,4),QSize(9,9)));
+            return true;
+        }
         case QEvent::DragEnter:
         case QEvent::DragMove:
             track(static_cast<QDropEvent *>(event));
@@ -128,7 +155,7 @@ protected:
         const auto panel = dolphinMixColor(colors.window().color(), ink, .08);
         p.setPen(QPen(dolphinMixColor(panel, ink, .48), 1.));
         p.setBrush(panel);
-        p.drawRoundedRect(box, 9., 9.);
+        p.drawRoundedRect(box, 10., 10.);
         p.setPen(QPen(ink, 1.6, Qt::SolidLine, Qt::RoundCap));
         const QPointF center(18., height() / 2.);
         if (blocked) {
@@ -149,6 +176,74 @@ protected:
     }
 
 private:
+    // A native drag crosses tab, pane and window boundaries. Keep only a
+    // guarded pointer to the current file drag, never a copy of its payload.
+    inline static QPointer<QDrag> previewDrag;
+    static constexpr int cursorGap = 32;
+    static constexpr int cardGap = 4;
+    int chipHeight() const { return qMax(36, fontMetrics().height() + 16); }
+
+    void preparePreview()
+    {
+        static const auto selected = symbol<KFileItemList (*)(const void *)>("_ZNK11DolphinView13selectedItemsEv");
+        static const auto selection = symbol<QList<QUrl> (*)(const void *)>("_ZNK11DolphinView22simplifiedSelectedUrlsEv");
+        if (!view || !selected || !selection || view->window() != QApplication::activeWindow())
+            return;
+        // A window can still own a previous QDrag pending deferred deletion.
+        // Match only the newest direct child, and only for this file selection.
+        const auto drags = view->window()->findChildren<QDrag *>(QString(), Qt::FindDirectChildrenOnly);
+        if (drags.isEmpty())
+            return;
+        auto *drag = drags.constLast();
+        if (drag->source() != view->window() || !drag->mimeData() || !drag->mimeData()->hasUrls())
+            return;
+        const auto paths = drag->mimeData()->urls();
+        if (paths.isEmpty() || paths != selection(view))
+            return;
+
+        QString title;
+        QIcon icon;
+        if (paths.size() == 1) {
+            const auto files = selected(view);
+            if (files.isEmpty() || files.first().isNull())
+                return;
+            const auto &file = files.first();
+            title = file.text();
+            if (title.isEmpty())
+                return;
+            icon = designItemIcon(file, file.isDir() ? QStringLiteral("folder") : QStringLiteral("text-x-generic"));
+        } else {
+            title = label("%1 items").arg(QLocale().toString(paths.size()));
+            icon = QIcon::fromTheme(QStringLiteral("edit-copy"));
+        }
+
+        const QFontMetrics metrics(view->font());
+        const int h = chipHeight();
+        const int w = qBound(88, metrics.horizontalAdvance(title) + 56, 254);
+        const qreal scale = view->devicePixelRatioF();
+        QPixmap preview(QSize(w, h) * scale);
+        preview.setDevicePixelRatio(scale);
+        preview.fill(Qt::transparent);
+        const auto colors = palette();
+        const auto base = colors.window().color();
+        const auto ink = colors.windowText().color();
+        QPainter p(&preview);
+        p.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
+        p.setPen(QPen(dolphinMixColor(base, ink, .23), 1.));
+        p.setBrush(dolphinMixColor(base, ink, .055));
+        p.drawRoundedRect(QRectF(1.5, 1.5, w - 3., h - 3.), 10., 10.);
+        icon.paint(&p, QRect(11, (h - 22) / 2, 22, 22));
+        p.setPen(ink);
+        p.setFont(view->font());
+        const QRect text(41, 0, w - 54, h);
+        p.drawText(text, Qt::AlignVCenter | Qt::AlignLeft | Qt::TextSingleLine,
+                   metrics.elidedText(title, Qt::ElideMiddle, text.width()));
+        p.end();
+        drag->setPixmap(preview);
+        drag->setHotSpot(QPoint(-16, -cursorGap));
+        previewDrag = drag;
+    }
+
     // Reuse KDE's spring-loading timer. Never start a competing timer or
     // navigate on behalf of the user when they explicitly disabled expansion.
     void autoOpen(bool enabled)
@@ -179,10 +274,21 @@ private:
         }
     }
 
-    void finish()
+    void clearHint()
     {
         autoOpen(false);
         highlight(nullptr);
+        if (!message.isEmpty()) {
+            hide();
+            fade.move(0., false);
+            setAccessibleName({});
+            message.clear();
+        }
+    }
+
+    void finish()
+    {
+        clearHint();
         QObject::disconnect(loaded);
         QObject::disconnect(sourceGone);
         refresh.stop();
@@ -190,12 +296,7 @@ private:
         urls.clear();
         lastRoot.clear();
         lastItem.clear();
-        if (!message.isEmpty()) {
-            hide();
-            fade.move(0., false);
-            setAccessibleName({});
-            message.clear();
-        }
+        overSource = false;
     }
 
     void track(QDropEvent *event)
@@ -214,6 +315,8 @@ private:
             allowActivation = settings.value(QStringLiteral("AutoExpandFolders"), true).toBool();
             loaded = QObject::connect(view, SIGNAL(directoryLoadingCompleted()), &refresh, SLOT(start()));
         }
+        ownPreview = previewDrag && (previewDrag->mimeData() == mime ||
+            (event->source() && previewDrag->source() == event->source()));
         at = event->position().toPoint();
         mods = event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier);
         actions = event->possibleActions();
@@ -235,7 +338,21 @@ private:
         const bool folder = !item.isNull() && item.isDir();
         const auto root = current(view);
         const auto url = item.isNull() ? QUrl() : item.url();
-        if (lastRoot != root || lastItem != url || message.isEmpty() || lastModifiers != mods || lastActions != actions) {
+        if (lastRoot != root || lastItem != url || (message.isEmpty() && !overSource) ||
+            lastModifiers != mods || lastActions != actions) {
+            lastRoot = root;
+            lastItem = url;
+            lastModifiers = mods;
+            lastActions = actions;
+            // Crossing the source row is how almost every drag starts. Do not
+            // flash an error or start spring loading while still on a source.
+            overSource = !url.isEmpty() && std::any_of(urls.cbegin(), urls.cend(), [&url](const QUrl &from) {
+                return from.matches(url, QUrl::StripTrailingSlash);
+            });
+            if (overSource) {
+                clearHint();
+                return;
+            }
             // The same model decides if a directory is writable or a file
             // handles drops itself. Row -1 is the current folder in Dolphin.
             static const auto model = symbol<const QObject *(*)(const void *)>("_ZNK13KItemListView5modelEv");
@@ -252,11 +369,9 @@ private:
             message = hint.message;
             setAccessibleName(message);
             update();
-            lastRoot = root;
-            lastItem = url;
-            lastModifiers = mods;
-            lastActions = actions;
         }
+        if (overSource)
+            return;
         highlight(direct ? cell : nullptr);
         autoOpen(folder && !blocked);
         positionHint();
@@ -264,18 +379,40 @@ private:
 
     void positionHint()
     {
-        const auto bounds = parentWidget()->rect().adjusted(4, 4, -4, -4);
-        const int h = qMax(34, fontMetrics().height() + 16);
-        if (bounds.width() < 90 || bounds.height() < h) {
+        const auto bounds = parentWidget()->rect().adjusted(6, 6, -6, -6);
+        const int h = chipHeight();
+        const int w = std::min({bounds.width(), 340, fontMetrics().horizontalAdvance(message) + 48});
+        if (w < 86 || h > bounds.height()) {
             hide();
             return;
         }
-        const int w = qMin(qMin(bounds.width(), 380), fontMetrics().horizontalAdvance(message) + 46);
-        const int x = at.x() + 20 + w > bounds.right() ? at.x() - 20 - w : at.x() + 20;
-        // Leave room for Dolphin's own drag pixmap below the pointer.
-        const int y = at.y() - h - 24 >= bounds.top() ? at.y() - h - 24 : at.y() + 62;
-        setGeometry(qBound(bounds.left(), x, bounds.right() - w + 1),
-                    qBound(bounds.top(), y, bounds.bottom() - h + 1), w, h);
+
+        // Align the target with the native file preview on one baseline. If
+        // there is no space on the right, place it on the other side of the
+        // pointer. External drags may have arbitrary hotspots and sizes.
+        const int right = bounds.right() + 1 - w;
+        const int bottom = bounds.bottom() + 1 - h;
+        const int above = at.y() - cursorGap - h;
+        QPoint pos(qBound(bounds.left(), at.x() + 16, right), above);
+        if (ownPreview && previewDrag) {
+            const QPoint start = at - previewDrag->hotSpot();
+            const int width = qCeil(previewDrag->pixmap().deviceIndependentSize().width());
+            const int after = start.x() + width + cardGap;
+            const int before = at.x() - 16 - w;
+            if (start.y() <= bottom && after <= right)
+                pos = QPoint(after, start.y());
+            else if (start.y() <= bottom && before >= bounds.left())
+                pos = QPoint(before, start.y());
+            else if (above < bounds.top())
+                pos.setY(start.y() + h + cardGap);
+        } else if (above < bounds.top()) {
+            pos.setY(at.y() + 64);
+        }
+        if (pos.y() < bounds.top() || pos.y() > bottom) {
+            hide();
+            return;
+        }
+        setGeometry(QRect(pos, QSize(w, h)));
         if (isHidden()) {
             show();
             raise();
@@ -300,6 +437,8 @@ private:
     QString message;
     bool allowActivation = false;
     bool temporaryActivation = false;
+    bool ownPreview = false;
+    bool overSource = false;
     bool direct = false;
     bool blocked = false;
     bool copy = false;

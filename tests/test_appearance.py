@@ -33,6 +33,24 @@ class AppearanceTests(unittest.TestCase):
         self.assertEqual(view["transferTransparency"], 5)
         self.assertFalse(self.file.exists())
 
+    def test_basket_shortcut_in_old_and_new_profiles(self):
+        appearance.apply(installer, self.request(basketMode="auto"))
+        previous = self.saved()
+        self.assertEqual(previous.pop("basketShortcut"), "Shift+Space")
+        previous["quickLook"] = False
+        self.file.write_text(json.dumps(previous))
+        view = appearance.describe(installer)["design"]
+        self.assertEqual(view["basketShortcut"], "Shift+Space")
+        self.assertNotIn("quickLook", view)
+        self.assertEqual(self.saved(), previous)
+        for chord in ("Alt+B", "Ctrl+Shift+K", "Pause", "F14", "Shift+Space"):
+            appearance.apply(installer, self.request(basketShortcut=chord))
+            self.assertEqual(self.saved(), previous | {"basketShortcut": chord})
+        for bad in ("", "B", "Space", "Ctrl+C", "Alt+F4", "Ctrl+Z", "Delete", "F2",
+                    "Ctrl+Shift+B, A", "Ctrl+É", "Ctrl+Shift+B\n", 12, None):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.request(basketShortcut=bad)
+
     def test_transfer_transparency_preserves_older_profiles(self):
         appearance.apply(installer, self.request(transferGraph=False, transferPinned=False))
         previous = self.saved()

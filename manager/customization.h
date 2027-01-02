@@ -258,6 +258,7 @@
         toggle(box,"fxSection",t("Move sections","Déplacement des sections"));
         toggle(box,"fxUsb",t("Drive connections","Connexion et retrait des lecteurs"));
         toggle(box,"fxTheme",t("Theme changes","Changement de thème"));
+        toggle(box,"fxBasket",t("Adding to the collection","Ajout à la collecte"));
         toggle(box,"fxPanel",t("Panels and settings","Volets et réglages"));
     }
     void appearanceOptions()
@@ -334,7 +335,6 @@
         box=section(t("Previews and folders","Aperçus et dossiers"));
         toggle(box,"folderPreviews",t("Folder previews","Aperçu du contenu des dossiers"));
         toggle(box,"folderColors",t("Customize folders","Personnaliser les dossiers"));
-        toggle(box,"quickLook",t("Quick Look with Space","Aperçu rapide avec Espace"));
         toggle(box,"pdf",t("Interactive PDF preview","Aperçu PDF interactif"));
         toggle(box,"images",t("Image inspector","Inspecteur d’images"));
         toggle(box,"durations",t("Video duration badges","Durée des vidéos"));
@@ -342,6 +342,22 @@
     void toolbarOptions()
     {
         auto *box=section(t("Toolbar","Barre d’outils"));
+        auto *basketMode=choose(box,"basketMode",t("File collection","Collecte de fichiers"),
+               {t("Always visible","Toujours visible"),t("Automatic","Automatique"),t("Disabled","Désactivée")},
+               {"always","auto","off"});
+        const auto title=t("Collection shortcut","Raccourci de la collecte");
+        auto *shortcut=new BasketShortcut::Editor(this,nullptr,"setting-basketShortcut",title,
+            t("Reset collection shortcut","Rétablir le raccourci de la collecte"),
+            t("Unavailable shortcut. Try another combination.","Raccourci indisponible. Essaie une autre combinaison."),
+            [this](const QString &key){put("basketShortcut",key);});
+        shortcut->setValue(value("basketShortcut").toString());
+        shortcut->setFixedWidth(212);
+        shortcut->setEnabled(basketMode->currentIndex()!=2);
+        connect(basketMode,&QComboBox::currentIndexChanged,shortcut,[shortcut](int index){shortcut->setEnabled(index!=2);});
+        setting(box,title)->addWidget(shortcut);
+        toggle(box,"richTips",t("Detailed file tooltips","Infobulles enrichies"));
+        toggle(box,"groupDownloads",t("Group Downloads by date","Grouper les téléchargements par date"));
+        toggle(box,"organizer",t("Organize button","Bouton Organiser"));
         toggle(box,"unifiedHeader",t("Unified toolbar","Barre unifiée"));
         choose(box,"toolStyle",t("Button labels","Libellés des boutons"),
                {t("Automatic","Automatique"),t("Icons only","Icônes seules"),t("Icons and text","Icônes et texte")},
@@ -351,6 +367,15 @@
         const QStringList titles{t("New","Nouveau"),t("Cut","Couper"),t("Copy","Copier"),t("Paste","Coller"),
             t("Rename","Renommer"),t("Trash","Corbeille"),t("Sort","Trier"),t("View","Affichage"),"Design",
             t("Preview","Aperçu"),t("Terminal","Terminal"),t("Split view","Vue scindée"),t("Hidden files","Fichiers cachés")};
+        auto *performance=section(t("Performance","Performances"));
+        choose(performance,"performanceMode",t("Mode","Mode"),
+               {t("Automatic","Automatique"),t("Maximum fluidity","Fluidité maximale"),t("Resource saver","Économie de ressources")},
+               {"auto","fluid","economy"});
+        QList<int> limits{16,24,32,48,64,80,96,112,128};
+        const auto current=value("iconCacheMB").toInt();
+        if (!limits.contains(current)) limits.append(current);
+        number(performance,"iconCacheMB",t("Icon cache limit","Cache des icônes"),limits,t(" MB"," Mo"));
+        toggle(performance,"localDiagnostics",t("Local diagnostics","Diagnostic local"));
         auto *commands=section(t("Commands","Commandes"));
         auto *actions=setting(commands,t("Choose and reorder actions","Choisir et réorganiser les actions"),
             t("Select a command, then move it up or down.","Sélectionne une commande pour la déplacer."));

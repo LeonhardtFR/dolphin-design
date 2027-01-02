@@ -1,3 +1,4 @@
+#include "dolphin-basket-shortcut.h"
 #include "dolphin-studio-options.h"
 
 // Store only the design's preferences. Never export recent paths, credentials,
@@ -5,7 +6,7 @@
 struct DesignToggle { const char *key; const char *title; };
 constexpr DesignToggle designToggles[] = {
     {"tabs", "Pinned tabs and groups"}, {"recents", "Recent folders"},
-    {"search", "Filtered search and batch actions"}, {"quickLook", "Quick Look with Space"},
+    {"search", "Filtered search and batch actions"},
     {"pdf", "Interactive PDF preview"}, {"images", "Image inspector"},
     {"folderColors", "Custom folder colors"}, {"swipe", "Swipe through history"},
     {"durations", "Video duration badges"}, {"animations", "Interface animations"}
@@ -67,6 +68,14 @@ QJsonObject designDefaults()
     settings.insert("clipboardFeedback", true);
     settings.insert("removalFeedback", true);
     settings.insert("fileSizeFormat", "auto");
+    settings.insert("basketMode", "always");
+    settings.insert("basketShortcut", BasketShortcut::defaultText());
+    settings.insert("organizer", true);
+    settings.insert("richTips", true);
+    settings.insert("groupDownloads", true);
+    settings.insert("performanceMode", "auto");
+    settings.insert("iconCacheMB", 64);
+    settings.insert("localDiagnostics", false);
     settings.insert("transferPosition", "bottom");
     settings.insert("transferTransparency", defaultTransferTransparency);
     settings.insert("transferGraph", true);
@@ -123,6 +132,29 @@ bool designSlim(const QWidget *widget)
         (window->width() < 700 || window->height() < 720));
 }
 
+static QKeySequence designBasketShortcut()
+{
+    const auto text=designPreferences().value("basketShortcut").toString(BasketShortcut::defaultText());
+    return QKeySequence::fromString(text,QKeySequence::PortableText);
+}
+
+static int designBasketMode()
+{
+    return qMax(0, int(basketModes.indexOf(designPreferences().value("basketMode").toString())));
+}
+
+static bool designEconomy()
+{
+    return designPreferences().value("performanceMode").toString()=="economy";
+}
+
+// Shared memory ceiling for three pixel caches. No allocation until an image is used.
+static int designCacheBytes()
+{
+    const int mb = designPreferences().value("iconCacheMB").toInt(64);
+    return qBound(16, designEconomy() ? qMin(mb, 24) : mb, 128) * 1024 * 1024;
+}
+
 #include "dolphin-artwork.h"
 
 QJsonObject &designFolderColors()
@@ -152,7 +184,9 @@ static QString designFolderEmblem(const QUrl &url)
 static QPixmap designFolderPixmap(QColor color, QSize size, qreal scale, const QString &emblem = {},
                                   const QPixmap &peek = {}, qreal opening = 0.)
 {
-    static QCache<QString, QPixmap> cache(4096);
+    static QCache<QString, QPixmap> cache;
+    const auto limit = designCacheBytes() / 2;
+    if (cache.maxCost()!=limit) cache.setMaxCost(limit);
     const auto style=designIconStyle();
     const int frame=qBound(0,qRound(opening*12),12);
     const auto key = style + color.name(QColor::HexArgb) + emblem + QStringLiteral("/%1/%2").arg(peek.cacheKey()).arg(frame) +
@@ -260,7 +294,7 @@ static QPixmap designFolderPixmap(QColor color, QSize size, qreal scale, const Q
         p.drawPixmap(slot,mark,QRectF(QPointF(),mark.size()));
     }
     p.end();
-    cache.insert(key,new QPixmap(result),qMax(1,size.width()*size.height()/256));
+    cache.insert(key,new QPixmap(result),qMax(1,result.width()*result.height()*4));
     return result;
 }
 

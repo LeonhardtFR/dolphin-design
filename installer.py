@@ -21,7 +21,7 @@ from resources.library import t
 
 app = sys.modules[__name__]
 
-VERSION = "2.12.3"
+VERSION = "2.13.5"
 # Public theme keys are separate from the persistent KDE scheme and backup keys.
 THEMES = {"onyx": "DolphinExplorer11", "graphite": "DolphinGraphiteV3",
           "slate": "DolphinArdoise", "porcelain": "DolphinPorcelaine"}
@@ -195,6 +195,7 @@ def recover():
     if JOURNAL.is_symlink() or marker.is_symlink() or (marker.exists() and not marker.is_file()):
         raise RuntimeError(incomplete)
     if marker.is_file():
+        legacy = {key: p for key, p in library.locations(app).items() if key != "searches"}
         previous = read_json(marker)
         if (not isinstance(previous, dict) or "vue" not in previous
                 or previous["vue"] is not None and not isinstance(previous["vue"], str)):
@@ -202,6 +203,7 @@ def recover():
         if previous.get("destinations") not in (
                 {key: str(path) for key, path in targets.items()}
                 for targets in (TARGETS, V21_TARGETS, V1_TARGETS, LEGACY_TARGETS, mode_targets(), appearance_targets(), library.locations(app),
+                                legacy, dict(legacy, **schedule.targets(app)),
                                 schedule.targets(app), managed_targets(), managed_targets(True))):
             raise RuntimeError(tr("The same KDE profile is required to recover a previous transaction."))
         # Older journals only contain destinations and the original view.

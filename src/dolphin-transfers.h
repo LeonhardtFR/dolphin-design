@@ -1,6 +1,7 @@
 // Window-local presentation of the process-wide KIO and Ark jobs. This child
 // surface never grabs the mouse, runs a nested event loop or owns a job.
 namespace TransferUI {
+inline constexpr int panelGap=8;
 using Job = DolphinTransfer;
 
 QString sizeText(quint64 n)
@@ -269,9 +270,9 @@ public:
         const auto pal=palette();
         const bool paused=info.paused && !info.running;
         const QColor fg=pal.windowText().color(),base=pal.window().color();
-        const auto signal=idle?dolphinMixColor(base,fg,.80):info.failed?tone(pal,Job::Failed):paused?tone(pal,Job::Paused):
+        const auto signal=idle?designReadableAccent(pal.link().color(),base,fg):info.failed?tone(pal,Job::Failed):paused?tone(pal,Job::Paused):
             !info.active?tone(pal,info.cancelled?Job::Cancelled:Job::Done):designReadableAccent(pal.link().color(),base,fg);
-        p.setBrush(dolphinMixColor(base,signal,underMouse()||isDown()?.22:expanded?.15:idle?.065:.14));
+        p.setBrush(dolphinMixColor(base,signal,underMouse()||isDown()?.22:expanded?.18:idle?.105:.14));
         p.setPen(hasFocus()?QPen(signal):QPen(Qt::NoPen));
         p.drawRoundedRect(QRectF(rect()).adjusted(.5,.5,-.5,-.5),8,8);
         const QRectF ring(6,height()/2.-9.5,19,19);
@@ -292,7 +293,7 @@ public:
         p.drawText(QRect(31,0,width()-d-51,height()),Qt::AlignLeft|Qt::AlignVCenter,caption);
         p.setPen(signal);
         if(d)p.drawText(QRect(width()-d-20,0,d,height()),Qt::AlignVCenter|Qt::AlignRight,detail);
-        glyph(p,top!=expanded?Down:Up,QPointF(width()-10,height()/2.),fg,.75);
+        glyph(p,top!=expanded?Down:Up,QPointF(width()-11,height()/2.),idle?signal:fg,.75);
     }
 };
 
@@ -603,7 +604,7 @@ class Panel final : public QWidget {
         if (!win || !b || !isVisible())return;
         const int room=qMax(0,win->width()-20);
         const int w=qMin(room,qMax(418,fontMetrics().averageCharWidth()*51));
-        const int pad=8;
+        const int pad=panelGap;
         const auto bar=b->parentWidget();
         const int edge=bar && b->isVisible()?bar->mapTo(win,atTop?QPoint(0,bar->height()):QPoint()).y():
             atTop?0:win->height();

@@ -216,7 +216,9 @@ void dolphin_draw_video_badge(QGraphicsWidget *item, QPainter *painter, const QP
         original(item, painter, pixmap);
         return;
     }
-    static QCache<qint64, QPixmap> rendered(4 * 1024 * 1024);
+    static QCache<qint64, QPixmap> rendered;
+    const int limit=designCacheBytes()/4;
+    if (rendered.maxCost()!=limit) rendered.setMaxCost(limit);
     const auto key = pixmap.cacheKey();
     auto *composed = rendered.object(key);
     if (!composed) {
@@ -277,7 +279,9 @@ QPixmap dolphin_normalize_icon(const void *item, const QString &name, const QSiz
         name == QLatin1String("text-markdown") || name.startsWith(QLatin1String("x-office-"));
     if (!fileDocument)
         return pixmap;
-    static QCache<qint64, QPixmap> icons(2 * 1024 * 1024);
+    static QCache<qint64, QPixmap> icons;
+    const int limit=designCacheBytes()/4;
+    if (icons.maxCost()!=limit) icons.setMaxCost(limit);
     const auto key = pixmap.cacheKey();
     if (const auto *cached = icons.object(key))
         return *cached;

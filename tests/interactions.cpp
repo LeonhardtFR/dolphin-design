@@ -1,3 +1,4 @@
+#include <QStandardPaths>
 #include <QListWidget>
 #include <QWidgetAction>
 #include <QWindow>
@@ -36,6 +37,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeyEvent>
+#include <QKeySequenceEdit>
 #include <QLabel>
 #include <QLineEdit>
 #include <QLayout>
@@ -49,6 +51,9 @@
 #include <QMap>
 #include <QMenu>
 #include <QMimeData>
+#include <QTextDocumentFragment>
+#include <QDrag>
+#include <QDragMoveEvent>
 #include <QPainter>
 #include <QPdfWriter>
 #include <QPointer>
@@ -800,6 +805,8 @@ void middleTab(QTabWidget *pages, QWidget *target, QPoint point, const QUrl &exp
     wait(170);
 }
 
+#include "sidebar-wheel.h"
+
 void testSidebarDivider(QMainWindow *window, QTabWidget *pages)
 {
     auto *nav = part<QWidget>(window, "DolphinNavigation");
@@ -1059,6 +1066,8 @@ void testConnectButton(QMainWindow *window)
     }
 }
 
+#include "file-drag.h"
+
 void testDetailsSelection(QMainWindow *window, QTabWidget *pages)
 {
     QWidget *folder = nullptr;
@@ -1210,6 +1219,7 @@ void testDetailsSelection(QMainWindow *window, QTabWidget *pages)
     send(QEvent::MouseButtonPress, name);
     require(!active(selection) && count(folder) == 1, "filename remains a file drag target");
     send(QEvent::MouseButtonRelease, name);
+    testFileDrag(window, folder, surface, name, QPoint(name.x(), rows.keys().at(1)), rows.values().at(1));
     drag({edge / 2, rows.firstKey()}, {edge / 2, rows.lastKey()});
     clear(folder);
     setMode(folder, previous);
@@ -1454,6 +1464,7 @@ void testMotion(QMainWindow *window, QTabWidget *pages)
             continue;
         }
         if (sidebar) {
+            testSidebarWheel(window, animated);
             testSidebarDivider(window, pages);
             testSectionMotion(window, animated, QLatin1String(id) == "DolphinExplorer11");
             continue;
@@ -1493,9 +1504,10 @@ void testMotion(QMainWindow *window, QTabWidget *pages)
         require(local ? !cell->isUnderMouse() : glow->currentValue().toPointF().x() < .01, "hover released");
         // Going from one selected item to several is debounced by Dolphin.
         // The small toolbar must not wait for the full selection notification.
-        key(files, Qt::Key_Home);
+        gesture(surface,position,true);
         wait(350);
-        require(!batch->isVisible(), "single selection keeps the toolbar hidden");
+        require(batch->isVisible() && part<QToolButton>(batch,"DolphinBatchBasket")->isVisible() &&
+                !batch->findChild<QLabel *>()->text().isEmpty(), "single selection shows a name and a compact basket icon");
         key(files, Qt::Key_A, Qt::ControlModifier);
         wait(60);
         require(batch->isVisible() && batch->isEnabled(), "toolbar responds to the live selection");
@@ -1605,6 +1617,12 @@ void testMotion(QMainWindow *window, QTabWidget *pages)
             until([&]{return counter->accessibleName()=="2 selected";},"new selection has its own count");
             until([&]{return notice->isVisible() && notice->accessibleName()=="2 copied" &&
                              !notice->geometry().intersects(batch->geometry());},"clipboard stays separate from a new selection");
+            reset(view);
+            mark(view,{QUrl::fromLocalFile(QDir::homePath()+"/Documents/Demo A.txt")});
+            apply(view);
+            until([&]{return batch->isVisible() && batch->isEnabled() && counter->accessibleName()=="Demo A.txt"
+                         && notice->isVisible() && !notice->geometry().intersects(batch->geometry());},
+                  "copy then select one different item without losing its actions");
             key(files,Qt::Key_A,Qt::ControlModifier);
             until([&]{return confirmed("3 selected");},"restore full selection");
         }
@@ -1680,33 +1698,7 @@ void testMotion(QMainWindow *window, QTabWidget *pages)
         key(files,Qt::Key_X,Qt::ControlModifier);
         until([&]{return notice->isVisible() && notice->accessibleName().contains("Cut")
                          && notice->accessibleName().endsWith(copiedName);},"cut updates the single-file notice");
-        key(files, Qt::Key_Space);
-        wait(25);
-        auto *quick = part<QDialog>(window, "DolphinQuickLook");
-        bool effect = false;
-        for (auto *body : quick->findChildren<QWidget *>())
-            effect |= body->graphicsEffect() && body->graphicsEffect()->objectName() == "DolphinReveal";
-        require(effect == animated, "Quick Look opens");
-        wait(185);
-        const auto initial = quick->windowTitle();
-        key(quick, Qt::Key_Right);
-        const auto nextTitle = quick->windowTitle();
-        require(nextTitle != initial, "Quick Look advances through the loaded folder");
-        part<QToolButton>(quick, "DolphinQuickPlus")->click();
-        require(part<QToolButton>(quick, "DolphinQuickFit")->text() == "125 %", "Quick Look zoom");
-        key(quick, Qt::Key_Left);
-        require(quick->windowTitle() == initial &&
-                part<QToolButton>(quick, "DolphinQuickFit")->text() == "100 %", "Quick Look restores fit per file");
-        for (auto modifier : {Qt::ControlModifier, Qt::AltModifier, Qt::ShiftModifier, Qt::MetaModifier}) {
-            key(quick, Qt::Key_Right, Qt::KeypadModifier | modifier);
-            require(quick->windowTitle() == initial, "modified keypad arrows leave Quick Look on the same file");
-        }
-        key(quick, Qt::Key_Right, Qt::KeypadModifier);
-        require(quick->windowTitle() == nextTitle, "keypad Right advances exactly like Right in Quick Look");
-        key(quick, Qt::Key_Left, Qt::KeypadModifier);
-        require(quick->windowTitle() == initial, "keypad Left returns to the original file in Quick Look");
-        key(quick, Qt::Key_Escape);
-        until([&] { return !window->findChild<QDialog *>("DolphinQuickLook"); }, "Quick Look closes");
+        require(!window->findChild<QToolButton *>("DolphinBatchPreview"),"removed quick look control");
         window->activateWindow();
         auto *preview = part<QDockWidget>(window, "infoDock");
         part<QAction>(window, "DolphinPreviewAction")->trigger();
@@ -1788,6 +1780,12 @@ void testMotion(QMainWindow *window, QTabWidget *pages)
     finish();
 }
 
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include "basket-flow.h"
+#include "flow-window.h"
+#include "basket-keys.h"
+#include "finder-flow.h"
 #include "drive-panel.h"
 #include "compatibility.h"
 
@@ -1803,6 +1801,12 @@ void run()
     for (auto *tabs : window->findChildren<QTabWidget *>())
         if (tabs->inherits("DolphinTabWidget"))
             pages = tabs;
+    if (pages && qEnvironmentVariable("DOLPHIN_QA_WINDOW") == "flow")
+        return testFlow(window,pages);
+    if (pages && qEnvironmentVariable("DOLPHIN_QA_WINDOW") == "basket")
+        return testBasketFlow(window, pages);
+    if (pages && qEnvironmentVariable("DOLPHIN_QA_WINDOW") == "basket-keys")
+        return testBasketKeys(window);
     if (pages && qEnvironmentVariable("DOLPHIN_QA_WINDOW") == "icons")
         return testIconSizes(window);
     if (pages && qEnvironmentVariable("DOLPHIN_QA_WINDOW") == "compatibility")
@@ -2000,7 +2004,7 @@ void run()
             if (!n++) columns = rightEdges;
             require(columns==rightEdges, "shared columns for switches and durations");
         }
-        require(n==8, "eight animation controls");
+        require(n==9, "nine animation controls including basket");
         return columns;
     };
     for (int width : {590,790,954}) {
@@ -2077,10 +2081,32 @@ void run()
     graph->click();
     pinnedPanel->click();
     autoFold->click();
+    auto *organizer = part<QCheckBox>(prefs,"Design_organizer");
+    auto *basketMode = part<QComboBox>(prefs,"DesignBasketMode");
+    auto *basketKey=part<QKeySequenceEdit>(prefs,"DesignBasketShortcut");
+    const auto primary=QKeySequence(Qt::SHIFT|Qt::Key_Space);
+    const auto userKey=QKeySequence("Ctrl+Shift+K");
+    require(basketKey->keySequence()==primary && basketKey->isEnabled(),"default basket chord");
+    basketKey->setKeySequence(QKeySequence::Copy);
+    require(basketKey->keySequence()==primary,"keep Copy bound to native action");
+    basketKey->setKeySequence(userKey);
+    require(basketKey->keySequence()==userKey,"user can reassign the basket");
+    part<QToolButton>(prefs,"DesignBasketShortcutReset")->click();
+    require(basketKey->keySequence()==primary,"restore shortcut independently");
+    basketMode->setCurrentIndex(2);
+    require(!basketKey->isEnabled(),"disabled basket prevents shortcut changes");
+    basketMode->setCurrentIndex(0);
+    require(organizer->isChecked() && basketMode->currentIndex()==0,"default file tools");
+    basketMode->setCurrentIndex(1);
+    organizer->click();
     part<QPushButton>(prefs,"DesignRestoreBar")->click();
+    require(organizer->isChecked() && basketMode->currentIndex()==0,"restore organizer and basket");
     require(transparency->value()==5, "restore default transparency");
     require(position->currentIndex()==0 && graph->isChecked() && pinnedPanel->isChecked() && !autoFold->isChecked(),"restore toolbar resets transfer options");
     part<QPushButton>(prefs,"DesignUndo")->click();
+    require(!organizer->isChecked() && basketMode->currentIndex()==1,"undo file tool reset");
+    organizer->click();
+    basketMode->setCurrentIndex(0);
     require(transparency->value()==0, "undo restores opaque background");
     require(position->currentIndex()==1 && !graph->isChecked() && !pinnedPanel->isChecked() && autoFold->isChecked(),"undo transfer options reset");
     pagesBar->setCurrentRow(1);
@@ -2207,7 +2233,7 @@ void run()
     require(animations->isVisible() && !computerChoice->isVisible(), "features have their own settings page");
     const auto switches = prefs->findChildren<QCheckBox *>();
     require(!actionColors->isEnabled(),"color switch requires Fluent");
-    require(switches.size()==35, "all settings switches are present");
+    require(switches.size()==39, "all settings switches are present");
     for (int row : {0,1,2,3,4,5,7}) {
         pagesBar->setCurrentRow(row);
         for (auto *feature : switches)
@@ -2424,6 +2450,7 @@ void run()
     colors.close();
 
     auto *search = part<QLineEdit>(window, "DolphinSearchInput");
+    testFinderFlow(window);
     search->setText("Demo");
     search->returnPressed();
     auto *results = part<QListView>(window, "DolphinSearchResults");
@@ -2490,7 +2517,11 @@ void run()
         }
     }
     require(count(view) == 1, "one text file selected");
-    until([&] { return !batch->isVisible(); }, "single selection hides multi-selection controls");
+    until([&] {
+        return batch->isVisible() && batch->isEnabled() &&
+            batch->findChild<QLabel *>()->text().contains(".txt") &&
+            part<QToolButton>(batch,"DolphinBatchBasket")->isVisible();
+    }, "new search selection keeps its own name and basket after copying four results");
     // Keep an action from the old result set while a different filter is applied.
     results->customContextMenuRequested(results->visualRect(rows->currentIndex()).center());
     wait();
@@ -2513,13 +2544,10 @@ void run()
     require(count(view) == 1, "filtered Ctrl+A only selects PDF");
     results->setFocus();
     wait();
-    key(results, Qt::Key_Space);
-    wait(250);
-    auto *preview = part<QDialog>(window, "DolphinQuickLook");
-    require(preview->isVisible() && part<QWidget>(preview, "DolphinPdfView")->isVisible(), "floating PDF");
-    key(preview, Qt::Key_Escape);
-    wait();
-    require(!window->findChild<QDialog *>("DolphinQuickLook"), "Escape dismisses preview");
+    key(results, Qt::Key_Space, Qt::ShiftModifier);
+    auto *resultBadge=part<QAbstractButton>(window,"DolphinBasketBadge");
+    until([&]{return resultBadge->property("basketCount").toInt()==1;},"basket shortcut from filtered results");
+    require(!window->findChild<QDialog *>("DolphinQuickLook"),"no floating preview from search");
     search->setFocus();
     key(search, Qt::Key_Escape);
     until([&] { return !results->isVisible(); }, "Escape leaves search");

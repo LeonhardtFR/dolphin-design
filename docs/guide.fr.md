@@ -1,6 +1,6 @@
 [← Dolphin Design](../README.fr.md) · [English](guide.md) · **Français**
 
-# Installer et entretenir Dolphin Design 2.12.3
+# Installer et entretenir Dolphin Design 2.13.5
 
 [Vérification](#vérifier-le-lanceur) · [Prérequis](#prérequis) · [Installation](#installation) · [Mises à jour](#mises-à-jour) · [Compilation](#compilation) · [Restauration](#restauration) · [Dépannage](#dépannage) · [Données locales](#données-locales)
 
@@ -10,19 +10,19 @@ Enregistrez les trois fichiers dans le même dossier local. **Vérifiez le lance
 
 | Téléchargement | Rôle |
 | --- | --- |
-| [dolphin-design-2.12.3-kde.desktop](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.12.3/dolphin-design-2.12.3-kde.desktop) | Lanceur KDE autonome avec le kit et les sources |
-| [dolphin-design-2.12.3-kde.desktop.sig](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.12.3/dolphin-design-2.12.3-kde.desktop.sig) | Signature Ed25519 du lanceur |
-| [release.pub](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.12.3/release.pub) | Clé publique du projet |
+| [dolphin-design-2.13.5-kde.desktop](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.13.5/dolphin-design-2.13.5-kde.desktop) | Lanceur KDE autonome avec le kit et les sources |
+| [dolphin-design-2.13.5-kde.desktop.sig](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.13.5/dolphin-design-2.13.5-kde.desktop.sig) | Signature Ed25519 du lanceur |
+| [release.pub](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.13.5/release.pub) | Clé publique du projet |
 
 Ouvrez un terminal dans ce dossier. Le premier contrôle compare l’empreinte SHA-256 de la clé avec celle publiée par le projet. Le second vérifie la signature du lanceur. Si vous avez déjà une copie de confiance de la clé, utilisez-la.
 
 ```bash
-kit=dolphin-design-2.12.3-kde.desktop
+kit=dolphin-design-2.13.5-kde.desktop
 echo '367d786e962449360dbf53e4c7dfe44ee4dfef0ef9d4a14273987b5216c09fc5  release.pub' | sha256sum --check - &&
 openssl pkeyutl -verify -rawin -pubin -inkey release.pub -sigfile "$kit.sig" -in "$kit"
 ```
 
-**Arrêtez-vous si l’un des contrôles échoue.** Téléchargez une nouvelle copie depuis [la page de la version](https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.12.3). Pour vérifier un autre fichier signé, donnez à `kit` son nom exact et utilisez le fichier `.sig` correspondant.
+**Arrêtez-vous si l’un des contrôles échoue.** Téléchargez une nouvelle copie depuis [la page de la version](https://github.com/LeonhardtFR/dolphin-design/releases/tag/v2.13.5). Pour vérifier un autre fichier signé, donnez à `kit` son nom exact et utilisez le fichier `.sig` correspondant.
 
 ## Prérequis
 
@@ -72,7 +72,7 @@ Le gestionnaire cherche un kit signé pour votre distribution, puis une archive 
 
 ## Compilation
 
-Utilisez une copie du dépôt ou téléchargez [l’archive des sources](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.12.3/dolphin-design-2.12.3-source.tar.gz) et sa [signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.12.3/dolphin-design-2.12.3-source.tar.gz.sig). [Vérifiez](#vérifier-le-lanceur) l’archive avant de l’extraire. Compilez dans un environnement correspondant à votre bureau.
+Utilisez une copie du dépôt ou téléchargez [l’archive des sources](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.13.5/dolphin-design-2.13.5-source.tar.gz) et sa [signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.13.5/dolphin-design-2.13.5-source.tar.gz.sig). [Vérifiez](#vérifier-le-lanceur) l’archive avant de l’extraire. Compilez dans un environnement correspondant à votre bureau.
 
 | Composant | Outils et fichiers de développement requis |
 | --- | --- |
@@ -98,7 +98,7 @@ Les noms des paquets varient selon la distribution. Pour utiliser des fichiers d
 
 ## Après une mise à jour de KDE
 
-Dans **Dolphin Design → Maintenance → Compatibilité**, vérifiez les versions de Dolphin et de Qt ainsi que le style utilisé. Le lanceur peut ouvrir Dolphin en mode natif pendant une réparation. [Diagnostic, mode natif et recompilation locale](2.12.3/README.fr.md)
+Dans **Dolphin Design → Maintenance → Compatibilité**, vérifiez les versions de Dolphin et de Qt ainsi que le style utilisé. Le lanceur peut ouvrir Dolphin en mode natif pendant une réparation. [Diagnostic, mode natif et recompilation locale](2.13.5/README.fr.md)
 
 ## Restauration
 
@@ -137,10 +137,14 @@ Remplacez `ID` par l’identifiant choisi. La commande distincte `rollback` util
 ## Dépannage
 
 - **Un dossier ralentit quand il contient un ancien installateur ?** Après l’installation, vous pouvez supprimer le fichier téléchargé `dolphin-design-…-kde.desktop`. Vos réglages et vos sauvegardes restent en place.
-- **Le lanceur s’ouvre comme du texte ou ne réagit pas.** Enregistrez-le dans un dossier local et ouvrez-le depuis Dolphin. Vous pouvez aussi télécharger [l’installateur pour terminal](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.12.3/dolphin-design-2.12.3-fedora45-x86_64.run) et sa [signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.12.3/dolphin-design-2.12.3-fedora45-x86_64.run.sig). [Vérifiez-le](#vérifier-le-lanceur) avec `kit=dolphin-design-2.12.3-fedora45-x86_64.run`, puis exécutez `python3 -I "$kit" --check && python3 -I "$kit"` dans le même terminal.
+- **Le lanceur s’ouvre comme du texte ou ne réagit pas.** Enregistrez-le dans un dossier local et ouvrez-le depuis Dolphin. Vous pouvez aussi télécharger [l’installateur pour terminal](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.13.5/dolphin-design-2.13.5-fedora45-x86_64.run) et sa [signature](https://github.com/LeonhardtFR/dolphin-design/releases/download/v2.13.5/dolphin-design-2.13.5-fedora45-x86_64.run.sig). [Vérifiez-le](#vérifier-le-lanceur) avec `kit=dolphin-design-2.13.5-fedora45-x86_64.run`, puis exécutez `python3 -I "$kit" --check && python3 -I "$kit"` dans le même terminal.
 - **Un ancien gestionnaire propose seulement un lien GitHub.** Choisissez le canal stable et cliquez sur **Vérifier**. Si le kit reste indisponible, ouvrez le lanceur KDE vérifié et appliquez le kit local.
 - **Le design a disparu après une mise à jour du système.** Le lanceur de votre compte `~/.local/bin/dolphin` utilise `LD_PRELOAD` pour charger deux modules qui dépendent d’interfaces privées de Dolphin. Si la vérification échoue, il lance Dolphin sans les modules. Repassez en mode natif pour restaurer aussi la palette et les icônes. Une nouvelle série de Dolphin peut nécessiter une recompilation.
 - **Un fichier est endommagé.** Consultez **Maintenance**. Exécutez `python3 installer.py audit` depuis le kit local. La réparation exige le kit correspondant à la version installée.
+
+## Collecte de fichiers
+
+Ajoutez des fichiers avec **Maj + Espace** ou **Clic droit → Ajouter à la collecte**. La liste est temporaire et propre à la fenêtre. La vider ne supprime aucun fichier. Dans **Design → Barre d’outils**, vous pouvez modifier le raccourci, masquer la collecte vide ou désactiver la fonction.
 
 ## Données locales
 

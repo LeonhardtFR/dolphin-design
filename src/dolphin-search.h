@@ -95,22 +95,40 @@ public:
             path.replace(QLatin1Char('/'), label(" › "));
             return parentLabel + label(" › ") + path;
         }
-        case Size: return item.isDir() ? QVariant() : QVariant(QLocale().formattedDataSize(item.size(), 1, QLocale::DataSizeSIFormat));
+        case Size: {
+            const auto bytes=item.entry().numberValue(KIO::UDSEntry::UDS_SIZE,-1);
+            return item.isDir() || bytes<0 ? QVariant() : QVariant(detailsSizeText(bytes));
+        }
         case Url: return item.url();
         case Directory: return item.isDir();
         default: return {};
         }
     }
 
-    void setItems(KFileItemList next, int type, int period, int size)
+    static QString normalized(const QString &text)
+    {
+        static const QRegularExpression marks(QStringLiteral("\\p{M}"));
+        return text.normalized(QString::NormalizationForm_D).toCaseFolded().remove(marks);
+    }
+
+    void setItems(KFileItemList next, int type, int period, int size, bool local,
+                  const QSet<QUrl> *matching, DolphinDuplicates::Candidates *candidates)
     {
         beginResetModel();
         items = std::move(next);
         visible.clear();
         visible.reserve(items.size());
-        const auto cutoff = QDateTime::currentDateTime().addDays(period == 1 ? -7 : -30);
+        const auto now = QDateTime::currentDateTime();
+        const auto cutoff = period == 3 ? now.date().startOfDay() :
+            period == 4 ? now.date().addDays(1 - now.date().dayOfWeek()).startOfDay() :
+            now.addDays(period == 1 ? -7 : -30);
+        const auto needle = local ? normalized(query.trimmed()) : QString();
         for (int i = 0; i < items.size(); ++i) {
             const auto &item = items.at(i);
+            if (matching && !matching->contains(item.url()))
+                continue;
+            if (!needle.isEmpty() && !normalized(item.name()).contains(needle))
+                continue;
             if (type == 1 && !item.isDir())
                 continue;
             if (type >= 2) {
@@ -126,16 +144,26 @@ public:
                         mime.inherits(QStringLiteral("application/pdf")) ? 5 : 6;
                     cached = types.insert(extension, group);
                 }
-                if (*cached != type)
+                static const QSet<QString> archives{"zip", "7z", "rar", "tar", "gz", "bz2", "xz",
+                                                        "tgz", "tbz2", "txz", "zst", "lzma", "cab", "arj"};
+                if (type == 7 ? !archives.contains(extension) : *cached != type)
                     continue;
             }
-            if (period && item.time(KFileItem::ModificationTime) < cutoff)
+            if (period && (item.time(KFileItem::ModificationTime) < cutoff ||
+                           (period >= 3 && item.time(KFileItem::ModificationTime) >= now.date().addDays(1).startOfDay())))
                 continue;
             if (size && (item.isDir() || (size == 1 && item.size() >= 1'000'000) ||
                          (size == 2 && item.size() < 1'000'000) ||
-                         (size == 3 && item.size() < 100 * 1'000'000)))
+                         (size == 3 && item.size() < 100 * 1'000'000) ||
+                         (size == 4 && item.size() <= 10 * 1'000'000) ||
+                         (size == 5 && item.size() <= 1'000'000'000)))
                 continue;
-            visible.append(i);
+            if (candidates) {
+                if (item.url().isLocalFile() && item.isFile() && !item.isLink() && item.size() > 0)
+                    (*candidates)[item.size()].append(item.url());
+            } else {
+                visible.append(i);
+            }
         }
         // Only collapse repeated paths when the *visible* results share the
         // actual URL. Equal display names need not refer to the same folder.
@@ -150,6 +178,17 @@ public:
             }
         }
         endResetModel();
+    }
+
+    DolphinDuplicates::Candidates candidates() const
+    {
+        DolphinDuplicates::Candidates result;
+        for (const int index : visible) {
+            const auto &item = items.at(index);
+            if (item.url().isLocalFile() && item.isFile() && !item.isLink() && item.size() > 0)
+                result[item.size()].append(item.url());
+        }
+        return result;
     }
 
     const KFileItemList &allItems() const { return items; }
@@ -407,6 +446,25 @@ protected:
     }
 };
 
+class DolphinFilterCombo final : public QComboBox
+{
+public:
+    using QComboBox::QComboBox;
+protected:
+    void paintEvent(QPaintEvent *event) override
+    {
+        QComboBox::paintEvent(event);
+        if (!isEnabled() || width()<42) return;
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.translate(isRightToLeft()?13:width()-13,height()/2.);
+        if (view()->isVisible()) p.scale(1.,-1.);
+        const auto ink=parentWidget()->property("active").toBool()?palette().highlightedText():palette().buttonText();
+        p.setPen(QPen(ink,1.35,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+        p.drawPolyline(QPolygonF{{-3.5,-1.5},{0,2.},{3.5,-1.5}});
+    }
+};
+
 class DolphinSearchPanel : public QWidget
 {
 public:
@@ -425,9 +483,9 @@ public:
         scope->setItemIcon(0, QIcon::fromTheme(QStringLiteral("folder")));
         scope->setItemIcon(1, QIcon::fromTheme(QStringLiteral("folder-home")));
         scope->setIconSize(QSize(18, 18));
-        type = combo("Type", {"Type", "Folders", "Pictures", "Videos", "Audio", "PDF", "Other"});
-        date = combo("Date modified", {"Date", "7 days", "30 days"});
-        size = combo("Size", {"Size", "< 1 MB", "≥ 1 MB", "≥ 100 MB"});
+        type = combo("Type", {"Type", "Folders", "Pictures", "Videos", "Audio", "PDF", "Other", "Archives"});
+        date = combo("Date modified", {"Date", "7 days", "30 days", "Today", "This week"});
+        size = combo("Size", {"Size", "< 1 MB", "≥ 1 MB", "≥ 100 MB", "> 10 MB", "> 1 GB"});
         auto *summary = new QHBoxLayout;
         summary->setSpacing(6);
         count = new QLabel(this);
@@ -437,6 +495,30 @@ public:
         commonPath->setObjectName(QStringLiteral("DolphinSearchFolder"));
         commonPath->installEventFilter(this);
         summary->addWidget(commonPath, 1);
+        const auto add = [this, summary](const char *id, const char *text, const char *icon) {
+            auto *button = new QToolButton(this);
+            button->setObjectName(QString::fromLatin1(id));
+            button->setIcon(QIcon::fromTheme(QString::fromLatin1(icon)));
+            button->setText(label(text));
+            button->setAccessibleName(button->text());
+            button->setToolTip(button->text());
+            button->setAutoRaise(true);
+            button->setMinimumHeight(30);
+            button->setCursor(Qt::PointingHandCursor);
+            button->setIconSize(QSize(16,16));
+            button->setFocusPolicy(Qt::StrongFocus);
+            summary->addWidget(button);
+            return button;
+        };
+        duplicates = add("DolphinFindCopies", "Duplicates", "edit-copy-symbolic");
+        duplicates->setCheckable(true);
+        duplicates->setToolTip(label("Compare non-empty local files by content"));
+        review = add("DolphinReviewCopies", "Review copies", "view-list-details");
+        review->hide();
+        save = add("DolphinSaveSearch", "Save search", "document-save-symbolic");
+        save->setEnabled(false);
+        connect(duplicates, &QToolButton::toggled, this, [this] { setResults(model.allItems(), complete); });
+        connect(review, &QToolButton::clicked, this, [this] { reviewCopies(); });
         clear = new QToolButton(this);
         clear->setObjectName(QStringLiteral("DolphinSearchClearFilters"));
         clear->setAutoRaise(true);
@@ -471,9 +553,23 @@ public:
         }
     }
 
+    ~DolphinSearchPanel() override { cancelScan(); }
+
+    QToolButton *save;
+
+    QString suggestedName(const QString &term) const
+    {
+        QStringList terms;
+        if (!term.isEmpty()) terms << term;
+        for (auto *box : {type, date, size})
+            if (box->currentIndex() > 0) terms << box->currentText();
+        if (duplicates->isChecked()) terms << duplicates->text();
+        return terms.join(QStringLiteral(" · ")).left(60);
+    }
+
     QVariantList filterIndexes() const
     {
-        return {type->currentIndex(), date->currentIndex(), size->currentIndex()};
+        return {type->currentIndex(), date->currentIndex(), size->currentIndex(), duplicates->isChecked()};
     }
 
     // Apply all controls before rebuilding the result list, so no intermediate
@@ -483,8 +579,11 @@ public:
         int i = 0;
         for (auto *box : {type, date, size}) {
             const QSignalBlocker block(box);
-            box->setCurrentIndex(indexes.value(i++).toInt());
+            const int value = indexes.value(i++).toInt();
+            box->setCurrentIndex(value >= 0 && value < box->count() ? value : 0);
         }
+        const QSignalBlocker block(duplicates);
+        duplicates->setChecked(indexes.value(3).toBool());
     }
 
     void clearFilters()
@@ -493,8 +592,22 @@ public:
         setResults(model.allItems(), complete);
     }
 
-    void setScope(const QUrl &url) { model.setScope(url); }
+    void setScope(const QUrl &url, bool local = false)
+    {
+        localListing = local;
+        scope->setEnabled(!local);
+        scope->setToolTip(local ? label("Results for this folder only") : label("Search scope"));
+        model.setScope(url);
+        const bool onDisk = url.isLocalFile() && url.host().isEmpty();
+        save->setEnabled(onDisk);
+        duplicates->setEnabled(onDisk);
+        if (!onDisk) {
+            const QSignalBlocker guard(duplicates);
+            duplicates->setChecked(false);
+        }
+    }
     void setQuery(const QString &term) { model.setQuery(term); }
+    void focusFilters() { type->setFocus(Qt::ShortcutFocusReason); }
 
     QComboBox *scope;
     QListView *list;
@@ -516,6 +629,36 @@ public:
 
     void setResults(KFileItemList items, bool finished)
     {
+        cancelScan();
+        groups.clear();
+        review->hide();
+        scanning = finished && duplicates->isChecked() && !items.isEmpty();
+        // Until all batches are in and verified, no unconfirmed matches
+        // should be visible or eligible for keyboard actions.
+        DolphinDuplicates::Candidates candidates;
+        refreshItems(std::move(items), finished, nullptr, duplicates->isChecked() ? &candidates : nullptr);
+        if (!scanning) return;
+        auto *watcher = new QFutureWatcher<DolphinDuplicates::Groups>(this);
+        currentScan = watcher;
+        connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher] {
+            watcher->deleteLater();
+            if (watcher != currentScan || watcher->isCanceled()) return;
+            currentScan = nullptr;
+            scanning = false;
+            groups = watcher->result();
+            review->setVisible(!groups.isEmpty());
+            QSet<QUrl> matches;
+            for (const auto &files : std::as_const(groups))
+                for (const auto &url : files) matches.insert(url);
+            refreshItems(model.allItems(), true, &matches);
+        });
+        watcher->setFuture(DolphinDuplicates::start(std::move(candidates)));
+    }
+
+private:
+    void refreshItems(KFileItemList items, bool finished, const QSet<QUrl> *matches,
+                      DolphinDuplicates::Candidates *candidates = nullptr)
+    {
         // A model reset clears the Qt selection silently. Restore by URL, not
         // by row, and notify Dolphin once even if the last match was filtered out.
         const auto current = list->currentIndex().data(DolphinSearchResults::Url).toUrl();
@@ -524,7 +667,8 @@ public:
         updateChips();
         {
             const QScopedValueRollback guard(restoring, true);
-            model.setItems(std::move(items), type->currentIndex(), date->currentIndex(), size->currentIndex());
+            model.setItems(std::move(items), type->currentIndex(), date->currentIndex(), size->currentIndex(),
+                           localListing, matches, candidates);
             restoreSelection(keep, current);
         }
         folderName = model.commonParent.isEmpty() ? QString() :
@@ -536,6 +680,23 @@ public:
     }
 
 private:
+    QToolButton *duplicates;
+    QToolButton *review;
+    bool localListing = false;
+    bool scanning = false;
+    QPointer<QFutureWatcher<DolphinDuplicates::Groups>> currentScan;
+    DolphinDuplicates::Groups groups;
+
+    void cancelScan()
+    {
+        if (currentScan) {
+            currentScan->cancel();
+            currentScan = nullptr;
+        }
+    }
+
+    #include "dolphin-finder-review.h"
+
     DolphinSearchResults model;
     std::function<void()> selectionUpdated;
     QList<QUrl> selection;
@@ -582,6 +743,8 @@ private:
         const int total = model.allItems().size();
         if (!selection.isEmpty()) {
             count->setText(label("%1 selected").arg(selection.size()));
+        } else if (scanning) {
+            count->setText(label("Comparing files…"));
         } else if (!complete) {
             count->setText(label("Searching…"));
         } else if (rows == 0) {
@@ -616,6 +779,7 @@ private:
     QString folderName;
     QList<QToolButton *> chips;
     int filterColumns = 0;
+    int summaryWidth = -1;
     QComboBox *type;
     QComboBox *date;
     QComboBox *size;
@@ -634,7 +798,7 @@ private:
 
     void updateChips()
     {
-        bool anyFilter = false;
+        bool anyFilter = duplicates->isChecked();
         int index = 0;
         for (auto *box : {type, date, size}) {
             auto *chip = chips.at(index++);
@@ -663,13 +827,21 @@ private:
         const auto controls = {scope, type, date, size};
         const auto margins = layout()->contentsMargins();
         const int room = qMax(0, width() - margins.left() - margins.right());
+        if (summaryWidth != room) {
+            summaryWidth = room;
+            save->setToolButtonStyle(room > 740 ? Qt::ToolButtonTextBesideIcon : Qt::ToolButtonIconOnly);
+            duplicates->setToolButtonStyle(room > 560 ? Qt::ToolButtonTextBesideIcon : Qt::ToolButtonIconOnly);
+            review->setToolButtonStyle(room > 690 ? Qt::ToolButtonTextBesideIcon : Qt::ToolButtonIconOnly);
+            clear->setText(room > 480 ? label("Clear all") : QString());
+            clear->setIcon(room > 480 ? QIcon() : QIcon::fromTheme(QStringLiteral("edit-clear-symbolic")));
+        }
         const int gap = filters->horizontalSpacing();
         int required = 3 * gap;
         std::array<int, 4> widths{};
         int i = 0;
         for (auto *box : controls) {
             const int extra = box == scope ? 24 : box->currentIndex() ? 26 : 0;
-            const int target = box->fontMetrics().horizontalAdvance(box->currentText()) + 26 + extra;
+            const int target = box->fontMetrics().horizontalAdvance(box->currentText()) + 41 + extra;
             widths[i++] = target;
             required += target;
         }
@@ -701,7 +873,8 @@ private:
         auto *row = new QHBoxLayout(group);
         row->setContentsMargins(0, 0, 0, 0);
         row->setSpacing(0);
-        auto *box = new QComboBox(group);
+        auto *box = new DolphinFilterCombo(group);
+        box->setCursor(Qt::PointingHandCursor);
         box->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         box->setAccessibleName(label(title));
         box->setToolTip(label(title));

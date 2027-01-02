@@ -133,12 +133,14 @@ KToolBar#mainToolBar QLineEdit#DolphinComputerFilter:focus { border-color: %1; }
 QWidget#DolphinComputerHeader[active="true"], KFilePlacesView#DolphinGroupView::item:selected {
     background: palette(highlight); border: 0; border-radius: 6px;
 }
-QWidget#DolphinSectionHeader QPushButton#DolphinSectionTitle { font-weight: normal; }
+QWidget#DolphinSectionHeader QPushButton#DolphinSectionTitle { font-weight: 600; color: #b6c1d1; }
 QWidget#DolphinFileArea, QFrame#DolphinFileFrame { background: palette(base); border: 0; border-radius: 0; }
 QWidget#DolphinFileFrame QWidget#DolphinSelectionBar {
     background: palette(alternate-base); border-top: 1px solid #3b3b3b;
 }
-QWidget#DolphinSelectionBar > QToolButton { padding: 0; border-radius: 4px; }
+QWidget#DolphinSelectionBar > QToolButton { padding: 0; border-radius: 6px; }
+QWidget#DolphinSelectionBar QLabel { color: #c1ccda; background: transparent; }
+QWidget#DolphinBatchBar, QWidget#DolphinClipboardNotice { background: #232934; border: 1px solid #404857; border-radius: 14px; }
 QWidget#DolphinSelectionBar > QToolButton:checked { background: palette(highlight); }
 )QSS").arg(palette.link().color().name());
 }

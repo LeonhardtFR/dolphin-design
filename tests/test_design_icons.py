@@ -18,7 +18,7 @@ class DesignIcons(unittest.TestCase):
                    jpg svg exe html audio code video archive font generic png webp gif image document
                    presentation sheet ods odp mp3 js cpp c sh xml tar deb rpm appimage package""".split()
         symbols = """home star image music video cube drive archive list folder cut copy paste
-                     rename delete sort view design preview new more back forward up refresh pin search""".split()
+                     rename delete sort view design preview new more back forward up refresh pin search organize""".split()
         for pack in PACKS + SYMBOLS:
             found = {f.stem for f in (ROOT / pack).glob("*.svg")}
             expected = set(symbols) if pack in SYMBOLS else set(names) | {k + "-small" for k in names}

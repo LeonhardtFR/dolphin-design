@@ -122,6 +122,32 @@ class BackupTests(unittest.TestCase):
             path.write_text(value)
             self.assertEqual(library.settings(installer), library.DEFAULTS)
 
+    def test_saved_searches_across_upgrade(self):
+        targets = {key: self.state / key for key in installer.TARGETS}
+        self.enterContext(patch.object(installer, "TARGETS", targets))
+        self.enterContext(patch.object(installer, "CONFIG", self.state))
+        self.enterContext(patch.object(installer, "RECORD", self.state))
+        self.enterContext(patch.object(library, "palette", return_value=""))
+        for key in installer.ASSETS:
+            targets[key].write_bytes(b"fixture")
+        assets = {k: installer.signature(targets[k]) for k in installer.ASSETS}
+        def snapshot(version):
+            installer.write_json(self.state / "etat.json", dict(version=version, fichiers=assets))
+            return library.checked(installer, library.capture(installer, "upgrade"))
+        path = library.locations(installer)["searches"]
+        old = snapshot("2.12.3")
+        self.assertNotIn("searches", old[1]["files"])
+        path.write_text('{"saved":["work"]}')
+        current = snapshot("2.13.0")
+        path.write_text('{"saved":["art"]}')
+        library.restore_preferences(installer, *old)
+        self.assertEqual(json.loads(path.read_text())["saved"], ["art"])
+        library.restore_preferences(installer, *current)
+        self.assertEqual(json.loads(path.read_text())["saved"], ["work"])
+        (current[0] / "searches").write_text("{}")
+        with self.assertRaises(ValueError):
+            library.checked(installer, current[0].name)
+
     def test_retention_and_pins(self):
         for n in range(6):
             self.sample(n)

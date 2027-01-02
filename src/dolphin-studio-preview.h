@@ -19,6 +19,18 @@ static QIcon studioCommandIcon(const DesignCommand &tool, const QString &style, 
     return key=="design" ? designBrand() : QIcon::fromTheme(tool.icon);
 }
 
+// Organize is a conditional folder action, not an item in the saved
+// tool order. Mirror its live placement in both toolbar previews.
+static constexpr DesignCommand studioOrganize{"organize","Organize","folder-new-symbolic"};
+static QStringList studioToolbar(QStringList keys,bool organizer)
+{
+    if (organizer) {
+        const auto i=keys.indexOf("design");
+        keys.insert(i>=0 ? i : keys.size()-int(keys.endsWith("preview")),QStringLiteral("organize"));
+    }
+    return keys;
+}
+
 // A high-DPI 1080x702 icon alone can occupy most of Qt's process-wide
 // pixmap cache. Keep one banner and four small previews for this dialog
 // instead. Reading at the target resolution also avoids an extra DPR scale.
@@ -92,7 +104,7 @@ private:
         QString icons, iconStyle;
         int gridSize;
         bool previews;
-        bool focus, hover, checked, unified;
+        bool focus, hover, checked, unified, organizer;
         QJsonValue tools;
         bool operator==(const RenderState &) const = default;
     };
@@ -105,7 +117,7 @@ private:
                                 palette().windowText().color(),font(),QIcon::themeName(),
                                 designIconStyle(),
                                 designPreferences().value("gridIconSize").toInt(),designFlag("folderPreviews"),hasFocus(),
-                                underMouse(),isChecked(),designFlag("unifiedHeader",false),
+                                underMouse(),isChecked(),designFlag("unifiedHeader",false),designFlag("organizer"),
                                 designPreferences().value("tools")};
         QPainter target(this);
         if (painted != state) {
@@ -184,9 +196,14 @@ private:
             p.fillRect(QRect(0,57,320,22),bar);
             int x=10;
             const auto &settings = designPreferences();
-            const auto keys=settings.contains("tools")?settings["tools"].toVariant().toStringList():designTools();
+            const auto keys=studioToolbar(settings.contains("tools")?settings["tools"].toVariant().toStringList():designTools(),state.organizer);
             for (auto k:keys) {
                 if (x>305) break;
+                if (k=="organize") {
+                    studioCommandIcon(studioOrganize,state.iconStyle,theme==3).paint(&p,x,60,14,14);
+                    x+=qMin(31,296/qMax(1,int(keys.size())));
+                    continue;
+                }
                 for (const auto &tool:designCommands)
                     if (k==QLatin1String(tool.id)) {
                         studioCommandIcon(tool,state.iconStyle,theme==3).paint(&p,x,60,14,14);
@@ -296,6 +313,11 @@ public:
             tile({232,76+qRound((1.-t)*5),163,90},panel);
             tile({236,80,155,40},Qt::transparent,label("Copy"),designSymbol("copy",QIcon::fromTheme("edit-copy")));
             tile({236,120,155,40},Qt::transparent,label("Rename"),designSymbol("rename",QIcon::fromTheme("edit-rename")));
+        }
+        if(key=="fxBasket") {
+            tile({260,155,165,36},dolphinMixColor(panel,selected,t),label("Collection")+"  "+QString::number(t>.5),collectionSymbol());
+            p.setOpacity(1.-t);
+            art("docs").paint(&p,180+qRound(150*t),60+qRound(95*t),30,30);
         }
         if(key=="fxPanel") {
             p.translate((1.-t)*158,0);

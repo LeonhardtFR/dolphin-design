@@ -14,14 +14,16 @@ from .library import t
 
 
 LIMIT = 1024 * 1024
-REQUIRED = ("tabs", "recents", "search", "quickLook", "pdf", "images", "folderColors",
+REQUIRED = ("tabs", "recents", "search", "pdf", "images", "folderColors",
             "swipe", "durations", "animations")
 ON = REQUIRED + ("selectionBubble", "clipboardFeedback", "removalFeedback", "quickActionColors",
                  "tabPeek", "navigationHistory", "trashSummary", "transferGraph",
                  "transferPinned", "folderPreviews", "fxHover", "fxFolder", "fxMenu",
-                 "fxTabs", "fxSection", "fxUsb", "fxTheme", "fxPanel")
-OFF = ("singleClick", "largeText", "updateBadge", "unifiedHeader", "classicMenus", "transferAutoFold")
+                 "fxTabs", "fxSection", "fxUsb", "fxTheme", "fxPanel", "fxBasket", "groupDownloads", "richTips", "organizer")
+OFF = ("localDiagnostics", "singleClick", "largeText", "updateBadge", "unifiedHeader", "classicMenus", "transferAutoFold")
 CHOICES = {
+    "basketMode": ("always", "auto", "off"),
+    "performanceMode": ("auto", "fluid", "economy"),
     "density": ("auto", "compact", "comfortable"),
     "motionSpeed": ("normal", "fast", "soft", "slow"),
     "iconStyle": ("fluent", "minimal", "classic"),
@@ -34,7 +36,8 @@ TOOLS = ("new", "cut", "copy", "paste", "rename", "trash", "sort", "view", "desi
          "preview", "terminal", "split", "hidden")
 DEFAULTS = {**dict.fromkeys(ON, True), **dict.fromkeys(OFF, False),
             **{key: values[0] for key, values in CHOICES.items()},
-            "padding": 0, "radius": 8, "transferTransparency": 5, "accent": "", "startupLocation": "computer",
+            "basketShortcut": "Shift+Space",
+            "padding": 0, "iconCacheMB": 64, "radius": 8, "transferTransparency": 5, "accent": "", "startupLocation": "computer",
             "tools": list(TOOLS[:10])}
 
 
@@ -43,12 +46,24 @@ def invalid():
                         "Réglages incompatibles. Le fichier d’origine est conservé."))
 
 
+# Keep the portable Qt shortcut format aligned with dolphin-basket-shortcut.h.
+BASKET_KEY = re.compile(r"(?:Shift\+Space|Pause|F(?:1[3-9]|2[0-4])|(?:Ctrl\+(?:Alt\+)?|Alt\+)(?:Shift\+)?"
+                        r"(?:[A-Z]|Space|F(?:[1-9]|1[0-9]|2[0-4])))")
+RESERVED = {"Ctrl+A", "Ctrl+C", "Ctrl+V", "Ctrl+X", "Ctrl+Z", "Ctrl+Y", "Ctrl+Shift+Z", "Ctrl+Shift+V",
+            "Ctrl+F", "Ctrl+T", "Ctrl+N", "Ctrl+W", "Ctrl+Q", "Ctrl+S", "Ctrl+L", "Ctrl+R", "Ctrl+H",
+            "Ctrl+Space", "Ctrl+Shift+N", "Ctrl+Shift+T", "Ctrl+Shift+W", "Alt+F4", "Alt+Space", "Ctrl+Alt+Space"}
+
+
 def validate(key, value):
     if key not in DEFAULTS or type(value) is not type(DEFAULTS[key]):
+        raise invalid()
+    if key == "basketShortcut" and (not BASKET_KEY.fullmatch(value) or value in RESERVED):
         raise invalid()
     if key in CHOICES and value not in CHOICES[key]:
         raise invalid()
     if key in ("radius", "padding", "transferTransparency") and not 0 <= value <= (16 if key == "radius" else 12):
+        raise invalid()
+    if key == "iconCacheMB" and not 16 <= value <= 128:
         raise invalid()
     if key == "accent" and value and not re.fullmatch(r"#[a-fA-F0-9]{6}", value):
         raise invalid()

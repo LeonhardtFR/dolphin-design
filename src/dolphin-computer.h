@@ -10,10 +10,38 @@ class DolphinFileFrame final : public QFrame
 public:
     using QFrame::QFrame;
 
+    // Only the inset card has corners of its own. In a flush view the
+    // window shapes the outer corners and the sidebar junction stays square.
+    void setInset(bool enabled)
+    {
+        if (inset == enabled)
+            return;
+        inset = enabled;
+        setProperty("edgeToEdge", !inset);
+        style()->unpolish(this);
+        style()->polish(this);
+        const int space = inset ? 1 : 0;
+        layout()->setContentsMargins(space, space, space, space);
+        updateCorners();
+        update();
+    }
+
 protected:
     void resizeEvent(QResizeEvent *event) override
     {
         QFrame::resizeEvent(event);
+        if (inset)
+            updateCorners();
+    }
+
+private:
+    bool inset = true;
+    void updateCorners()
+    {
+        if (!inset) {
+            clearMask();
+            return;
+        }
         QPainterPath corners;
         corners.addRoundedRect(QRectF(rect()), 10, 10);
         setMask(QRegion(corners.toFillPolygon().toPolygon()));

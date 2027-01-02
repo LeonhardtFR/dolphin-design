@@ -153,7 +153,24 @@ void exercise(Manager &ui,bool fresh) {
     require(transparency()==12,"transparency survives position changes");
     require(flag("transferPinned")->isChecked() && flag("transferAutoFold")->isChecked(),"saved transfers");
     hit("group-3");fit();
-    if (fresh) hit("move-down");
+    auto *shortcut=ui.findChild<QKeySequenceEdit *>("setting-basketShortcut");
+    require(shortcut && shortcut->isVisible(),"basket shortcut editor");
+    const auto key=[&]{ return shortcut->keySequence().toString(QKeySequence::PortableText); };
+    require(key()==(fresh?"Shift+Space":"Alt+B"),"default or saved basket chord");
+    choose("basketMode",2);
+    require(!shortcut->isEnabled(),"shortcut unavailable with basket off");
+    choose("basketMode",0);
+    require(shortcut->isEnabled(),"shortcut available with basket on");
+    if (fresh) {
+        shortcut->setKeySequence(QKeySequence("Ctrl+C"));
+        require(key()=="Shift+Space","reject a clipboard conflict");
+        shortcut->setKeySequence(QKeySequence("Alt+B"));
+        require(key()=="Alt+B","assign a different shortcut");
+        hit("move-down");
+    } else {
+        press(ui.findChild<QToolButton *>("setting-basketShortcutReset"));
+        require(key()=="Shift+Space","reset basket shortcut");
+    }
     hit("group-4");fit();
     if (fresh) {
         press(flag("animations"));

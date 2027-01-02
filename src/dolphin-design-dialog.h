@@ -229,6 +229,10 @@ public:
         hiddenChoice->setChecked(hiddenFiles && hiddenFiles->isChecked());
         connect(hiddenChoice,&QCheckBox::toggled,this,[this]{edited();});
         toggle("tabPeek",label("Tab previews"));
+        toggle("organizer",label("Show Organize in the toolbar"));
+        toggle("groupDownloads",label("Group Downloads by date in icon view"));
+        toggle("richTips",label("Detailed file tooltips"));
+        toggle("localDiagnostics",label("Show local diagnostics"));
         toggle("transferPinned",label("Always show the transfer indicator"));
         toggle("transferAutoFold",label("Collapse after completion"));
         toggle("transferGraph",label("Transfer speed graph"));
@@ -557,14 +561,31 @@ public:
             selection->addWidget(boxes[id]);
         features->addWidget(heading(label("Navigation and files"),16));
         auto *navigation=switchGroup(features);
-        for (const auto &id : {"tabs","tabPeek","recents","navigationHistory","search","swipe","trashSummary"}) {
+        for (const auto &id : {"tabs","tabPeek","recents","navigationHistory","search","swipe","trashSummary","groupDownloads"}) {
             navigation->addWidget(boxes[id]);
             if (QLatin1String(id)=="navigationHistory") navigation->addWidget(hiddenChoice);
         }
         features->addWidget(heading(label("Previews and effects"),16));
         auto *previews=switchGroup(features);
-        for (const auto &id : {"quickLook","pdf","images","durations","folderColors"})
+        for (const auto &id : {"pdf","images","durations","folderColors","richTips"})
             previews->addWidget(boxes[id]);
+        features->addWidget(heading(label("Performance"),16));
+        auto *performance=switchGroup(features);
+        auto *modes=new QFormLayout;
+        performanceMode=new DolphinDesignCombo(this);
+        performanceMode->setObjectName("DesignPerformanceMode");
+        performanceMode->addItems({label("Automatic"), label("Maximum fluidity"), label("Resource saver")});
+        modes->addRow(label("Performance mode"),performanceMode);
+        iconCache=new QSpinBox(this);
+        iconCache->setObjectName("DesignIconCache");
+        iconCache->setRange(16,128);
+        iconCache->setSuffix(label(" MB"));
+        iconCache->setSingleStep(8);
+        connect(iconCache,&QSpinBox::valueChanged,this,[this]{edited();});
+        modes->addRow(label("Icon cache limit"),iconCache);
+        performance->addLayout(modes);
+        performance->addWidget(boxes["localDiagnostics"]);
+        features->addWidget(note(label("Resource saver limits the icon cache to 24 MB and reduces animation. Diagnostics stay on this computer.")));
         features->addWidget(note(label("Reopen Dolphin to apply all feature changes.")));
         features->addStretch();
         profilePage(library);
@@ -725,6 +746,9 @@ private:
     StudioPageDelegate *pageDelegate;
     QAction *searchIcon;
     QLineEdit *search,*nameEdit;
+    QComboBox *basketChoice, *performanceMode;
+    BasketShortcut::Editor *basketShortcut;
+    QSpinBox *iconCache;
     QComboBox *toolStyle;
     QComboBox *transferPosition;
     QSlider *transferTransparency;

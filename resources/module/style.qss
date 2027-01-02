@@ -247,6 +247,7 @@ QWidget#DolphinBatchBar, QWidget#DolphinClipboardNotice {
     border: 1px solid palette(mid);
     border-radius: 12px;
 }
+QFrame#DolphinBatchSeparator { background: palette(midlight); border: none; }
 QWidget#DolphinClipboardNotice > QLabel { background: transparent; }
 QWidget#DolphinClipboardNotice > QLabel#DolphinClipboardStatus, QWidget#DolphinBatchBar > QLabel { background: transparent; font-weight: 600; }
 QWidget#DolphinBatchBar > QToolButton, QWidget#DolphinClipboardNotice > QToolButton {
@@ -271,10 +272,15 @@ QWidget#DolphinSelectionBar > QToolButton#DolphinSelectionOpen { background: pal
 QWidget#DolphinSelectionBar > QToolButton:hover { background: palette(button); }
 QWidget#DolphinSelectionBar > QToolButton[dolphinKeyboardFocus="true"]:focus { border-color: palette(link); }
 
+QLabel#DolphinLayoutHeading {
+    background: transparent;
+    border: 0;
+    color: palette(placeholder-text);
+    font-weight: 600;
+}
 QWidget#DolphinViewSwitch {
-    border: 1px solid palette(mid);
-    border-radius: 8px;
-    background: palette(window);
+    border: 0;
+    background: transparent;
 }
 
 QWidget#DolphinViewSwitch > QToolButton, QToolButton#DolphinSectionToggle, QToolButton#DolphinPreviewOpenPdf,
@@ -678,6 +684,7 @@ QFrame#DolphinFileFrame {
     border: 1px solid palette(mid);
     border-radius: 10px;
 }
+QFrame#DolphinFileFrame[edgeToEdge="true"] { border: 0; border-radius: 0; }
 QWidget#DolphinFileFrame QWidget#DolphinSelectionBar { background: palette(base); }
 QWidget#DolphinComputerHeader {
     border: 0;
@@ -946,11 +953,11 @@ QWidget#DolphinSearchPanel QComboBox {
     border: 1px solid transparent;
     border-radius: 7px;
     min-height: 22px;
-    padding: 5px 6px 5px 9px;
+    padding: 5px 24px 5px 9px;
 }
 QWidget#DolphinSearchPanel QWidget#DolphinSearchFilter[active="true"] QComboBox {
     color: palette(highlighted-text);
-    padding-right: 1px;
+    padding-right: 23px;
 }
 QWidget#DolphinSearchPanel QComboBox:hover { border-color: palette(placeholder-text); }
 QWidget#DolphinSearchPanel QComboBox:focus { border-color: palette(link); }
@@ -1083,7 +1090,6 @@ QFrame#DesignPanel QPushButton:focus, QDialogButtonBox#DesignActions QPushButton
 }
 QFrame#DesignPanel QPushButton:disabled { border-color: transparent; color: palette(placeholder-text); }
 QDialogButtonBox#DesignActions QPushButton { min-width: 88px; }
-QDialog#DolphinQuickLook QPlainTextEdit { border: 0; padding: 8px; }
 /* QToolBarLayout reserves the largest padding on both axes. Keep this
    smaller than the vertical space left by the narrowest toolbar. */
 KToolBar#mainToolBar, QToolBar#DolphinCommands { padding: 2px; }
@@ -1203,3 +1209,30 @@ QToolButton#DolphinDriveOfflineMenu::menu-indicator { image: none; }
 QPushButton#DolphinDriveBackdrop, QPushButton#DolphinDriveBackdrop:hover {
     background: rgba(0,0,0,55); border: none; border-radius: 0;
 }
+
+QDialog#DolphinOrganizer { background: palette(window); }
+QDialog#DolphinOrganizer QTreeWidget {
+    background: palette(window);
+    outline: none;
+    border: none;
+    padding: 0;
+}
+QDialog#DolphinOrganizer QHeaderView::section {
+    background: palette(window); color: palette(window-text); padding: 5px; border: 0;
+}
+QDialog#DolphinOrganizer QTreeWidget::item { padding: 1px 5px; border: 0; }
+QDialog#DolphinOrganizer QTreeWidget::item:hover { background: palette(button); border-radius: 6px; }
+QDialog#DolphinOrganizer QToolButton { border: none; border-radius: 6px; }
+QDialog#DolphinOrganizer QToolButton:hover { background: palette(midlight); }
+
+QWidget#DolphinSearchPanel QToolButton#DolphinFindCopies,
+QWidget#DolphinSearchPanel QToolButton#DolphinSaveSearch,
+QWidget#DolphinSearchPanel QToolButton#DolphinReviewCopies {
+    background: palette(window); color: palette(window-text);
+    border: 1px solid transparent; border-radius: 7px; padding: 2px 8px;
+}
+QWidget#DolphinSearchPanel QToolButton#DolphinFindCopies:hover,
+QWidget#DolphinSearchPanel QToolButton#DolphinSaveSearch:hover,
+QWidget#DolphinSearchPanel QToolButton#DolphinReviewCopies:hover { background: palette(button); }
+QWidget#DolphinSearchPanel QToolButton#DolphinFindCopies:checked { background: palette(highlight); color: palette(highlighted-text); }
+QWidget#DolphinSearchPanel QToolButton#DolphinSaveSearch:disabled { color: palette(placeholder-text); }

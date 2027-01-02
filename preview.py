@@ -57,12 +57,12 @@ def samples(home):
     for folder in folders:
         (home / folder).mkdir()
     title = "Bienvenue" if fr else "Welcome"
-    text = ("Aperçu de Dolphin Design 2.12.3\n\nCe profil est temporaire. Ne déplacez pas de vrais fichiers ici.\n"
-            "Espace ouvre un aperçu. Clic droit sur un onglet pour créer un groupe ou l’épingler.\n"
+    text = ("Aperçu de Dolphin Design 2.13.5\n\nCe profil est temporaire. Ne déplacez pas de vrais fichiers ici.\n"
+            "Faites un clic droit sur un onglet pour créer un groupe ou l’épingler.\n"
             "Choisissez votre thème dans Design → Apparence.\n"
             "Ouvrez Affichage pour choisir une couleur de dossier ou configurer le design.\n"
-            if fr else "Dolphin Design 2.12.3 preview\n\nTemporary profile. Do not move real files here.\n"
-            "Press Space to preview a file. Right-click a tab to pin it or create a group.\n"
+            if fr else "Dolphin Design 2.13.5 preview\n\nTemporary profile. Do not move real files here.\n"
+            "Right-click a tab to pin it or create a group.\n"
             "Choose a theme under Design → Appearance.\n"
             "Use View to color a folder or configure the design.\n")
     (home / f"{title}.txt").write_text(text)
@@ -92,7 +92,7 @@ def start(home, module, env, folders, *, driver=None):
 
 def preview_kit():
     # Keep a preview-only build separate from the installer's resources.
-    for root in (RES, ROOT / "build/preview-2.12.3", ROOT / "build/preview"):
+    for root in (RES, ROOT / "build/preview-2.13.5", ROOT / "build/preview"):
         if (root / "compatibility.json").is_file() and all(
                 (root / "module" / name).is_file() for name in (*runtime.MODULES, "style.qss")):
             return root

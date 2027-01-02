@@ -31,8 +31,8 @@ def main(build, test, manager):
             shutil.copy2(build / name, res / "module")
         shutil.copy2(manager, res / "dolphin-design-manager")
         shutil.copy2("installer.py", kit)
-        if Path("docs/2.12.3").is_dir():
-            shutil.copytree("docs/2.12.3", kit / "docs/2.12.3")
+        if Path("docs/2.13.5").is_dir():
+            shutil.copytree("docs/2.13.5", kit / "docs/2.13.5")
         subprocess.run([sys.executable, "-B", res / "module/runtime.py", "--manifest", res],
                        check=True, env=env, timeout=30)
         for lang in ("fr", "en"):
@@ -42,6 +42,7 @@ def main(build, test, manager):
                            cwd=home, env=env, check=True, timeout=40)
             state = json.loads((home / ".config/dolphin-design.json").read_text())
             assert state["startupLocation"] == "home"
+            assert state["basketShortcut"] == ("Alt+B" if lang == "fr" else "Shift+Space")
             assert state["iconStyle"] == ("minimal" if lang == "fr" else "fluent")
             assert state["transferPinned"] is True and state["transferPosition"] == "bottom"
             assert state["transferAutoFold"] is True and state["fxFolder"] is False

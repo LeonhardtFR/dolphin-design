@@ -1,3 +1,17 @@
+#include <QTextCharFormat>
+#include <sys/stat.h>
+#include <sys/resource.h>
+#include <cerrno>
+#include <unistd.h>
+#include <QThread>
+#include <QHeaderView>
+#include <QMimeDatabase>
+#include <QRegularExpression>
+#include <QListView>
+#include <QStandardItemModel>
+#include <fcntl.h>
+#include <KIO/CopyJob>
+#include <KIO/FileUndoManager>
 #include <QtDBus/QDBusConnection>
 #include <QtDBus/QDBusMessage>
 #include <QtDBus/QDBusPendingReply>
@@ -51,6 +65,7 @@
 #include <QJsonArray>
 #include <QHelpEvent>
 #include <QPropertyAnimation>
+#include <QDrag>
 #include <QDragMoveEvent>
 #include <QJsonObject>
 #include <cstdio>
@@ -100,6 +115,7 @@
 #include <QThreadPool>
 #include <memory>
 #include <QSet>
+#include <QKeySequenceEdit>
 #include <QShortcut>
 #include <QShortcutEvent>
 #include <QListWidget>
@@ -259,6 +275,8 @@ static QColor designReadableAccent(QColor requested, QColor base, QColor text);
 #include "dolphin-computer.h"
 static QIcon dolphinLocationIcon(const QUrl &url);
 #include "dolphin-drive-tree.h"
+#include "dolphin-choice-delegate.h"
+#include "dolphin-finder.h"
 #include "dolphin-sidebar.h"
 #include "dolphin-history-swipe.h"
 #include "dolphin-pdf-preview.h"
@@ -266,13 +284,13 @@ static QIcon dolphinLocationIcon(const QUrl &url);
 #include "dolphin-theme.h"
 #include "dolphin-header.h"
 #include "dolphin-window-chrome.h"
+QString detailsSizeText(qint64 bytes);
 #include "dolphin-search.h"
 #include "dolphin-sort.h"
 #include "dolphin-image-inspector.h"
 #include "dolphin-studio-preview.h"
 #include "dolphin-studio-navigation.h"
 #include "dolphin-design-dialog.h"
-#include "dolphin-quick-look.h"
 #include "dolphin-folder-dialog.h"
 #include "dolphin-context.h"
 #include "dolphin-file-motion.h"
@@ -506,6 +524,8 @@ static int dolphinDuration(int ms)
 }
 
 #include "dolphin-transfers.h"
+#include "dolphin-basket.h"
+#include "dolphin-organizer.h"
 
 class DolphinPageFade final : public QWidget
 {
@@ -685,23 +705,27 @@ public:
         setupFavorites();
         setupPreview();
         setupSelection();
-        new DolphinContextCommands(window, [this](const QUrl &url) { openUrl(url); },
-            [this](const QUrl &url) { showQuickLook(url); }, [this] { dismissClipboard(); });
-        new DolphinQuickLookKeys(window, [this](QWidget *focus) -> QUrl {
-            if (inComputer)
-                return {};
-            if (inSearch && searchPanel && (focus == searchPanel->list || searchPanel->list->isAncestorOf(focus)))
-                return searchPanel->selectedUrl();
-            auto *view = activeFileView();
-            if (!view || !view->isAncestorOf(focus))
-                return {};
-            for (auto *parent = focus; parent && parent != view; parent = parent->parentWidget()) {
-                if (parent->inherits("KItemListContainer")) {
-                    return singleSelection(view, selectedCount(view));
-                }
+        auto *bridge = new DolphinContextCommands(window, [this](const QUrl &url) { openUrl(url); },
+            [this] { dismissClipboard(); });
+        bridge->collect = [this](const QList<QUrl> &urls){ if (basket) basket->add(urls); };
+        new BasketUI::Keys(this,window,[this](QWidget *focus,bool activate) {
+            if (inComputer || !basket || !basket->enabled()) return false;
+            if (inSearch) {
+                if (!searchPanel || (focus!=searchPanel->list && !searchPanel->list->isAncestorOf(focus))) return false;
+            } else {
+                auto *view=activeFileView();
+                if (!view || !view->isAncestorOf(focus) || !selectedCount(view)) return false;
+                bool canvas=false;
+                for (auto *w=focus;w && w!=view;w=w->parentWidget())
+                    if (w->inherits("KItemListContainer")) {canvas=true;break;}
+                if (!canvas) return false;
             }
-            return {};
-        }, [this](const QUrl &url) { showQuickLook(url); });
+            if (!activate && !inSearch) return currentLocation().scheme()!="trash";
+            const auto files=flowSelection();
+            if (files.isEmpty() || files.first().scheme()=="trash") return false;
+            if (activate) basket->add(files);
+            return true;
+        });
         if (tabs && fileFrame) {
             connect(tabs, &QTabWidget::currentChanged, this, [this](int index) {
                 if (index < 0 || !fileFrame || !tabs || tabs->count() < 2 || !designFlag("fxTabs") || !dolphinMotionEnabled(fileFrame))
@@ -1059,6 +1083,9 @@ private:
     int previewDragY = 0;
     int previewDragHeight = 0;
     QPointer<TransferUI::Panel> transfers;
+    QPointer<BasketUI::Panel> basket;
+    QPointer<QToolButton> organizeButton, batchBasket;
+    QPointer<QAction> organizePlacement;
     QPointer<QAction> transferHistory;
     QPointer<QWidget> selectionBar;
     QPointer<QWidget> batchBar, batchView, batchSurface;
@@ -1069,6 +1096,7 @@ private:
     int feedbackCount=0;
     QPointer<const QMimeData> feedbackSource;
     bool feedbackAttached=false;
+    QUrl feedbackUrl;
     QString feedbackName, removalName, removalVerb;
     QTimer removalTimer;
     QPointer<QWidget> clipboardNotice;
@@ -1380,7 +1408,7 @@ private:
             const auto url = currentLocation();
             const auto folder = (inSearch ? searchBase(url) : url).fileName();
             const auto hint = folder.isEmpty() ? label("Find") : label("Search in %1").arg(folder);
-            searchInput->setPlaceholderText(searchInput->fontMetrics().elidedText(hint, Qt::ElideMiddle, width - 46));
+            searchInput->setPlaceholderText(searchInput->fontMetrics().elidedText(hint, Qt::ElideMiddle, width - (finderAction ? 72 : 46)));
         } else if (searchInput->placeholderText() != label("Find")) {
             searchInput->setPlaceholderText(label("Find"));
         }
@@ -1725,7 +1753,18 @@ private:
         }
         setupAppearanceMenu();
         designButton = studioButton(commands);
+        organizeButton = iconButton(commands, "DolphinOrganize", "folder-new-symbolic", "Organize");
+        organizeButton->setIcon(QIcon::fromTheme("folder-new-symbolic", QIcon::fromTheme("folder-new")));
+        organizePlacement = commands->addWidget(organizeButton);
         placements["design"] = commands->addWidget(designButton);
+        connect(organizeButton, &QToolButton::clicked, this, [this] {
+            const auto url = currentLocation();
+            if (inSearch || inComputer || !url.isLocalFile() || !url.host().isEmpty()) return;
+            auto *view = activeFileView();
+            if (!view || !searchApi.url || url != searchApi.url(view)) return;
+            auto *dialog = new DolphinOrganizer(window, url.toLocalFile());
+            dialog->open();
+        });
         placements["new"] = createPlacement;
         placements["sort"] = sortPlacement;
         for (const auto &[key,id] : std::array<std::pair<const char *,const char *>,3>{
@@ -2004,6 +2043,8 @@ private:
 
     // Set the starting zoom once per grid view. Never fight Ctrl+wheel,
     // modify Details/Compact, or persist a temporary Studio preview in KDE.
+    #include "dolphin-flow-view.h"
+
     void syncGridZoom()
     {
         if (inComputer || inSearch || !tabs || !tabs->currentWidget()) return;
@@ -2191,7 +2232,13 @@ private:
         appearanceButton = iconButton<OnyxMenuButton>(commands, "DolphinAppearance", "view-grid-symbolic", "View");
         auto *menu = new QMenu(appearanceButton);
         menu->setObjectName(QStringLiteral("DolphinAppearanceMenu"));
-        menu->addSection(label("Layout"));
+        auto *layoutTitle=new QWidgetAction(menu);
+        auto *heading=new QLabel(label("Layout"),menu);
+        heading->setObjectName("DolphinLayoutHeading");
+        heading->setContentsMargins(9,4,9,5);
+        layoutTitle->setDefaultWidget(heading);
+        layoutTitle->setEnabled(false);
+        menu->addAction(layoutTitle);
         auto *switchAction = new QWidgetAction(menu);
         auto *group = new QWidget(menu);
         group->setObjectName(QStringLiteral("DolphinViewSwitch"));
@@ -2474,6 +2521,10 @@ private:
             else
                 commands->insertAction(toolbarGap, placement);
         }
+        if (organizePlacement) {
+            auto *before=order.contains("design") ? placements.value("design") : toolbarGap.data();
+            commands->insertAction(before,organizePlacement);
+        }
         if (trashPlacement) commands->insertAction(toolbarGap,trashPlacement);
         if (restorePlacement) commands->insertAction(toolbarGap,restorePlacement);
         if (summaryPlacement) commands->insertAction(toolbarGap,summaryPlacement);
@@ -2502,7 +2553,7 @@ private:
         // Plasma may supply a separate, smaller toolbar font. Keep the KDE
         // text size while retaining each control's own font weight.
         const auto textSize = window->font().pointSizeF();
-        for (auto *button : {createButton.data(), sortButton.data(), appearanceButton.data(), designButton.data(), previewButton.data(),
+        for (auto *button : {createButton.data(), sortButton.data(), appearanceButton.data(), designButton.data(), organizeButton.data(), previewButton.data(),
                              trashButton.data(), manageDrives.data(), manageClassic.data(), searchShortcut.data(), gridButton.data(), listButton.data(), compactButton.data()}) {
             if (button && textSize > 0 && !qFuzzyCompare(button->font().pointSizeF(), textSize)) {
                 auto font = button->font();
@@ -2534,9 +2585,17 @@ private:
                 if (toolbar->layout()) toolbar->layout()->invalidate();
             }
         }
+        const auto folder=currentLocation();
+        const bool allowOrganizer = organizePlacement && designFlag("organizer") && !inComputer && !inSearch &&
+            folder.isLocalFile() && folder.host().isEmpty() && folder.path()!="/";
         int labelled = 66 + (transfers ? transfers->toolbarWidth() : 0) + (inComputer && sharedChrome && manageDrives ? manageDrives->sizeHint().width() + 6 : 0); // outer margins and the overflow button
         for (auto *button : {createButton.data(), sortButton.data(), appearanceButton.data(), designButton.data(), previewButton.data(),
                              trash ? trashButton.data() : nullptr}) {
+            if ((button==createButton && !renderedTools.contains("new")) ||
+                (button==sortButton && !renderedTools.contains("sort")) ||
+                (button==appearanceButton && !renderedTools.contains("view")) ||
+                (button==designButton && !renderedTools.contains("design")) ||
+                (button==previewButton && !renderedTools.contains("preview"))) continue;
             if (button && (sharedChrome || !inComputer || button == appearanceButton)) {
                 // KDE inserts mnemonic markers after the toolbar is visible.
                 // Counting those as text made the clipboard group disappear at 580 px.
@@ -2547,6 +2606,9 @@ private:
         const auto styleKey = designPreferences().value("toolStyle").toString();
         const auto style = width < labelled + (onyx ? 30 : 0) || styleKey == "icons"
             ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon;
+        // Compute the pre-existing edit actions first. Organize can shed
+        // its label before any of the user's everyday commands disappear.
+        if (styleKey=="icons") labelled=66+(transfers?transfers->toolbarWidth():0)+5*42;
         const bool standard = renderedTools == designTools();
         const bool full = styleKey == "full" && width > labelled + 730;
         const bool showEdits = width >= labelled + (onyx ? 170 : 130);
@@ -2571,6 +2633,14 @@ private:
                 if (button->maximumWidth() != extent) button->setFixedWidth(extent);
             }
         }
+        if (organizePlacement && organizeButton) {
+            const int editSpace=showEdits?(full?730:onyx?202:135):0;
+            const int remaining=width-(style==Qt::ToolButtonIconOnly?287:labelled)-editSpace;
+            const auto fit=remaining < organizeButton->fontMetrics().horizontalAdvance(organizeButton->text())+48
+                ? Qt::ToolButtonIconOnly : style;
+            if (organizeButton->toolButtonStyle()!=fit) organizeButton->setToolButtonStyle(fit);
+            organizePlacement->setVisible(allowOrganizer);
+        }
         if (trashButton && trashButton->toolButtonStyle() != style) trashButton->setToolButtonStyle(style);
         if (createButton && createButton->defaultAction()) {
             createButton->setEnabled(!inComputer && createButton->defaultAction()->isEnabled());
@@ -2594,6 +2664,7 @@ private:
             if (button->icon().cacheKey()!=glyph.cacheKey()) button->setIcon(glyph);
         };
         useSymbol(appearanceButton,"view");
+        useSymbol(organizeButton,"organize");
         useSymbol(sortButton,"sort");
         useSymbol(previewButton,"preview");
         // A native QAction can be re-enabled and immediately disabled by the
@@ -2811,6 +2882,45 @@ private:
         sidebar->attachFavoritesRows(rows);
         buildFavorites();
         favoriteHeader->show();
+        if (customSearch) syncFinderSidebar();
+    }
+
+    void syncFinderSidebar()
+    {
+        if (!sidebar) return;
+        auto *rows = new QWidget(window);
+        auto *column = new QVBoxLayout(rows);
+        column->setContentsMargins(0,0,0,0);
+        column->setSpacing(2);
+        for (const auto &[id,title] : DolphinFinder::saved()) {
+            auto *entry=new DolphinFavoriteButton(rows);
+            entry->setObjectName("DolphinFavorite");
+            entry->setProperty("searchShortcut",id);
+            entry->setAccessibleName(title);
+            entry->setText(QString(title).replace("&","&&"));
+            entry->setIcon(QIcon::fromTheme(id=="today" ? "view-calendar-day" : "system-search-symbolic",
+                                            QIcon::fromTheme("system-search")));
+            entry->setIconSize({19,19});
+            entry->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
+            entry->setFixedHeight(qMax(30,entry->fontMetrics().height()+10));
+            const bool preset = id=="today" || id=="large";
+            const auto context = preset ? QStandardPaths::writableLocation(QStandardPaths::DownloadLocation) : QString();
+            entry->setToolTip(Qt::convertFromPlainText(context.isEmpty()?title:title+"\n"+QDir(context).dirName()));
+            connect(entry,&QPushButton::clicked,this,[this,id]{openFinderSearch(id);});
+            if (id.startsWith("s-")) {
+                entry->setContextMenuPolicy(Qt::CustomContextMenu);
+                connect(entry,&QWidget::customContextMenuRequested,this,[this,id,entry](const QPoint &pt){
+                    auto *menu=new QMenu(entry);
+                    menu->setAttribute(Qt::WA_DeleteOnClose);
+                    menu->addAction(label("Remove saved search"),this,[this,id]{
+                        if (DolphinFinder::forget(id)) syncFinderSidebar();
+                    });
+                    menu->popup(entry->mapToGlobal(pt));
+                });
+            }
+            column->addWidget(entry);
+        }
+        sidebar->replaceSavedSearches(rows);
     }
 
     void buildFavorites()
@@ -3274,52 +3384,13 @@ private:
         }
     }
 
-    void showQuickLook(const QUrl &url)
+    QList<QUrl> flowSelection()
     {
-        if (inComputer || !designFlag("quickLook") || !url.isLocalFile() ||
-            window->findChild<QDialog *>(QStringLiteral("DolphinQuickLook")))
-            return;
-        const QFileInfo target(url.toLocalFile());
-        if (!target.isFile() || !target.isReadable())
-            return;
-        // Only use the live model's ordering. Never enumerate a directory or fetch remote files.
-        QList<QUrl> files;
-        auto *view = activeFileView();
-        if (inSearch && searchPanel) {
-            auto *model = searchPanel->list->model();
-            for (int i = 0; i < model->rowCount(); ++i) {
-                const auto index = model->index(i, 0);
-                const auto file = index.data(DolphinSearchResults::Url).toUrl();
-                if (file.isLocalFile() && !index.data(DolphinSearchResults::Directory).toBool())
-                    files.append(file);
-            }
-        } else if (view && searchApi.items) {
-            const auto items = searchApi.items(view);
-            for (const auto &item : items)
-                if (item.isLocalFile() && !item.isDir())
-                    files.append(item.url());
-        }
-        auto *dialog = new DolphinQuickLook(window, url, std::move(files),
-            [this, source = QPointer<QWidget>(view)](const QUrl &next) {
-                if (inSearch && searchPanel) {
-                    auto *list = searchPanel->list;
-                    auto *model = list->model();
-                    for (int i = 0; i < model->rowCount(); ++i) {
-                        auto index = model->index(i, 0);
-                        if (index.data(DolphinSearchResults::Url).toUrl() == next) {
-                            list->setCurrentIndex(index);
-                            break;
-                        }
-                    }
-                } else if (source && source == activeFileView() && searchApi.available() &&
-                           searchApi.mirror(source, {next})) {
-                    if (searchApi.notify)
-                        searchApi.notify(source);
-                    keepCurrentSelectionVisible();
-                    refresh.start();
-                }
-            });
-        dialog->open();
+        if (inComputer) return {};
+        if (inSearch) return finderSelection();
+        auto *view=activeFileView();
+        if (!view || !searchApi.selected || !searchApi.url || searchApi.url(view)!=currentLocation()) return {};
+        return searchApi.selected(view).urlList();
     }
 
     QWidget *activeFileView()
@@ -3354,6 +3425,10 @@ private:
                 QObject::connect(view, SIGNAL(itemCountChanged()), &refresh, SLOT(start()));
                 QObject::connect(view, SIGNAL(sortRoleChanged(QByteArray)), &searchRefresh, SLOT(start()));
                 QObject::connect(view, SIGNAL(sortOrderChanged(Qt::SortOrder)), &searchRefresh, SLOT(start()));
+                QObject::connect(view, SIGNAL(sortRoleChanged(QByteArray)), &refresh, SLOT(start()));
+                QObject::connect(view, SIGNAL(sortOrderChanged(Qt::SortOrder)), &refresh, SLOT(start()));
+                if (view->metaObject()->indexOfSignal("groupedSortingChanged(bool)")>=0)
+                    QObject::connect(view, SIGNAL(groupedSortingChanged(bool)), &refresh, SLOT(start()));
                 loadingStarted.setMapping(view, view);
                 loadingFinished.setMapping(view, view);
                 if (customSearch) {
@@ -3404,372 +3479,7 @@ private:
         }
     }
 
-    void submitSearch()
-    {
-        if (!searchInput || !searchPanel)
-            return;
-        const auto current = currentLocation();
-        const auto term = searchInput->text().trimmed();
-        if (term.isEmpty() || !current.isValid())
-            return;
-        auto *tab = tabs ? tabs->currentWidget() : nullptr;
-        const auto home = QUrl::fromLocalFile(QDir::homePath());
-        QUrl base = current;
-        if (current.scheme() == QLatin1String("filenamesearch")) {
-            base = tab ? tab->property("dolphinSearchBase").toUrl() : QUrl();
-            if (!base.isValid())
-                base = QUrl(QUrlQuery(current).queryItemValue(QStringLiteral("url"), QUrl::FullyDecoded));
-        }
-        if (!base.isValid())
-            base = home;
-        if (tab)
-            tab->setProperty("dolphinSearchBase", base);
-        const auto from = current.scheme() != QLatin1String("filenamesearch") ||
-            searchPanel->scope->currentIndex() == 0 ? base : home;
-        QUrl url;
-        url.setScheme(QStringLiteral("filenamesearch"));
-        QUrlQuery query;
-        query.addQueryItem(QStringLiteral("search"), QString::fromLatin1(QUrl::toPercentEncoding(term)));
-        query.addQueryItem(QStringLiteral("url"), QString::fromLatin1(QUrl::toPercentEncoding(from.toString())));
-        query.addQueryItem(QStringLiteral("title"), QString::fromLatin1(QUrl::toPercentEncoding(label("Search: %1").arg(term))));
-        url.setQuery(query);
-        if (url == current)
-            return;
-        // Switching the stack first prevents the native search bar from
-        // flashing while Dolphin handles the new URL synchronously.
-        if (!inSearch)
-            contentStack->setCurrentWidget(searchPanel);
-        openUrl(url);
-        if (!inSearch && currentLocation().scheme() != QLatin1String("filenamesearch"))
-            contentStack->setCurrentWidget(nativeArea);
-        refresh.start();
-    }
-
-    void hideNativeSearchBar(QWidget *view)
-    {
-        auto *container = view ? view->parentWidget() : nullptr;
-        if (!container)
-            return;
-        for (auto *bar : container->findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly)) {
-            // Dolphin 25.04 uses DolphinSearchBox. Its delayed search can
-            // replace the title and clear a selection the user just made.
-            if (!bar->inherits("Search::Bar") && !bar->inherits("DolphinSearchBox"))
-                continue;
-            if (!bar->isHidden() || bar->isEnabled()) {
-                // The native pane is hidden behind our results, so Dolphin's
-                // visibility check cannot close its bar when the URL changes.
-                bar->setEnabled(false);
-                bar->hide();
-                if (bar->metaObject()->indexOfMethod("visibilityChanged(bool)") >= 0)
-                    QMetaObject::invokeMethod(bar, "visibilityChanged", Qt::DirectConnection, Q_ARG(bool, false));
-            }
-            return;
-        }
-    }
-
-    void leaveSearch()
-    {
-        const auto url = currentLocation();
-        searchExpanded = false;
-        if (url.scheme() == QLatin1String("filenamesearch")) {
-            hideNativeSearchBar(activeFileView());
-            openUrl(searchBase(url));
-        }
-        if (searchInput) {
-            searchInput->clear();
-            searchInput->clearFocus();
-        }
-        updateSearchMode();
-        updateNavigation();
-        QTimer::singleShot(0, this, [this] {
-            if (!inSearch && !searchExpanded && searchShortcut && searchShortcut->isVisible())
-                searchShortcut->setFocus(Qt::ShortcutFocusReason);
-        });
-        refresh.start();
-    }
-
-    QUrl searchBase(const QUrl &url) const
-    {
-        const auto *tab = tabs ? tabs->currentWidget() : nullptr;
-        auto base = tab ? tab->property("dolphinSearchBase").toUrl() : QUrl();
-        if (!base.isValid() || base.isEmpty())
-            base = QUrl(QUrlQuery(url).queryItemValue(QStringLiteral("url"), QUrl::FullyDecoded));
-        return base.isValid() && !base.isEmpty() ? base : QUrl::fromLocalFile(QDir::homePath());
-    }
-
-    void updateSearchMode()
-    {
-        if (!searchPanel || !searchInput)
-            return;
-        const auto url = currentLocation();
-        const auto name = QStringLiteral("filenamesearch");
-        const bool active = url.scheme() == name;
-        auto *view = active || inSearch ? activeFileView() : nullptr;
-        const bool enteringSearch = active && (!inSearch || observedSearchView != view);
-        // The panel is shared by the window. Park filters only when leaving
-        // the search in another pane or tab, never on Escape in the same view.
-        constexpr auto savedFilters = "dolphinSearchFilters";
-        if (observedSearchView && observedSearchView != view) {
-            observedSearchView->setProperty(savedFilters, QVariantMap{
-                {QStringLiteral("url"), observedSearchUrl},
-                {QStringLiteral("indexes"), searchPanel->filterIndexes()}});
-        }
-        if (active) {
-            const QUrlQuery query(url);
-            const auto term = query.queryItemValue(QStringLiteral("search"), QUrl::FullyDecoded);
-            const auto scope = QUrl(query.queryItemValue(QStringLiteral("url"), QUrl::FullyDecoded));
-            if (observedSearchUrl != url || observedSearchView != view) {
-                hideNativeSearchBar(view);
-                if (observedSearchView != view) {
-                    const auto saved = view ? view->property(savedFilters).toMap() : QVariantMap{};
-                    searchPanel->setFilterIndexes(saved.value(QStringLiteral("url")).toUrl() == url
-                        ? saved.value(QStringLiteral("indexes")).toList() : QVariantList{});
-                    if (view && !saved.isEmpty())
-                        view->setProperty(savedFilters, QVariant());
-                } else if (term != QUrlQuery(observedSearchUrl).queryItemValue(QStringLiteral("search"), QUrl::FullyDecoded)) {
-                    // A change of scope alone should keep the existing filters.
-                    searchPanel->setFilterIndexes({});
-                }
-                observedSearchUrl = url;
-                observedSearchView = view;
-                if (searchInput->text() != term)
-                    searchInput->setText(term);
-                if (auto *tab = tabs ? tabs->currentWidget() : nullptr;
-                    tab && !tab->property("dolphinSearchBase").toUrl().isValid())
-                    tab->setProperty("dolphinSearchBase", scope);
-                {
-                    const QSignalBlocker block(searchPanel->scope);
-                    searchPanel->scope->setCurrentIndex(scope == QUrl::fromLocalFile(QDir::homePath()) ? 1 : 0);
-                }
-                searchPanel->setScope(scope);
-                searchPanel->setQuery(term);
-                searchPanel->setResults({}, false);
-                searchRefresh.start();
-            }
-        } else if (inSearch) {
-            hideNativeSearchBar(observedSearchView);
-            searchRefresh.stop();
-            searchPanel->setFilterIndexes({});
-            searchPanel->setResults({}, true);
-            searchInput->clear();
-            observedSearchUrl.clear();
-            searchExpanded = false;
-            observedSearchView = nullptr;
-        }
-        if (active != inSearch) {
-            inSearch = active;
-            contentStack->setCurrentWidget(active ? static_cast<QWidget *>(searchPanel) : nativeArea.data());
-            if (!active && searchPanel->list->hasFocus() && nativeArea) {
-                nativeArea->setFocus(Qt::OtherFocusReason);
-            }
-        }
-        if (enteringSearch) {
-            // Until the first batch arrives there are no actionable rows.
-            syncSearchSelection();
-            // Dolphin also focuses its hidden file view when switching
-            // directly between two searches. Keep Escape in the visible UI.
-            QTimer::singleShot(0, this, [this] {
-                if (inSearch && searchInput && searchInput->isVisible() && !QApplication::activePopupWidget())
-                    searchInput->setFocus(Qt::ShortcutFocusReason);
-            });
-        }
-    }
-
-    void updateSearchResults()
-    {
-        if (!inSearch || !searchPanel)
-            return;
-        const auto *view = activeFileView();
-        if (view && view == observedSearchView && searchApi.url(view) == observedSearchUrl)
-            searchPanel->setResults(searchApi.items(view), view->property("dolphinLoadedSearch").toUrl() == observedSearchUrl);
-    }
-
-    bool syncSearchSelection()
-    {
-        if (!inSearch || syncingSearch || !searchPanel || !observedSearchView ||
-            observedSearchView != activeFileView() || searchApi.url(observedSearchView) != observedSearchUrl ||
-            currentLocation() != observedSearchUrl)
-            return false;
-        const QScopedValueRollback guard(syncingSearch, true);
-        const auto urls = searchPanel->selectedUrls();
-        if (searchApi.mirror(observedSearchView, urls))
-            return true;
-        // Avoid recursively changing the selection inside selectionChanged.
-        // Only clear the failed batch if it still belongs to this query.
-        QTimer::singleShot(0, this, [this, urls, view = observedSearchView, query = observedSearchUrl] {
-            if (inSearch && view && view == observedSearchView && query == observedSearchUrl &&
-                searchPanel && urls == searchPanel->selectedUrls()) {
-                searchPanel->list->clearSelection();
-                searchRefresh.start();
-                QToolTip::showText(QCursor::pos(), label("Results changed. Select the files again."), window);
-            }
-        });
-        return false;
-    }
-
-    void openSearchItem(const QUrl &url, bool directory)
-    {
-        if (!url.isValid())
-            return;
-        if (directory)
-            openUrl(url);
-        else
-            QDesktopServices::openUrl(url);
-    }
-
-    void searchContextMenu(const QPoint &point)
-    {
-        if (!inSearch || !searchPanel)
-            return;
-        auto *list = searchPanel->list;
-        const auto row = list->indexAt(point);
-        if (!row.isValid())
-            return;
-        const auto url = row.data(DolphinSearchResults::Url).toUrl();
-        const bool directory = row.data(DolphinSearchResults::Directory).toBool();
-        if (!list->selectionModel()->isSelected(row))
-            list->selectionModel()->setCurrentIndex(row, QItemSelectionModel::ClearAndSelect);
-        if (!url.isValid() || !syncSearchSelection())
-            return;
-        // Dolphin normally delays the edit-action update. Flush it before
-        // reading permissions, just as its native context menu does.
-        const QPointer<QWidget> view = observedSearchView;
-        const auto query = observedSearchUrl;
-        const auto urls = searchPanel->selectedUrls();
-        if (!urls.contains(url))
-            return;
-        if (searchApi.notify)
-            searchApi.notify(view);
-        auto *menu = new QMenu(list);
-        menu->setObjectName(QStringLiteral("DolphinSearchMenu"));
-        menu->setAttribute(Qt::WA_DeleteOnClose);
-        // Results can arrive, reorder or disappear while a menu is open.
-        // Never retain an index across that event loop, even a persistent one.
-        const auto valid = [this, view, query, urls] {
-            if (view && view == observedSearchView && query == observedSearchUrl &&
-                searchPanel && urls == searchPanel->selectedUrls() && syncSearchSelection())
-                return true;
-            QToolTip::showText(QCursor::pos(), label("Results changed. Select the files again."), window);
-            return false;
-        };
-        const auto add = [this, menu, valid](const QIcon &icon, const QString &title, auto action) {
-            auto *item = menu->addAction(icon, title);
-            connect(item, &QAction::triggered, this, [valid, action] {
-                if (valid())
-                    action();
-            });
-            return item;
-        };
-        const auto native = [this, add](const char *id, const QString &title) {
-            const QPointer<QAction> action = nativeAction(id);
-            if (!action || !action->isVisible())
-                return;
-            auto *item = add(action->icon(), title, [action] {
-                if (action && action->isEnabled() && action->isVisible())
-                    action->trigger();
-            });
-            item->setEnabled(action->isEnabled());
-            connect(action, &QAction::enabledChanged, item, &QAction::setEnabled);
-        };
-        if (urls.size() == 1) {
-            add(QIcon::fromTheme(QStringLiteral("document-open-symbolic")), label("Open"),
-                [this, url, directory] { openSearchItem(url, directory); });
-            if (directory && places)
-                add(QIcon::fromTheme(QStringLiteral("tab-new-symbolic")), label("Open in new tab"),
-                    [this, url] { openDriveTab(url); });
-            add(QIcon::fromTheme(QStringLiteral("go-up-symbolic")), label("Open parent folder"),
-                [this, url] { openUrl(url.adjusted(QUrl::RemoveFilename | QUrl::StripTrailingSlash)); });
-            menu->addSeparator();
-        } else {
-            menu->addSection(label("%1 selected").arg(urls.size()));
-        }
-        native("edit_cut", label("Cut"));
-        native("edit_copy", label("Copy"));
-        add(QIcon::fromTheme(QStringLiteral("edit-copy-path-symbolic")),
-            urls.size() == 1 ? label("Copy path") : label("Copy paths"), [urls] {
-                QStringList paths;
-                for (const auto &entry : urls)
-                    paths << entry.toDisplayString(QUrl::PreferLocalFile | QUrl::RemovePassword);
-                QApplication::clipboard()->setText(paths.join(QLatin1Char('\n')));
-            })->setObjectName(QStringLiteral("DolphinCopyResultPath"));
-        menu->addSeparator();
-        // A single-item rename can start an inline editor in the hidden view.
-        // Batch rename always uses Dolphin's dialog.
-        if (urls.size() > 1)
-            native("renamefile", label("Rename…"));
-        native("movetotrash", label("Move to Trash"));
-        native("properties", label("Properties"));
-        menu->addSeparator();
-        menu->addAction(label("Select all results"), this, [this, valid] {
-            if (valid())
-                searchPanel->selectVisible(false);
-        });
-        menu->addAction(label("Invert selection"), this, [this, valid] {
-            if (valid())
-                searchPanel->selectVisible(true);
-        });
-        menu->popup(list->viewport()->mapToGlobal(point));
-    }
-
-    void setupSearch(QWidget *center)
-    {
-        if (!customSearch)
-            return;
-        searchPanel = new DolphinSearchPanel(center, [owner = QPointer<WindowLayout>(this)] {
-            if (owner && owner->inSearch) {
-                owner->syncSearchSelection();
-                owner->refresh.start();
-            }
-        });
-        contentStack->addWidget(searchPanel);
-        connect(&nativeSearchChanges, &QSignalMapper::mappedObject, this, [this](QObject *view) {
-            if (inSearch && view == observedSearchView)
-                syncSearchSelection();
-        });
-        nativeSelectAll = nativeAction("edit_select_all");
-        nativeInvert = nativeAction("invert_selection");
-        for (auto *action : {nativeSelectAll.data(), nativeInvert.data()}) {
-            if (!action)
-                continue;
-            action->installEventFilter(this);
-            // The Edit menu can trigger the native action directly, bypassing
-            // Shortcut events. Restrict its effect to the filtered result set.
-            connect(action, &QAction::triggered, this, [this, action] {
-                if (!inSearch || !searchPanel)
-                    return;
-                if (!qobject_cast<QLineEdit *>(QApplication::focusWidget()))
-                    searchPanel->selectVisible(action == nativeInvert);
-                syncSearchSelection();
-            });
-        }
-        // Completion belongs to one URL in one view. Background tabs can finish
-        // while a different query is still receiving results.
-        connect(&loadingStarted, &QSignalMapper::mappedObject, this, [](QObject *view) {
-            view->setProperty("dolphinLoadedSearch", QVariant());
-        });
-        connect(&loadingFinished, &QSignalMapper::mappedObject, this, [this](QObject *view) {
-            const auto url = searchApi.url(view);
-            if (url.scheme() == QLatin1String("filenamesearch")) {
-                view->setProperty("dolphinLoadedSearch", url);
-                if (view == observedSearchView)
-                    searchRefresh.start();
-            }
-        });
-        auto *escape = new QShortcut(QKeySequence(Qt::Key_Escape), searchPanel);
-        escape->setContext(Qt::WidgetWithChildrenShortcut);
-        connect(escape, &QShortcut::activated, this, [this] { leaveSearch(); });
-        connect(searchPanel->scope, qOverload<int>(&QComboBox::currentIndexChanged), this, [this] {
-            if (inSearch)
-                submitSearch();
-        });
-        auto *list = searchPanel->list;
-        connect(list, &QListView::activated, this, [this](const QModelIndex &item) {
-            if (QApplication::keyboardModifiers() & (Qt::ControlModifier | Qt::ShiftModifier))
-                return;
-            openSearchItem(item.data(DolphinSearchResults::Url).toUrl(), item.data(DolphinSearchResults::Directory).toBool());
-        });
-        connect(list, &QListView::customContextMenuRequested, this, &WindowLayout::searchContextMenu);
-    }
+    #include "dolphin-finder-window.h"
 
     void setupSelectionMenu(QToolButton *button, bool inspector)
     {
@@ -3826,14 +3536,30 @@ private:
 
     QList<QUrl> batchUrls()
     {
+        if (inSearch) return finderSelection();
         if (inComputer || !batchView || batchView != activeFileView() || !searchApi.selected)
             return {};
         return searchApi.selected(batchView).urlList();
     }
 
+    void syncBasketAction(const QList<QUrl> &files)
+    {
+        if (!batchBasket || !basket) return;
+        const bool added=!files.isEmpty() && std::all_of(files.begin(),files.end(),
+            [this](const QUrl &u){return basket->contains(u);});
+        const auto tip=label(added?"Open collection":"Add to collection");
+        const auto shortcut=designBasketShortcut().toString(QKeySequence::NativeText);
+        if (batchBasket->accessibleName()!=tip) batchBasket->setAccessibleName(tip);
+        if (batchBasket->toolTip()!=tip+" · "+shortcut) batchBasket->setToolTip(tip+" · "+shortcut);
+        const auto icon=collectionSymbol(!added);
+        if (batchBasket->icon().cacheKey()!=icon.cacheKey())
+            batchBasket->setIcon(icon);
+    }
+
     void refreshBatchIcons()
     {
         if (!batchCopy || !batchTrash) return;
+        batchBasket->setIcon(collectionSymbol(true));
         batchCopy->setIcon(quickSymbol(QuickGlyph::Copy,QIcon::fromTheme("edit-copy-symbolic")));
         batchTrash->setIcon(quickSymbol(QuickGlyph::Trash,QIcon::fromTheme("user-trash-symbolic")));
     }
@@ -3862,7 +3588,8 @@ private:
         feedback=kind;
         feedbackSource=mime;
         feedbackCount=int(urls.size());
-        feedbackName=urls.size()==1 ? noticeName(urls.first().fileName()) : QString();
+        feedbackUrl=urls.size()==1 ? urls.first() : QUrl();
+        feedbackName=noticeName(feedbackUrl.fileName());
         removalTimer.stop();
         // The selection was checked above, including a copy made in the same
         // event loop turn as the last selection change.
@@ -3878,6 +3605,7 @@ private:
         if (feedback==ClipboardFeedback::None) return;
         feedback=ClipboardFeedback::None;
         feedbackSource.clear();
+        feedbackUrl.clear();
         feedbackName.clear();
         feedbackCount=0;
         feedbackAttached=false;
@@ -3951,8 +3679,8 @@ private:
         batchBar->setObjectName(QStringLiteral("DolphinBatchBar"));
         batchBar->setAttribute(Qt::WA_StyledBackground);
         auto *row = new QHBoxLayout(batchBar);
-        row->setContentsMargins(14, 4, 6, 4);
-        row->setSpacing(4);
+        row->setContentsMargins(14, 6, 7, 6);
+        row->setSpacing(3);
         batchCount = new DolphinElidedLabel(Qt::ElideRight, batchBar);
         row->addWidget(batchCount, 1);
         const auto add = [this, row](const char *name, const char *icon, const char *title, const char *id) {
@@ -3970,7 +3698,7 @@ private:
             connect(button, &QToolButton::pressed, this, [this] { pressedUrls = batchUrls(); });
             connect(button, &QToolButton::clicked, this, [this, action, id] {
                 const auto urls = std::exchange(pressedUrls, QList<QUrl>{});
-                if (urls.size() < 2 || urls != batchUrls() || (inSearch && !syncSearchSelection()))
+                if (urls.isEmpty() || urls != batchUrls() || (inSearch && !syncSearchSelection()))
                     return;
                 if (!id) {
                     if (feedbackAttached) dismissClipboard();
@@ -3985,8 +3713,24 @@ private:
             return button;
         };
         batchCopy=add("DolphinBatchCopy", "edit-copy-symbolic", "Copy", "edit_copy");
+        batchBasket=iconButton(batchBar,"DolphinBatchBasket","list-add-symbolic","Add to collection");
+        batchBasket->setFixedSize(30,30);
+        batchBasket->setToolTip(label("Add to collection")+" · "+designBasketShortcut().toString(QKeySequence::NativeText));
+        row->addWidget(batchBasket);
+        connect(batchBasket,&QToolButton::pressed,this,[this]{pressedUrls=batchUrls();});
+        connect(batchBasket,&QToolButton::clicked,this,[this]{
+            const auto urls=std::exchange(pressedUrls,QList<QUrl>());
+            if (basket && !urls.isEmpty() && urls==batchUrls()) {
+                basket->add(urls);
+                syncBasketAction(urls);
+            }
+        });
         batchTrash=add("DolphinBatchTrash", "user-trash-symbolic", "Move to Trash", "movetotrash");
         refreshBatchIcons();
+        auto *separator=new QFrame(batchBar);
+        separator->setObjectName("DolphinBatchSeparator");
+        separator->setFixedSize(1,16);
+        row->addWidget(separator);
         add("DolphinBatchClear", "window-close-symbolic", "Clear selection", nullptr);
         batchBar->hide();
         clipboardNotice=new QWidget(frame);
@@ -4052,10 +3796,14 @@ private:
         if (removalTimer.isActive() && (!enabled || !designFlag("removalFeedback"))) removalTimer.stop();
         if (batchView!=view || count!=feedbackCount) feedbackAttached=false;
         const bool notice=removalTimer.isActive() || feedback!=ClipboardFeedback::None;
+        // The copy notice belongs to the clipboard. A different selection,
+        // including a search result, still owns its own actions.
+        const bool single = count==1 && (!notice || removalTimer.isActive() ||
+            !feedbackUrl.isValid() || flowSelection().value(0)!=feedbackUrl);
         QWidget *surface = nullptr;
         if (inComputer && notice && computerView && computerView->driveArea())
             surface=computerView->driveArea()->viewport();
-        else if (!inComputer && view && enabled && (count>=2 || notice)) {
+        else if (!inComputer && view && enabled && (count>=2 || single || notice)) {
             if (inSearch && searchPanel)
                 surface = searchPanel->list->viewport();
             else if (auto *files = view->findChild<QGraphicsView *>())
@@ -4070,7 +3818,7 @@ private:
                 batchSurface->installEventFilter(this);
         }
         const int room = surface ? surface->width() - 12 : 0;
-        if (inComputer || count<2 || !surface || !surface->isVisible() || !fileFrame->isAncestorOf(surface) || room < 175 || surface->height() < 90 ||
+        if (inComputer || (!single && count<2) || !surface || !surface->isVisible() || !fileFrame->isAncestorOf(surface) || room < 175 || surface->height() < 90 ||
             !searchApi.selected || !searchApi.clear) {
             if (batchView && batchBar->isVisible() && batchView == view && !inComputer) {
                 batchBar->setEnabled(false);
@@ -4089,10 +3837,15 @@ private:
         if (changedView)
             pressedUrls.clear();
         batchView = view;
+        const auto few = count<=2 ? batchUrls() : QList<QUrl>();
+        // Do not enumerate a large selection on each geometry change unless
+        // all of it could already be in this small basket.
+        syncBasketAction(count>2 && basket && count<=basket->itemCount() ? batchUrls() : few);
+        batchBasket->setVisible(room>248 && designBasketMode()!=2 && currentLocation().scheme()!="trash");
         batchBar->ensurePolished();
         const bool confirmed=feedbackAttached && feedback!=ClipboardFeedback::None;
         const bool cutting=feedback==ClipboardFeedback::Cut;
-        const auto selected=label("%1 selected").arg(count);
+        const auto selected=single && !few.isEmpty() ? noticeName(few.first().fileName()) : label("%1 selected").arg(count);
         const auto copied=label("%1 copied").arg(count);
         const auto cut=label("%1 cut").arg(count);
         const auto title=confirmed ? (cutting?cut:copied) : selected;
@@ -4108,15 +3861,15 @@ private:
         const auto shortCount=QString::number(count);
         const int full=std::max({metrics.horizontalAdvance(selected),metrics.horizontalAdvance(tick+copied),
                                  metrics.horizontalAdvance(tick+cut)});
-        const bool compact=room<controls+full+360;
+        const bool compact=!single && room<controls+full+360;
         const int span=compact ? qMax(metrics.horizontalAdvance(tick+shortCount),
-                                      metrics.horizontalAdvance(scissors+shortCount)) : full;
+                                      metrics.horizontalAdvance(scissors+shortCount)) : (single?qMin(210,full):full);
         const auto prefix=confirmed ? (compact && cutting ? scissors : tick) : QString();
         const auto text=prefix+(compact?shortCount:title);
         if (batchCount->text()!=text || batchCount->accessibleName()!=title) {
             batchCount->setText(text);
             batchCount->setAccessibleName(title);
-            batchCount->setToolTip(compact ? title : QString());
+            batchCount->setToolTip(compact || single ? Qt::convertFromPlainText(title) : QString());
         }
         const auto ink=confirmed && coloredQuickActions()
             ? quickInk(cutting?QuickGlyph::Cut:QuickGlyph::Copy,designLightIcons())
@@ -4196,12 +3949,12 @@ private:
         setupBatchBar(frame);
         selectionBar = new QWidget(frame);
         selectionBar->setObjectName(QStringLiteral("DolphinSelectionBar"));
-        selectionBar->setMinimumHeight(35);
+        selectionBar->setMinimumHeight(41);
         selectionBar->hide();
         column->addWidget(selectionBar);
         auto *row = new QHBoxLayout(selectionBar);
-        row->setContentsMargins(9, 3, 6, 3);
-        row->setSpacing(5);
+        row->setContentsMargins(12, 4, 8, 4);
+        row->setSpacing(7);
         selectionCount = new DolphinElidedLabel(Qt::ElideRight, selectionBar);
         selectionCount->setObjectName(QStringLiteral("DolphinSelectionCount"));
         row->addWidget(selectionCount, 1);
@@ -4246,6 +3999,7 @@ private:
         });
         connect(copy, &QToolButton::clicked, this, [this] { activate("edit_copy"); });
         setupSelectionMenu(more, false);
+        basket = new BasketUI::Panel(window,selectionBar,row,[this]{refresh.start();},[this]{return flowSelection();});
         if (commands && commandTail && transferHistory) {
             transfers = new TransferUI::Panel(window,selectionBar,row,commands,commandTail,transferHistory,
                 [this]{refresh.start();},[this](const QUrl &url){openUrl(url);});
@@ -4253,7 +4007,7 @@ private:
         footerList = iconButton(selectionBar, "DolphinFooterList", "view-list-details-symbolic", "List");
         footerGrid = iconButton(selectionBar, "DolphinFooterGrid", "view-grid-symbolic", "Grid");
         for (auto *button : {footerList.data(), footerGrid.data()}) {
-            button->setFixedSize(28, 27);
+            button->setFixedSize(30, 30);
             button->setCheckable(true);
             button->hide();
             row->addWidget(button);
@@ -4514,7 +4268,13 @@ private:
         }
         driveMessage->setVisible(message);
         undoDrive->setVisible(message && !registry->pending.isEmpty());
-        const bool show = (transfers && transfers->inFooter()) || message || ((floatingStatus || count > 0 || (showViews && inComputer)) && !inspectorOwnsSelection);
+        if (designFlag("localDiagnostics",false)) {
+            static const auto total=symbol<int (*)(const void *)>("_ZNK11DolphinView10itemsCountEv");
+            selectionBar->setToolTip(label("%1 items · Icon cache ≤ %2 MB")
+                .arg(view && total ? total(view) : 0).arg(designCacheBytes()/1048576));
+        } else if (!selectionBar->toolTip().isEmpty()) selectionBar->setToolTip({});
+        if (basket) basket->layoutChanged(inComputer || inSearch ? QUrl() : currentLocation(),designBasketMode());
+        const bool show = (basket && basket->inFooter()) || (transfers && transfers->inFooter()) || message || ((floatingStatus || count > 0 || (showViews && inComputer)) && !inspectorOwnsSelection);
         if (inComputer && selectionCount->text() != driveSummary)
             selectionCount->setText(driveSummary);
         if (showViews) {
@@ -4557,13 +4317,17 @@ private:
         }
     }
 
+    QElapsedTimer navigationClock;
     void updateComputerMode()
     {
         if (!computerView)
             return;
         const auto location = currentLocation();
         if (location.isValid() && motionLocation != location) {
-            if (designFlag("fxFolder") && motionLocation.isValid() && !inSearch && fileFrame && dolphinMotionEnabled(fileFrame)) {
+            const bool rapid=navigationClock.isValid() && navigationClock.elapsed()<140;
+            navigationClock.start();
+            const auto performance=designPreferences().value("performanceMode").toString("auto");
+            if (designFlag("fxFolder") && !designEconomy() && (performance=="fluid" || !rapid) && motionLocation.isValid() && !inSearch && fileFrame && dolphinMotionEnabled(fileFrame)) {
                 const bool back = location.isParentOf(motionLocation) ||
                     (reverseNavigation.isValid() && reverseNavigation.elapsed() < 450);
                 // Animate the live viewport only. The sidebar, split divider,
@@ -4701,6 +4465,7 @@ private:
         if (fileArea) {
             const int inset = onyx || driveOnly ? 0 : 8;
             fileArea->layout()->setContentsMargins(0, inset, inset, inset);
+            if (fileFrame) static_cast<DolphinFileFrame *>(fileFrame.data())->setInset(inset!=0);
             fileArea->setProperty("computerMode", driveOnly);
         }
         for (auto *widget : {static_cast<QWidget *>(toolbar.data()), static_cast<QWidget *>(allTabsButton.data()),
@@ -4897,6 +4662,7 @@ private:
         updatePreviewDetails();
         orientPreview(narrow);
         auto *view = inSearch || inComputer ? nullptr : activeFileView();
+        syncDownloadGroups(view);
         const int count = selectedCount(view);
         const auto selected = singleSelection(view, count);
         const bool wasPdf = hasInteractivePdf;
@@ -5139,7 +4905,15 @@ bool dolphinPaintBackdrop(QGraphicsWidget *item, QPainter *painter, QWidget *vie
     if (grid && level.x() > 0. && designFlag("fxHover") && dolphinMotionEnabled(view))
         filePaint.lift = 1.5 * level.x();
     const auto bounds = selectionRect(item).intersected(item->rect());
-    const auto rect = grid ? bounds.adjusted(.5, .5, -.5, -.5) : bounds.adjusted(1.5, 1.5, -1.5, -1.5);
+    auto rect = grid ? bounds.adjusted(.5, .5, -.5, -.5) : bounds.adjusted(1.5, 1.5, -1.5, -1.5);
+    // Allow some breathing room before the folder icon, inside the existing
+    // Details gutter. The actual hit region must remain Dolphin's.
+    if (drop && dolphinItemLayout(item->parentWidget()) == 2) {
+        if (view->layoutDirection() == Qt::RightToLeft)
+            rect.setRight(qMin(item->rect().right() - 1., rect.right() + 6.));
+        else
+            rect.setLeft(qMax(item->rect().left() + 1., rect.left() - 6.));
+    }
     if (rect.width() < 12 || rect.height() < 12)
         return true;
     painter->save();
@@ -5356,7 +5130,7 @@ qreal dolphin_column_minimum(const void *header)
 }
 
 namespace {
-// Only the Details label changes. Sorting and file operations use the original byte count.
+// Format labels in Details and the temporary Downloads grid. Sorting and file operations use the original byte count.
 QString detailsSizeText(qint64 bytes)
 {
     const QLocale locale;
@@ -5385,7 +5159,7 @@ using ItemRoleText = QString (*)(const QGraphicsWidget *, const QByteArray &, co
 QString dolphinRoleText(const QGraphicsWidget *item, const QByteArray &role, const void *values, ItemRoleText native)
 {
     const auto *list = item->parentWidget();
-    if (layoutEnabled && role == "size" && fileItemLayout(item) == 2) {
+    if (layoutEnabled && role == "size" && (fileItemLayout(item) == 2 || (list && list->property("flowGridSize").toBool()))) {
         // Preserve folder counts and unknown sizes. Use cached metadata even on remote shares.
         const auto file = dolphinItemFile(item);
         const auto bytes = file.isNull() || file.isDir() ? -1 : file.entry().numberValue(KIO::UDSEntry::UDS_SIZE, -1);

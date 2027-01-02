@@ -84,11 +84,13 @@ static bool coloredQuickActions()
     return designIconStyle()=="fluent" && designFlag("quickActionColors");
 }
 
-enum class QuickGlyph { Cut, Copy, Paste, Rename, Trash };
+enum class QuickGlyph { Cut, Copy, Paste, Rename, Trash, Collection, Collect };
 
 static QColor quickInk(QuickGlyph glyph, bool light)
 {
     switch (glyph) {
+    case QuickGlyph::Collection:
+    case QuickGlyph::Collect: return light ? QColor("#7051c9") : QColor("#bdacff");
     case QuickGlyph::Cut:    return light ? QColor("#7142ba") : QColor("#c5a5ff");
     case QuickGlyph::Copy:   return light ? QColor("#135fb4") : QColor("#7abdff");
     case QuickGlyph::Paste:  return light ? QColor("#007563") : QColor("#62d9bc");
@@ -123,6 +125,48 @@ public:
         p->setBrush(wash);
         const auto line=[p](double x,double y,double u,double v){p->drawLine(QLineF(x,y,u,v));};
         switch (glyph) {
+        case QuickGlyph::Collection:
+        case QuickGlyph::Collect: {
+            // Stacked sheets seen from above distinguish Collect from Copy.
+            // Draw the plus only while the selection can be added.
+            const bool fluent = colored && mode != QIcon::Disabled;
+            QPainterPath sheet;
+            sheet.moveTo(1.9,6.1);
+            sheet.lineTo(8.9,1.9);
+            sheet.quadTo(10,1.25,11.1,1.9);
+            sheet.lineTo(18.1,6.1);
+            sheet.quadTo(19.65,7,18.1,7.9);
+            sheet.lineTo(11.1,12.1);
+            sheet.quadTo(10,12.75,8.9,12.1);
+            sheet.lineTo(1.9,7.9);
+            sheet.quadTo(.35,7,1.9,6.1);
+            sheet.closeSubpath();
+            QPainterPath bottom;
+            bottom.moveTo(1.9,12.1);
+            bottom.lineTo(8.9,16.3);
+            bottom.quadTo(10,16.95,11.1,16.3);
+            bottom.lineTo(18.1,12.1);
+            if (fluent) {
+                QLinearGradient depth(2,12,18,16);
+                depth.setColorAt(0, light ? QColor("#5848bb") : QColor("#7ca4ff"));
+                depth.setColorAt(1, light ? QColor("#8542c4") : QColor("#ab79f5"));
+                p->strokePath(bottom, QPen(QBrush(depth), 2.8, Qt::SolidLine, Qt::RoundCap));
+                QLinearGradient face(5,2,14,12);
+                face.setColorAt(0,light ? QColor("#9669de") : QColor("#e6cbff"));
+                face.setColorAt(1,ink);
+                p->fillPath(sheet,face);
+            } else {
+                p->strokePath(bottom,p->pen());
+                p->drawPath(sheet);
+            }
+            if (glyph == QuickGlyph::Collect) {
+                if (fluent)
+                    p->setPen(QPen(light ? Qt::white : QColor("#302451"),1.7,Qt::SolidLine,Qt::RoundCap));
+                line(7.7,7,12.3,7);
+                line(10,4.7,10,9.3);
+            }
+            break;
+        }
         case QuickGlyph::Cut:
             p->drawEllipse(QPointF(5,5),2.65,2.65);
             p->drawEllipse(QPointF(5,15),2.65,2.65);
@@ -183,14 +227,20 @@ public:
 
 static QIcon quickSymbol(QuickGlyph glyph, const QIcon &fallback)
 {
-    if (designIconStyle()!="fluent") return fallback;
-    // Keep Fluent silhouettes even on systems without KDE symbolic icons.
-    const bool colored=designFlag("quickActionColors");
+    const bool fluent=designIconStyle()=="fluent";
+    // The collection is specific to Dolphin Design and has no KDE equivalent.
+    if (!fluent && glyph!=QuickGlyph::Collection && glyph!=QuickGlyph::Collect) return fallback;
+    const bool colored=fluent && designFlag("quickActionColors");
     const bool light=designLightIcons();
     static QHash<int,QIcon> icons;
     const int key=4*static_cast<int>(glyph)+2*int(light)+int(colored);
     if (const auto it=icons.constFind(key);it!=icons.cend()) return *it;
     return *icons.insert(key,QIcon(new QuickGlyphEngine(glyph,light,colored)));
+}
+
+static QIcon collectionSymbol(bool add = false)
+{
+    return quickSymbol(add ? QuickGlyph::Collect : QuickGlyph::Collection, {});
 }
 
 // No stat, MIME sniffing or content reads during a paint. Retain the native

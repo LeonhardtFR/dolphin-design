@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <QtWidgets/QtWidgets>
 #include "swatch.h"
+#include "../src/dolphin-basket-shortcut.h"
 
 namespace {
 QLabel *text(const QString &value, const char *style, bool wrap = false)
@@ -429,7 +430,7 @@ class Manager final : public QWidget {
         logo->setPixmap(QIcon(asset("manager-icon.svg")).pixmap(34,28));
         h->addWidget(logo);
         h->addWidget(text("Dolphin Design","brand"),1);
-        if (side->width()>=210) h->addWidget(text("2.12.3","tag"));
+        if (side->width()>=210) h->addWidget(text("2.13.5","tag"));
         rail->addWidget(brand);
         rail->addSpacing(17);
         const QStringList titles{t("Home","Accueil"), t("Updates","Mises à jour"),t("Backups","Sauvegardes"),t("Maintenance","Maintenance"),t("Customize","Personnaliser")};
@@ -1389,7 +1390,7 @@ public:
         });
         auto *help=new QShortcut(QKeySequence::HelpContents,this);
         connect(help,&QShortcut::activated,this,[this]{
-            info("Dolphin Design 2.12.3",t("Alt+1 to Alt+4 switch sections. Alt+5 opens Customize. Select a theme to preview it, then apply it. "
+            info("Dolphin Design 2.13.5",t("Alt+1 to Alt+4 switch sections. Alt+5 opens Customize. Select a theme to preview it, then apply it. "
                 "Choose an update mode in Preferences. Pin a backup to keep it outside automatic rotation.",
                 "Alt+1 à Alt+4 changent de section. Alt+5 ouvre Personnaliser. Sélectionne un thème pour le prévisualiser puis applique-le. "
                 "Choisis le mode de mise à jour dans Préférences. Épingle une copie pour la conserver sans limite de durée."));

@@ -5,13 +5,17 @@
     {
         auto *strip = new QHBoxLayout(panel(bar));
         strip->setSpacing(4);
-        for (int i=0; i<int(std::size(designCommands)); ++i) {
+        for (int i=0; i<=int(std::size(designCommands)); ++i) {
             auto *btn=new QToolButton(this);
             btn->setAutoRaise(true);
             btn->setFixedSize(29,29);
             strip->addWidget(btn);
             previewTools.append(btn);
             connect(btn,&QToolButton::clicked,this,[this,btn]{
+                if (btn->property("row").toInt()<0) {
+                    boxes["organizer"]->setFocus(Qt::ShortcutFocusReason);
+                    return;
+                }
                 tools->setCurrentRow(btn->property("row").toInt());
                 tools->setFocus();
             });
@@ -67,6 +71,21 @@
         form->addWidget(boxes["transferPinned"],2,0,1,2);
         form->addWidget(boxes["transferGraph"],3,0,1,2);
         form->addWidget(boxes["transferAutoFold"],4,0,1,2);
+        basketChoice = choice(6,"DesignBasketMode",label("File collection"),
+                              {label("Always visible"),label("Automatic"),label("Disabled")});
+        auto *shortcutLabel=new QLabel(label("Collection shortcut"),host);
+        shortcutLabel->setWordWrap(true);
+        basketShortcut=new BasketShortcut::Editor(host,parentWidget(),"DesignBasketShortcut",shortcutLabel->text(),
+            label("Reset collection shortcut"),label("Unavailable shortcut. Try another combination."),
+            [this](const QString &){edited();});
+        shortcutLabel->setBuddy(basketShortcut);
+        form->addWidget(shortcutLabel,7,0);
+        form->addWidget(basketShortcut,7,1);
+        connect(basketChoice,&QComboBox::currentIndexChanged,basketShortcut,[this,shortcutLabel](int index){
+            basketShortcut->setEnabled(index!=2);
+            shortcutLabel->setEnabled(index!=2);
+        });
+        form->addWidget(boxes["organizer"],8,0,1,2);
         bar->addWidget(note(label("Check commands to show them. Drag to reorder or use the arrows. In narrow windows some commands move to the menu.")));
         tools = new QListWidget(this);
         tools->setObjectName("DesignTools");
@@ -103,6 +122,9 @@
 
     void setTools(const QJsonObject &data)
     {
+        boxes["organizer"]->setChecked(data["organizer"].toBool(true));
+        basketShortcut->setValue(data["basketShortcut"].toString());
+        basketChoice->setCurrentIndex(qMax(0,basketModes.indexOf(data["basketMode"].toString())));
         transferPosition->setCurrentIndex(qMax(0,transferPositions.indexOf(data["transferPosition"].toString())));
         transferTransparency->setValue(data["transferTransparency"].toInt(defaultTransferTransparency));
         boxes["transferPinned"]->setChecked(data["transferPinned"].toBool(true));
@@ -218,6 +240,10 @@
         obj["accent"]=tint.isValid()?tint.name():QString();
         obj["padding"]=padding->value();
         obj["radius"]=radius->value();
+        obj["performanceMode"]=performanceModes.value(performanceMode->currentIndex(),"auto");
+        obj["basketShortcut"]=basketShortcut->value();
+        obj["basketMode"]=basketModes.value(basketChoice->currentIndex(),"always");
+        obj["iconCacheMB"]=iconCache->value();
         obj["transferTransparency"]=transferTransparency->value();
         obj["transferPosition"]=transferPositions.value(transferPosition->currentIndex(),"bottom");
         obj["toolStyle"]=QStringList{"auto","icons","full"}.value(toolStyle->currentIndex());
@@ -247,12 +273,14 @@
         gridSize->setValue(qMax(0,studioIconSizes.indexOf(obj["gridIconSize"].toInt())));
         speed->setCurrentIndex(motionSpeeds.indexOf(obj["motionSpeed"].toString("normal")));
         padding->setValue(obj["padding"].toInt());
+        performanceMode->setCurrentIndex(qMax(0,performanceModes.indexOf(obj["performanceMode"].toString())));
+        iconCache->setValue(obj["iconCacheMB"].toInt(64));
         radius->setValue(obj["radius"].toInt(8));
         scheme=obj["scheme"].toString(activeDolphinTheme());
         optionalBar=obj["unifiedHeader"].toBool();
         for (auto it=boxes.cbegin();it!=boxes.cend();++it) {
             if (it.key().startsWith("transfer")) continue; // Restored together with toolbar defaults in setTools().
-            const bool enabledByDefault = it.key().startsWith("fx") || it.key()=="tabPeek" ||
+            const bool enabledByDefault = it.key().startsWith("fx") || it.key()=="groupDownloads" || it.key()=="richTips" || it.key()=="organizer" || it.key()=="tabPeek" ||
                 it.key()=="navigationHistory" || it.key()=="trashSummary" || it.key()=="folderPreviews" ||
                 it.key()=="selectionBubble" || it.key()=="clipboardFeedback" || it.key()=="removalFeedback" || it.key()=="quickActionColors";
             it.value()->setChecked(obj.value(it.key()).toBool(enabledByDefault));
@@ -412,14 +440,23 @@
                     if (key==QLatin1String(tool.id)) item->setIcon(studioCommandIcon(tool,pack,light));
             }
         }
-        int n=0;
+        QStringList keys;
+        QHash<QString,int> rows;
         for (int row=0;row<tools->count();++row) {
             auto *item=tools->item(row);
             if (item->checkState()!=Qt::Checked) continue;
+            const auto key=item->data(Qt::UserRole).toString();
+            rows.insert(key,row);
+            keys.append(key);
+        }
+        int n=0;
+        for (const auto &key:studioToolbar(keys,boxes["organizer"]->isChecked())) {
             auto *btn=previewTools.at(n++);
-            btn->setIcon(item->icon());
-            btn->setToolTip(item->text());
-            btn->setAccessibleName(item->text());
+            const int row=rows.value(key,-1);
+            const auto title=row<0 ? label("Organize") : tools->item(row)->text();
+            btn->setIcon(row<0 ? studioCommandIcon(studioOrganize,pack,light) : tools->item(row)->icon());
+            btn->setToolTip(title);
+            btn->setAccessibleName(title);
             btn->setProperty("row",row);
             btn->show();
         }
@@ -594,7 +631,7 @@
         const int accentWidth=accentTitle->sizeHint().width()+paletteRow->sizeHint().width()+42;
         accentLayout->setDirection(available<accentWidth ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
         for (auto *btn : previewTools)
-            btn->setFixedWidth(qBound(19,(width()-nav->width()-146)/13,29));
+            btn->setFixedWidth(qBound(19,(width()-nav->width()-150)/int(previewTools.size()),29));
         for (int i=0;i<nav->count();++i) {
             auto *item=nav->item(i);
             item->setText(narrow?QString():item->toolTip());

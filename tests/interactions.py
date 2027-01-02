@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import os
+import json
 import sys
 import shutil
 import subprocess
@@ -48,11 +49,24 @@ def main():
             (trash / "info/Demo.txt.trashinfo").write_text(
                 f"[Trash Info]\nPath={home}/Demo.txt\nDeletionDate=2026-01-01T10:00:00\n")
             files = [home / "Documents", "trash:/"]
-        elif os.getenv("DOLPHIN_QA_WINDOW") in ("motion", "drive-panel", "compatibility"):
+        elif os.getenv("DOLPHIN_QA_WINDOW") == "basket-keys":
+            folder = home / "Documents"
+            files = [folder]
+            (folder / "Folder").mkdir()
+            (folder / "Notes.txt").write_text("Sample")
+            if os.getenv("DOLPHIN_QA_CUSTOM_CHORD"):
+                (home / ".config/dolphin-design.json").write_text(json.dumps({
+                    "format":"dolphin-design-2", "basketShortcut":"Ctrl+Shift+K",
+                    "density":"auto", "padding":0, "accent":"", "tabs":True, "recents":True,
+                    "search":True, "pdf":True, "images":True, "folderColors":True, "durations":True, "swipe":True, "animations":True}))
+        elif os.getenv("DOLPHIN_QA_WINDOW") in ("motion", "drive-panel", "compatibility", "basket", "flow"):
             computer = home / ".local/share/dolphin/locations/Ce PC"
             computer.mkdir(parents=True)
             if os.getenv("DOLPHIN_QA_REDUCED"):
                 (home / ".config/kdeglobals").write_text("[KDE]\nAnimationDurationFactor=0\n")
+            if os.getenv("DOLPHIN_QA_WINDOW") == "flow":
+                with (home / ".config/user-dirs.dirs").open("a") as out:
+                    out.write('XDG_DOWNLOAD_DIR="$HOME/Documents"\n')
             if os.getenv("DOLPHIN_QA_DETAILS"):
                 for letter, size in zip("ABC", (0, 1025, 1_500_000)):
                     with (home / "Documents" / f"Demo {letter}.txt").open("wb") as file:

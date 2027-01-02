@@ -4,13 +4,14 @@ class DolphinContextCommands final : public QObject
 {
 public:
     using Command = std::function<void(const QUrl &)>;
-    DolphinContextCommands(QWidget *window, Command open, Command peek, std::function<void()> pasted)
-        : QObject(window), open(std::move(open)), peek(std::move(peek)), pasted(std::move(pasted))
+    DolphinContextCommands(QWidget *window, Command open, std::function<void()> pasted)
+        : QObject(window), open(std::move(open)), pasted(std::move(pasted))
     {
         setObjectName(QStringLiteral("DolphinContextCommands"));
     }
 
-    const Command open, peek;
+    std::function<void(const QList<QUrl> &)> collect;
+    const Command open;
     const std::function<void()> pasted;
 };
 
@@ -48,7 +49,6 @@ private:
     QPointer<QMenu> more;
     QPointer<QWidgetAction> row;
     QList<QToolButton *> buttons;
-    QPointer<QAction> look;
     QPointer<QWidget> selectionView;
     QList<QUrl> selection;
 
@@ -200,6 +200,17 @@ private:
         }
         add("open_in_new_tab");
         add("add_to_places");
+        if (commands && commands->collect && designBasketMode()!=2 && !selection.isEmpty() &&
+            std::none_of(selection.cbegin(),selection.cend(),[](const QUrl &u){return u.scheme()=="trash" || u.fileName().isEmpty();})) {
+            auto *action=menu->addAction(collectionSymbol(true),label("Add to collection"));
+            action->setObjectName("DolphinContextBasket");
+            action->setShortcut(designBasketShortcut());
+            action->setShortcutContext(Qt::WidgetShortcut);
+            connect(action,&QAction::triggered,this,[this,commands]{
+                if (selectionView && activeView()==selectionView && selectedUrls(selectionView)==selection)
+                    commands->collect(selection);
+            });
+        }
         if (designFlag("folderColors") && !items.isEmpty() &&
             std::all_of(items.cbegin(),items.cend(),[](const auto &f) {
                 return f.isDir() && f.url().isLocalFile() && f.url()!=dolphinComputerUrl();
@@ -212,16 +223,6 @@ private:
             connect(customize,&QAction::triggered,window,[owner=window,folders]{
                 designCustomizeFolders(owner,folders);
             });
-        }
-        if (single && commands && items.first().isFile() && items.first().url().isLocalFile() && designFlag("quickLook")) {
-            look = menu->addAction(QIcon::fromTheme(QStringLiteral("document-preview")), label("Quick Look") +
-                                    QLatin1Char('\t') + QKeySequence(Qt::Key_Space).toString(QKeySequence::NativeText));
-            look->setObjectName(QStringLiteral("DolphinContextQuickLook"));
-            // Match the Space handler. An unreadable or non-regular local
-            // item cannot be previewed even when KIO reports a file item.
-            const QFileInfo target(items.first().url().toLocalFile());
-            look->setEnabled(target.isFile() && target.isReadable());
-            connect(look, &QAction::triggered, commands, [commands, url = items.first().url()] { commands->peek(url); });
         }
         menu->addSeparator();
         if (!selection.isEmpty() && entries.value("edit_copy") && entries.value("edit_copy")->isEnabled()) {
@@ -396,13 +397,6 @@ private:
                     current->click();
                 return true;
             }
-        }
-        if (look && look->isEnabled() && key->key() == Qt::Key_Space && menu->activeAction() == look) {
-            const auto action = look;
-            menu->hide();
-            if (action)
-                action->trigger();
-            return true;
         }
         return false;
     }
